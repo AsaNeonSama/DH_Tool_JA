@@ -71,18 +71,35 @@ input,
 }
 
 .neon-ribbon {
+  position: relative;
   flex-shrink: 0;
   height: 7px;
   width: 100%;
-  background: var(--neon-strip);
-  background-size: 200% 100%;
-  animation: neonFlow 6s linear infinite;
+  overflow: hidden;
   border-bottom: 3.5px solid var(--ink);
 }
 
+.neon-ribbon::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 400%;
+  height: 100%;
+  background: var(--neon-strip);
+  background-size: 50% 100%;
+  pointer-events: none;
+  animation: neonFlow 6s steps(288, end) infinite;
+}
+
 @keyframes neonFlow {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+/* ウィンドウ非アクティブまたは非表示時は無限アニメーションを停止して CPU 負荷を抑える */
+body.is-window-inactive .neon-ribbon::before {
+  animation-play-state: paused;
 }
 
 /* Frameless Draggable Header (1:1 parity with DH_ServerLauncher_JA) */

@@ -900,6 +900,35 @@
   }
 
   /**
+   * ウィンドウのフォーカスおよび可視状態から無限アニメーション停止クラスを同期する。
+   */
+  function syncWindowActivityState() {
+    if (!document.body) {
+      return;
+    }
+    const isInactive = Boolean(document.hidden || !document.hasFocus());
+    document.body.classList.toggle("is-window-inactive", isInactive);
+  }
+
+  /**
+   * ウィンドウ非アクティブまたは非表示時に無限アニメーションを一時停止するガードを登録する。
+   */
+  function installWindowActivityAnimationGuard() {
+    syncWindowActivityState();
+    window.addEventListener("blur", function () {
+      if (document.body) {
+        document.body.classList.add("is-window-inactive");
+      }
+    });
+    window.addEventListener("focus", function () {
+      if (document.body) {
+        document.body.classList.toggle("is-window-inactive", Boolean(document.hidden));
+      }
+    });
+    document.addEventListener("visibilitychange", syncWindowActivityState);
+  }
+
+  /**
    * アプリ起動時の初期化処理を実行し、Tauri イベント購読と初期状態の取得を行う。
    */
   async function init() {
@@ -907,6 +936,7 @@
     state.logFilter = savedPrefs.logFilter;
 
     installReloadAndContextMenuGuards();
+    installWindowActivityAnimationGuard();
     bindEvents(savedPrefs);
     renderAll();
 
