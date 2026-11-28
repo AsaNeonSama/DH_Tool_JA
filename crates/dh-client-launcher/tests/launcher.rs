@@ -95,6 +95,7 @@ fn prepare_launch_inputs_rejects_empty_and_missing_exe() {
         exe_path: "   ".to_string(),
         builtin: BuiltinDllConfig {
             eos_fix_plan: BuiltinEosFixPlan::None,
+            client_console: false,
             voice_chat: false,
         },
     };
@@ -119,10 +120,13 @@ fn prepare_launch_inputs_uses_default_empty_args_steam_env_and_zero_frida_mods()
     assert!(prepared.exe_path.ends_with("game.exe"));
     assert_eq!(prepared.args, Vec::<String>::new());
     assert_eq!(prepared.mods.len(), 0);
-    assert_eq!(prepared.builtin_ids, vec![BuiltinDllId::EosFixPlanB]);
+    assert_eq!(
+        prepared.builtin_ids,
+        vec![BuiltinDllId::EosFixPlanB, BuiltinDllId::ClientConsole]
+    );
     assert_eq!(prepared.env_overrides, steam_launch_env_overrides());
     assert!(prepared.mode_label.contains("内蔵DLL"));
-    assert!(prepared.mode_label.contains("1件"));
+    assert!(prepared.mode_label.contains("2件"));
     assert!(prepared.mode_label.contains("Frida未使用"));
 }
 
@@ -135,6 +139,7 @@ fn prepare_launch_inputs_supports_plain_mode_when_all_builtins_disabled() {
         exe_path: "./game.exe".to_string(),
         builtin: BuiltinDllConfig {
             eos_fix_plan: BuiltinEosFixPlan::None,
+            client_console: false,
             voice_chat: false,
         },
     };
@@ -150,21 +155,23 @@ fn prepare_launch_inputs_supports_plain_mode_when_all_builtins_disabled() {
 #[test]
 fn count_enabled_builtins_and_log_event_helpers_work() {
     let default_cfg: LauncherConfig = LauncherConfig::default();
-    assert_eq!(count_enabled_builtins(&default_cfg), 1);
+    assert_eq!(count_enabled_builtins(&default_cfg), 2);
 
-    let pair_cfg: LauncherConfig = LauncherConfig {
+    let all_cfg: LauncherConfig = LauncherConfig {
         exe_path: "./game.exe".to_string(),
         builtin: BuiltinDllConfig {
             eos_fix_plan: BuiltinEosFixPlan::PlanA,
+            client_console: true,
             voice_chat: true,
         },
     };
-    assert_eq!(count_enabled_builtins(&pair_cfg), 2);
+    assert_eq!(count_enabled_builtins(&all_cfg), 3);
 
     let none_cfg: LauncherConfig = LauncherConfig {
         exe_path: "./game.exe".to_string(),
         builtin: BuiltinDllConfig {
             eos_fix_plan: BuiltinEosFixPlan::None,
+            client_console: false,
             voice_chat: false,
         },
     };

@@ -9,16 +9,19 @@ use sha2::{Digest, Sha256};
 
 use crate::consts::builtin_dlls::{
     BUILTIN_CACHE_APP_DIR, BUILTIN_CACHE_FALLBACK_DIR, BUILTIN_CACHE_SUBDIR,
-    BUILTIN_EOS_FIX_FILE_NAME, BUILTIN_EOS_PLAN_A_ID, BUILTIN_EOS_PLAN_A_LABEL,
-    BUILTIN_EOS_PLAN_A_SUBDIR_PREFIX, BUILTIN_EOS_PLAN_B_ID, BUILTIN_EOS_PLAN_B_LABEL,
-    BUILTIN_EOS_PLAN_B_SUBDIR_PREFIX, BUILTIN_VOICE_CLIENT_FILE_NAME, BUILTIN_VOICE_ID,
-    BUILTIN_VOICE_LABEL, BUILTIN_VOICE_SUBDIR_PREFIX, EMBEDDED_EOS_FIX_PLAN_A_ZST,
+    BUILTIN_CLIENT_CONSOLE_FILE_NAME, BUILTIN_CLIENT_CONSOLE_ID, BUILTIN_CLIENT_CONSOLE_LABEL,
+    BUILTIN_CLIENT_CONSOLE_SUBDIR_PREFIX, BUILTIN_EOS_FIX_FILE_NAME, BUILTIN_EOS_PLAN_A_ID,
+    BUILTIN_EOS_PLAN_A_LABEL, BUILTIN_EOS_PLAN_A_SUBDIR_PREFIX, BUILTIN_EOS_PLAN_B_ID,
+    BUILTIN_EOS_PLAN_B_LABEL, BUILTIN_EOS_PLAN_B_SUBDIR_PREFIX, BUILTIN_VOICE_CLIENT_FILE_NAME,
+    BUILTIN_VOICE_ID, BUILTIN_VOICE_LABEL, BUILTIN_VOICE_SUBDIR_PREFIX, CLIENT_CONSOLE_RAW_LEN,
+    CLIENT_CONSOLE_SHA256, EMBEDDED_CLIENT_CONSOLE_ZST, EMBEDDED_EOS_FIX_PLAN_A_ZST,
     EMBEDDED_EOS_FIX_PLAN_B_ZST, EMBEDDED_VOICE_CLIENT_ZST, EOS_FIX_PLAN_A_RAW_LEN,
     EOS_FIX_PLAN_A_SHA256, EOS_FIX_PLAN_B_RAW_LEN, EOS_FIX_PLAN_B_SHA256, SHA256_READ_BUFFER_SIZE,
     SHA256_SHORT_PREFIX_LEN, VOICE_CLIENT_RAW_LEN, VOICE_CLIENT_SHA256,
 };
 use crate::consts::discovery::{
-    EOS_PLAN_A_DESCRIPTION, EOS_PLAN_B_DESCRIPTION, VOICE_CLIENT_DESCRIPTION,
+    CLIENT_CONSOLE_DESCRIPTION, EOS_PLAN_A_DESCRIPTION, EOS_PLAN_B_DESCRIPTION,
+    VOICE_CLIENT_DESCRIPTION,
 };
 use crate::structs::builtin_dlls::{
     BuiltinDllConfig, BuiltinDllId, BuiltinDllMeta, BuiltinEosFixPlan, ExtractedBuiltinDll,
@@ -28,11 +31,18 @@ use crate::structs::state::TempFileGuard;
 /// Monotonic sequence counter for collision-free temporary probe and staging filenames.
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// Returns the default enabled state (`true`) for the built-in UE debug console DLL.
+#[must_use]
+pub const fn default_client_console_enabled() -> bool {
+    true
+}
+
 impl Default for BuiltinDllConfig {
-    /// Returns the default built-in DLL configuration (`PlanB` enabled, voice chat disabled).
+    /// Returns the default built-in DLL configuration (`PlanB` and `client_console` enabled, voice chat disabled).
     fn default() -> Self {
         Self {
             eos_fix_plan: BuiltinEosFixPlan::PlanB,
+            client_console: default_client_console_enabled(),
             voice_chat: false,
         }
     }
@@ -45,6 +55,7 @@ impl BuiltinDllId {
         match self {
             Self::EosFixPlanA => BUILTIN_EOS_PLAN_A_ID,
             Self::EosFixPlanB => BUILTIN_EOS_PLAN_B_ID,
+            Self::ClientConsole => BUILTIN_CLIENT_CONSOLE_ID,
             Self::VoiceClient => BUILTIN_VOICE_ID,
         }
     }
@@ -55,6 +66,7 @@ impl BuiltinDllId {
         match self {
             Self::EosFixPlanA => BUILTIN_EOS_PLAN_A_LABEL,
             Self::EosFixPlanB => BUILTIN_EOS_PLAN_B_LABEL,
+            Self::ClientConsole => BUILTIN_CLIENT_CONSOLE_LABEL,
             Self::VoiceClient => BUILTIN_VOICE_LABEL,
         }
     }
@@ -65,6 +77,7 @@ impl BuiltinDllId {
         match self {
             Self::EosFixPlanA => EOS_PLAN_A_DESCRIPTION,
             Self::EosFixPlanB => EOS_PLAN_B_DESCRIPTION,
+            Self::ClientConsole => CLIENT_CONSOLE_DESCRIPTION,
             Self::VoiceClient => VOICE_CLIENT_DESCRIPTION,
         }
     }
@@ -74,6 +87,7 @@ impl BuiltinDllId {
     pub const fn file_name(self) -> &'static str {
         match self {
             Self::EosFixPlanA | Self::EosFixPlanB => BUILTIN_EOS_FIX_FILE_NAME,
+            Self::ClientConsole => BUILTIN_CLIENT_CONSOLE_FILE_NAME,
             Self::VoiceClient => BUILTIN_VOICE_CLIENT_FILE_NAME,
         }
     }
@@ -84,6 +98,7 @@ impl BuiltinDllId {
         match self {
             Self::EosFixPlanA => BUILTIN_EOS_PLAN_A_SUBDIR_PREFIX,
             Self::EosFixPlanB => BUILTIN_EOS_PLAN_B_SUBDIR_PREFIX,
+            Self::ClientConsole => BUILTIN_CLIENT_CONSOLE_SUBDIR_PREFIX,
             Self::VoiceClient => BUILTIN_VOICE_SUBDIR_PREFIX,
         }
     }
@@ -94,6 +109,7 @@ impl BuiltinDllId {
         match self {
             Self::EosFixPlanA => EOS_FIX_PLAN_A_SHA256,
             Self::EosFixPlanB => EOS_FIX_PLAN_B_SHA256,
+            Self::ClientConsole => CLIENT_CONSOLE_SHA256,
             Self::VoiceClient => VOICE_CLIENT_SHA256,
         }
     }
@@ -104,6 +120,7 @@ impl BuiltinDllId {
         match self {
             Self::EosFixPlanA => EOS_FIX_PLAN_A_RAW_LEN,
             Self::EosFixPlanB => EOS_FIX_PLAN_B_RAW_LEN,
+            Self::ClientConsole => CLIENT_CONSOLE_RAW_LEN,
             Self::VoiceClient => VOICE_CLIENT_RAW_LEN,
         }
     }
@@ -114,6 +131,7 @@ impl BuiltinDllId {
         match self {
             Self::EosFixPlanA => EMBEDDED_EOS_FIX_PLAN_A_ZST,
             Self::EosFixPlanB => EMBEDDED_EOS_FIX_PLAN_B_ZST,
+            Self::ClientConsole => EMBEDDED_CLIENT_CONSOLE_ZST,
             Self::VoiceClient => EMBEDDED_VOICE_CLIENT_ZST,
         }
     }
@@ -218,14 +236,17 @@ pub fn builtin_cache_candidates(base_dir: &Path) -> Vec<PathBuf> {
     candidates
 }
 
-/// Returns the ordered list of enabled built-in client DLLs (EOS Fix first, then Voice Chat).
+/// Returns the ordered list of enabled built-in client DLLs (EOS Fix, UE Console, Voice Chat).
 #[must_use]
 pub fn selected_builtin_ids(config: &BuiltinDllConfig) -> Vec<BuiltinDllId> {
-    let mut ids: Vec<BuiltinDllId> = Vec::with_capacity(2);
+    let mut ids: Vec<BuiltinDllId> = Vec::with_capacity(3);
     match config.eos_fix_plan {
         BuiltinEosFixPlan::None => {}
         BuiltinEosFixPlan::PlanA => ids.push(BuiltinDllId::EosFixPlanA),
         BuiltinEosFixPlan::PlanB => ids.push(BuiltinDllId::EosFixPlanB),
+    }
+    if config.client_console {
+        ids.push(BuiltinDllId::ClientConsole);
     }
     if config.voice_chat {
         ids.push(BuiltinDllId::VoiceClient);
@@ -233,12 +254,13 @@ pub fn selected_builtin_ids(config: &BuiltinDllConfig) -> Vec<BuiltinDllId> {
     ids
 }
 
-/// Returns read-only metadata for all 3 embedded built-in client DLLs.
+/// Returns read-only metadata for all 4 embedded built-in client DLLs.
 #[must_use]
 pub fn builtin_dll_catalog() -> Vec<BuiltinDllMeta> {
-    let all: [BuiltinDllId; 3] = [
+    let all: [BuiltinDllId; 4] = [
         BuiltinDllId::EosFixPlanA,
         BuiltinDllId::EosFixPlanB,
+        BuiltinDllId::ClientConsole,
         BuiltinDllId::VoiceClient,
     ];
     all.into_iter()

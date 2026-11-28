@@ -54,7 +54,7 @@
               <h2 id="sec-launch-pane" class="section-tag">クライアント起動・パッチ選択</h2>
             </div>
             <div class="section-accent-line" aria-hidden="true"></div>
-            <span id="builtinCountPill" class="count-pill count-pill-yellow">有効 1 / 2</span>
+            <span id="builtinCountPill" class="count-pill count-pill-yellow">有効 2 / 3</span>
           </div>
 
           <div class="launcher-card">
@@ -86,7 +86,7 @@
               <div class="field-group patch-group">
                 <div class="field-label-row">
                   <span class="field-label cyan">パッチ選択</span>
-                  <span id="launchModeBadge" class="mode-pill">内蔵DLL (1件 / Frida未使用)</span>
+                  <span id="launchModeBadge" class="mode-pill">内蔵DLL (2件 / Frida未使用)</span>
                 </div>
 
                 <div class="patch-stack" role="group" aria-label="パッチ選択">
@@ -110,6 +110,18 @@
                           <span class="kind-badge kind-eos-b">20パッチ・非公開URI</span>
                         </span>
                         <span class="builtin-state-pill" data-state-pill="eos_fix_plan_b">ON</span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <button type="button" id="builtinConsoleBtn" class="builtin-tile tile-console" aria-pressed="true">
+                    <span class="builtin-tile-border">
+                      <span class="builtin-tile-face">
+                        <span class="builtin-tile-left">
+                          <span class="builtin-tile-title">UEデバッグコンソール</span>
+                          <span class="kind-badge kind-console">~ / F10</span>
+                        </span>
+                        <span class="builtin-state-pill" data-state-pill="client_console">ON</span>
                       </span>
                     </span>
                   </button>

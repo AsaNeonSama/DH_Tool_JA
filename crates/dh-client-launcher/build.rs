@@ -40,7 +40,7 @@ fn compress_builtin_dll(
     let raw_bytes: Vec<u8> = fs::read(src_path).map_err(|err: std::io::Error| {
         format!(
             "Failed to read staged built-in client DLL at {}: {err}. \
-             Build dh-client-eos-fix (default + private-uri) and dh-client-voice first.",
+             Build dh-client-eos-fix (default + private-uri), dh-client-console, and dh-client-voice first.",
             src_path.display()
         )
     })?;
@@ -79,6 +79,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         .join("eos_fix")
         .join("plan_b")
         .join("eos_fix.dll");
+    let client_console_src: PathBuf = assets_dir
+        .join("client_fix")
+        .join("client_console")
+        .join("client_console.dll");
     let voice_src: PathBuf = assets_dir
         .join("voice_chat")
         .join("client")
@@ -92,11 +96,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         compress_builtin_dll(&standard_eos_src, &out_dir, "eos_fix_plan_a.dll.zst")?;
     let (private_sha, private_len): (String, usize) =
         compress_builtin_dll(&private_uri_eos_src, &out_dir, "eos_fix_plan_b.dll.zst")?;
+    let (console_sha, console_len): (String, usize) =
+        compress_builtin_dll(&client_console_src, &out_dir, "client_console.dll.zst")?;
     let (voice_sha, voice_len): (String, usize) =
         compress_builtin_dll(&voice_src, &out_dir, "dh_voice_client.dll.zst")?;
 
     let standard_len_lit: String = format_usize_literal(standard_len);
     let private_len_lit: String = format_usize_literal(private_len);
+    let console_len_lit: String = format_usize_literal(console_len);
     let voice_len_lit: String = format_usize_literal(voice_len);
 
     let meta_rs: String = format!(
@@ -104,6 +111,8 @@ fn main() -> Result<(), Box<dyn Error>> {
          pub const EOS_FIX_PLAN_A_RAW_LEN: usize = {standard_len_lit};\n\
          pub const EOS_FIX_PLAN_B_SHA256: &str = \"{private_sha}\";\n\
          pub const EOS_FIX_PLAN_B_RAW_LEN: usize = {private_len_lit};\n\
+         pub const CLIENT_CONSOLE_SHA256: &str = \"{console_sha}\";\n\
+         pub const CLIENT_CONSOLE_RAW_LEN: usize = {console_len_lit};\n\
          pub const VOICE_CLIENT_SHA256: &str = \"{voice_sha}\";\n\
          pub const VOICE_CLIENT_RAW_LEN: usize = {voice_len_lit};\n"
     );

@@ -21,6 +21,7 @@
       exePath: "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
       builtin: {
         eosFixPlan: "plan_b",
+        clientConsole: true,
         voiceChat: false,
       },
     },
@@ -33,7 +34,7 @@
       status: "idle",
       pid: null,
       exitCode: null,
-      modeLabel: "内蔵DLL (1件 / Frida未使用)",
+      modeLabel: "内蔵DLL (2件 / Frida未使用)",
     },
     logs: [],
     logFilter: "ALL",
@@ -56,6 +57,7 @@
     builtinCountPill: document.getElementById("builtinCountPill"),
     builtinPlanABtn: document.getElementById("builtinPlanABtn"),
     builtinPlanBBtn: document.getElementById("builtinPlanBBtn"),
+    builtinConsoleBtn: document.getElementById("builtinConsoleBtn"),
     builtinVoiceBtn: document.getElementById("builtinVoiceBtn"),
     launchModeBadge: document.getElementById("launchModeBadge"),
     processDetailText: document.getElementById("processDetailText"),
@@ -265,23 +267,29 @@
 
   /**
    * `state.config.builtin` が未初期化の場合に既定値で補完して返す。
-   * @returns {{ eosFixPlan: string, voiceChat: boolean }} 内蔵パッチ設定
+   * @returns {{ eosFixPlan: string, clientConsole: boolean, voiceChat: boolean }} 内蔵パッチ設定
    */
   function ensureBuiltinConfig() {
     if (!state.config.builtin || typeof state.config.builtin !== "object") {
-      state.config.builtin = { eosFixPlan: "plan_b", voiceChat: false };
+      state.config.builtin = { eosFixPlan: "plan_b", clientConsole: true, voiceChat: false };
+    }
+    if (typeof state.config.builtin.clientConsole !== "boolean") {
+      state.config.builtin.clientConsole = true;
     }
     return state.config.builtin;
   }
 
   /**
    * 現在有効化されている内蔵 DLL の合計件数を返す。
-   * @returns {number} 有効件数 (0〜2)
+   * @returns {number} 有効件数 (0〜3)
    */
   function countEnabledBuiltins() {
     const b = ensureBuiltinConfig();
     let count = 0;
     if (b.eosFixPlan === "plan_a" || b.eosFixPlan === "plan_b") {
+      count += 1;
+    }
+    if (b.clientConsole) {
       count += 1;
     }
     if (b.voiceChat) {
@@ -327,15 +335,17 @@
     const b = ensureBuiltinConfig();
     const planAActive = b.eosFixPlan === "plan_a";
     const planBActive = b.eosFixPlan === "plan_b";
+    const consoleActive = Boolean(b.clientConsole);
     const voiceActive = Boolean(b.voiceChat);
 
     updateBuiltinTile(els.builtinPlanABtn, "eos_fix_plan_a", planAActive);
     updateBuiltinTile(els.builtinPlanBBtn, "eos_fix_plan_b", planBActive);
+    updateBuiltinTile(els.builtinConsoleBtn, "client_console", consoleActive);
     updateBuiltinTile(els.builtinVoiceBtn, "voice_chat", voiceActive);
 
     const enabledCount = countEnabledBuiltins();
     if (els.builtinCountPill) {
-      els.builtinCountPill.textContent = "有効 " + enabledCount + " / 2";
+      els.builtinCountPill.textContent = "有効 " + enabledCount + " / 3";
     }
   }
 
@@ -487,7 +497,11 @@
     if (payload.config) {
       state.config = {
         exePath: payload.config.exePath || "",
-        builtin: payload.config.builtin || { eosFixPlan: "plan_b", voiceChat: false },
+        builtin: payload.config.builtin || {
+          eosFixPlan: "plan_b",
+          clientConsole: true,
+          voiceChat: false,
+        },
       };
       ensureBuiltinConfig();
     }
@@ -527,6 +541,15 @@
         showToast("EOS修復 Plan A に切り替えました (Plan B を自動OFF)。", "warn");
       }
     }
+    persistConfigNow();
+  }
+
+  /**
+   * UE デバッグコンソール DLL の ON/OFF を切り替え、設定を即時保存する。
+   */
+  function toggleBuiltinConsole() {
+    const b = ensureBuiltinConfig();
+    b.clientConsole = !b.clientConsole;
     persistConfigNow();
   }
 
@@ -722,6 +745,11 @@
     if (els.builtinPlanBBtn) {
       els.builtinPlanBBtn.addEventListener("click", function () {
         toggleBuiltinEosPlan("plan_b");
+      });
+    }
+    if (els.builtinConsoleBtn) {
+      els.builtinConsoleBtn.addEventListener("click", function () {
+        toggleBuiltinConsole();
       });
     }
     if (els.builtinVoiceBtn) {

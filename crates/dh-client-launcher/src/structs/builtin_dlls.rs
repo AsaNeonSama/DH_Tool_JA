@@ -2,11 +2,12 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Identifiers for the 3 built-in client DLLs embedded directly into `DH_ClientLauncher_JA.exe`.
+/// Identifiers for the 4 built-in client DLLs embedded directly into `DH_ClientLauncher_JA.exe`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinDllId {
     EosFixPlanA,
     EosFixPlanB,
+    ClientConsole,
     VoiceClient,
 }
 
@@ -26,6 +27,8 @@ pub enum BuiltinEosFixPlan {
 pub struct BuiltinDllConfig {
     #[serde(default)]
     pub eos_fix_plan: BuiltinEosFixPlan,
+    #[serde(default = "crate::builtin_dlls::default_client_console_enabled")]
+    pub client_console: bool,
     #[serde(default)]
     pub voice_chat: bool,
 }

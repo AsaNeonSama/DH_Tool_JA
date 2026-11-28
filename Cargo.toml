@@ -5,6 +5,7 @@ members = [
     "crates/dh-gadget-injector",
     "crates/dh-server-launcher",
     "crates/dh-client-eos-fix",
+    "crates/dh-client-console",
     "crates/dh-voice-proto",
     "crates/dh-server-voice",
     "crates/dh-client-voice",

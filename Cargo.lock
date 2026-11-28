@@ -799,6 +799,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dh-client-console"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "winresource",
+]
+
+[[package]]
 name = "dh-client-eos-fix"
 version = "0.1.0"
 dependencies = [

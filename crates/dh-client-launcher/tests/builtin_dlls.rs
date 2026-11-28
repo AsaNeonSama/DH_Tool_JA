@@ -7,7 +7,7 @@ use dh_client_launcher::builtin_dlls::{
     extract_enabled_builtin_dlls_in, selected_builtin_ids, short_sha256_prefix,
 };
 use dh_client_launcher::consts::builtin_dlls::{
-    BUILTIN_EOS_FIX_FILE_NAME, BUILTIN_VOICE_CLIENT_FILE_NAME,
+    BUILTIN_CLIENT_CONSOLE_FILE_NAME, BUILTIN_EOS_FIX_FILE_NAME, BUILTIN_VOICE_CLIENT_FILE_NAME,
 };
 use dh_client_launcher::structs::builtin_dlls::{
     BuiltinDllConfig, BuiltinDllId, BuiltinEosFixPlan,
@@ -48,21 +48,24 @@ impl Drop for TempDirGuard {
 }
 
 #[test]
-fn builtin_catalog_exposes_all_three_embedded_dlls_with_valid_digests() {
+fn builtin_catalog_exposes_all_four_embedded_dlls_with_valid_digests() {
     let catalog = builtin_dll_catalog();
-    assert_eq!(catalog.len(), 3);
+    assert_eq!(catalog.len(), 4);
     assert_eq!(catalog[0].id, "eos_fix_plan_a");
     assert_eq!(catalog[0].file_name, BUILTIN_EOS_FIX_FILE_NAME);
     assert_eq!(catalog[1].id, "eos_fix_plan_b");
     assert_eq!(catalog[1].file_name, BUILTIN_EOS_FIX_FILE_NAME);
-    assert_eq!(catalog[2].id, "voice_chat");
-    assert_eq!(catalog[2].file_name, BUILTIN_VOICE_CLIENT_FILE_NAME);
+    assert_eq!(catalog[2].id, "client_console");
+    assert_eq!(catalog[2].file_name, BUILTIN_CLIENT_CONSOLE_FILE_NAME);
+    assert_eq!(catalog[3].id, "voice_chat");
+    assert_eq!(catalog[3].file_name, BUILTIN_VOICE_CLIENT_FILE_NAME);
 
     for meta in &catalog {
         assert_eq!(meta.sha256.len(), 64);
         assert!(meta.raw_bytes > 4096);
     }
     assert_ne!(catalog[0].sha256, catalog[1].sha256);
+    assert_ne!(catalog[1].sha256, catalog[2].sha256);
 }
 
 #[test]
@@ -114,31 +117,32 @@ fn extract_builtin_dlls_verifies_pe_header_hits_cache_and_recovers_from_tamperin
 fn extract_enabled_builtin_dlls_preserves_canonical_injection_order() {
     let tmp: TempDirGuard = TempDirGuard::new("order");
 
-    let standard_and_voice: BuiltinDllConfig = BuiltinDllConfig {
+    let all_three: BuiltinDllConfig = BuiltinDllConfig {
         eos_fix_plan: BuiltinEosFixPlan::PlanA,
+        client_console: true,
         voice_chat: true,
     };
-    let pair_result = extract_enabled_builtin_dlls_in(tmp.path(), &standard_and_voice)
-        .expect("extract Plan A + Voice");
-    assert_eq!(pair_result.len(), 2);
-    assert_eq!(pair_result[0].id, BuiltinDllId::EosFixPlanA);
-    assert_eq!(pair_result[1].id, BuiltinDllId::VoiceClient);
+    let triple_result = extract_enabled_builtin_dlls_in(tmp.path(), &all_three)
+        .expect("extract Plan A + Console + Voice");
+    assert_eq!(triple_result.len(), 3);
+    assert_eq!(triple_result[0].id, BuiltinDllId::EosFixPlanA);
+    assert_eq!(triple_result[1].id, BuiltinDllId::ClientConsole);
+    assert_eq!(triple_result[2].id, BuiltinDllId::VoiceClient);
 
-    let private_only: BuiltinDllConfig = BuiltinDllConfig {
-        eos_fix_plan: BuiltinEosFixPlan::PlanB,
-        voice_chat: false,
-    };
+    let default_pair: BuiltinDllConfig = BuiltinDllConfig::default();
     assert_eq!(
-        selected_builtin_ids(&private_only),
-        vec![BuiltinDllId::EosFixPlanB]
+        selected_builtin_ids(&default_pair),
+        vec![BuiltinDllId::EosFixPlanB, BuiltinDllId::ClientConsole]
     );
-    let single_result =
-        extract_enabled_builtin_dlls_in(tmp.path(), &private_only).expect("extract Plan B only");
-    assert_eq!(single_result.len(), 1);
-    assert_eq!(single_result[0].id, BuiltinDllId::EosFixPlanB);
+    let pair_result = extract_enabled_builtin_dlls_in(tmp.path(), &default_pair)
+        .expect("extract default Plan B + Console");
+    assert_eq!(pair_result.len(), 2);
+    assert_eq!(pair_result[0].id, BuiltinDllId::EosFixPlanB);
+    assert_eq!(pair_result[1].id, BuiltinDllId::ClientConsole);
 
     let disabled_cfg: BuiltinDllConfig = BuiltinDllConfig {
         eos_fix_plan: BuiltinEosFixPlan::None,
+        client_console: false,
         voice_chat: false,
     };
     let empty_result =
@@ -177,11 +181,12 @@ fn extract_enabled_builtin_dlls_in_leaves_no_write_probe_residue() {
     let tmp: TempDirGuard = TempDirGuard::new("probe_cleanup");
     let cfg: BuiltinDllConfig = BuiltinDllConfig {
         eos_fix_plan: BuiltinEosFixPlan::PlanB,
+        client_console: true,
         voice_chat: false,
     };
-    let extracted =
-        extract_enabled_builtin_dlls_in(tmp.path(), &cfg).expect("extract Plan B into temp dir");
-    assert_eq!(extracted.len(), 1);
+    let extracted = extract_enabled_builtin_dlls_in(tmp.path(), &cfg)
+        .expect("extract Plan B + Console into temp dir");
+    assert_eq!(extracted.len(), 2);
 
     let leftover_probes: Vec<String> = fs::read_dir(tmp.path())
         .expect("read cache root")

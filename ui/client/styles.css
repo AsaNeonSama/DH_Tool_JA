@@ -430,7 +430,7 @@ input,
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 2px;
@@ -604,11 +604,11 @@ input,
   color: #ffffff;
 }
 
-/* Vertical 3-Card Patch Stack in Left Column */
+/* Vertical 4-Card Patch Stack in Left Column */
 .patch-stack {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 9px;
 }
 
 .builtin-tile {
@@ -653,8 +653,8 @@ input,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 58px;
-  padding: 10px 15px;
+  min-height: 46px;
+  padding: 7px 14px;
   background: #f4f3ee;
   color: var(--ink);
   border-left: 7px solid transparent;
@@ -677,6 +677,11 @@ input,
 .builtin-tile.tile-plan-b.is-active .builtin-tile-face {
   background: #ffe5f4;
   border-left-color: var(--magenta);
+}
+
+.builtin-tile.tile-console.is-active .builtin-tile-face {
+  background: #fff8d6;
+  border-left-color: var(--yellow);
 }
 
 .builtin-tile.tile-voice.is-active .builtin-tile-face {
@@ -717,6 +722,11 @@ input,
 .kind-eos-b {
   background: var(--magenta);
   color: #ffffff;
+}
+
+.kind-console {
+  background: var(--yellow);
+  color: var(--ink);
 }
 
 .kind-voice {

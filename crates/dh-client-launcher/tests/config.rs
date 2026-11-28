@@ -67,6 +67,7 @@ fn default_config_uses_relative_exe_path_and_builtin_defaults() {
     let cfg: LauncherConfig = LauncherConfig::default();
     assert_eq!(cfg.exe_path, DEFAULT_EXE_RELATIVE_PATH);
     assert_eq!(cfg.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanB);
+    assert!(cfg.builtin.client_console);
     assert!(!cfg.builtin.voice_chat);
 }
 
@@ -79,6 +80,7 @@ fn load_or_create_config_creates_file_with_builtin_toggles() {
     assert!(tmp.path().join(CONFIG_FILE_NAME).is_file());
     assert_eq!(cfg.exe_path, DEFAULT_EXE_RELATIVE_PATH);
     assert_eq!(cfg.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanB);
+    assert!(cfg.builtin.client_console);
     assert!(!cfg.builtin.voice_chat);
 }
 
@@ -114,6 +116,7 @@ fn load_or_create_config_ignores_legacy_launch_args_and_external_fields() {
         load_or_create_config_in(tmp.path()).expect("legacy config must deserialize cleanly");
     assert_eq!(parsed.exe_path, "./DreadHunger-Win64-Shipping.exe");
     assert_eq!(parsed.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanA);
+    assert!(parsed.builtin.client_console);
     assert!(parsed.builtin.voice_chat);
 
     let minimal_tmp: TempDirGuard = TempDirGuard::new("cfg_minimal");
@@ -125,6 +128,7 @@ fn load_or_create_config_ignores_legacy_launch_args_and_external_fields() {
     let minimal: LauncherConfig =
         load_or_create_config_in(minimal_tmp.path()).expect("minimal config must apply defaults");
     assert_eq!(minimal.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanB);
+    assert!(minimal.builtin.client_console);
     assert!(!minimal.builtin.voice_chat);
 }
 
@@ -135,6 +139,7 @@ fn save_and_reload_config_roundtrip_preserves_builtin_fields_without_removed_key
         exe_path: "./DreadHunger-Win64-Shipping.exe".to_string(),
         builtin: BuiltinDllConfig {
             eos_fix_plan: BuiltinEosFixPlan::PlanA,
+            client_console: false,
             voice_chat: true,
         },
     };
