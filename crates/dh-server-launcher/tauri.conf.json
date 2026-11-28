@@ -23,7 +23,8 @@
         "resizable": false,
         "maximizable": false,
         "center": true,
-        "devtools": false
+        "devtools": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu"
       }
     ],
     "security": {
