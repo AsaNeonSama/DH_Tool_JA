@@ -18,9 +18,11 @@ use crate::mods::registry::find_content_option_by_number;
 use crate::structs::languages::ModLabelCode;
 use crate::structs::mods::{ExtractedServerDll, ModMenuOption, ServerBuiltinDllId};
 
+/// Monotonic sequence counter for unique temporary probe and extraction filenames.
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 impl ServerBuiltinDllId {
+    /// Returns the on-disk filename of this embedded server DLL.
     #[must_use]
     pub const fn file_name(self) -> &'static str {
         match self {
@@ -28,6 +30,7 @@ impl ServerBuiltinDllId {
         }
     }
 
+    /// Returns the localization label code displayed for this embedded server DLL.
     #[must_use]
     pub const fn label_code(self) -> ModLabelCode {
         match self {
@@ -35,6 +38,7 @@ impl ServerBuiltinDllId {
         }
     }
 
+    /// Returns the cache subdirectory prefix used to isolate versioned extractions.
     #[must_use]
     pub const fn subdir_prefix(self) -> &'static str {
         match self {
@@ -42,6 +46,7 @@ impl ServerBuiltinDllId {
         }
     }
 
+    /// Returns the compile-time expected lowercase hex SHA-256 digest of the raw DLL.
     #[must_use]
     pub const fn expected_sha256(self) -> &'static str {
         match self {
@@ -49,6 +54,7 @@ impl ServerBuiltinDllId {
         }
     }
 
+    /// Returns the compile-time expected uncompressed byte size of the raw DLL.
     #[must_use]
     pub const fn raw_len(self) -> usize {
         match self {
@@ -56,6 +62,7 @@ impl ServerBuiltinDllId {
         }
     }
 
+    /// Returns the embedded zstd-compressed DLL byte slice.
     #[must_use]
     pub const fn compressed_bytes(self) -> &'static [u8] {
         match self {
@@ -64,6 +71,7 @@ impl ServerBuiltinDllId {
     }
 }
 
+/// Formats a 32-byte SHA-256 digest as a 64-character lowercase hexadecimal string.
 fn digest_to_hex(digest: [u8; 32]) -> String {
     let mut out: String = String::with_capacity(64);
     for b in digest {
@@ -72,6 +80,7 @@ fn digest_to_hex(digest: [u8; 32]) -> String {
     out
 }
 
+/// Computes the lowercase hexadecimal SHA-256 digest of an in-memory byte slice.
 fn sha256_bytes_hex(bytes: &[u8]) -> String {
     let mut hasher: Sha256 = Sha256::new();
     hasher.update(bytes);
@@ -79,6 +88,7 @@ fn sha256_bytes_hex(bytes: &[u8]) -> String {
     digest_to_hex(digest)
 }
 
+/// Streams a file in fixed-size chunks and returns its lowercase hexadecimal SHA-256 digest.
 fn sha256_file_hex(path: &Path) -> std::io::Result<String> {
     let mut file: File = File::open(path)?;
     let mut hasher: Sha256 = Sha256::new();
@@ -88,12 +98,16 @@ fn sha256_file_hex(path: &Path) -> std::io::Result<String> {
         if n == 0 {
             break;
         }
-        hasher.update(&buf[..n]);
+        let Some(chunk): Option<&[u8]> = buf.get(..n) else {
+            break;
+        };
+        hasher.update(chunk);
     }
     let digest: [u8; 32] = hasher.finalize().into();
     Ok(digest_to_hex(digest))
 }
 
+/// Removes a Windows `\\?\` extended-length verbatim prefix from `path` if present.
 fn strip_extended_prefix(path: &Path) -> PathBuf {
     let s: Cow<'_, str> = path.to_string_lossy();
     if let Some(stripped) = s.strip_prefix(r"\\?\") {
@@ -103,6 +117,7 @@ fn strip_extended_prefix(path: &Path) -> PathBuf {
     }
 }
 
+/// Creates `dir` if missing and verifies write permission with a dropped temporary probe file.
 fn ensure_writable_dir(dir: &Path) -> std::io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let abs: PathBuf = if dir.is_absolute() {
@@ -112,7 +127,8 @@ fn ensure_writable_dir(dir: &Path) -> std::io::Result<PathBuf> {
     };
     let seq: u64 = WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
     let probe: PathBuf = abs.join(format!(".write_probe_{}_{seq}.tmp", std::process::id()));
-    let _file: File = File::create(&probe)?;
+    let file: File = File::create(&probe)?;
+    drop(file);
     let _ = fs::remove_file(&probe);
     Ok(abs)
 }
@@ -143,6 +159,7 @@ pub fn server_dll_cache_candidates() -> Vec<PathBuf> {
     candidates
 }
 
+/// Selects the first writable cache directory for extracted server OEP DLLs.
 fn resolve_server_dll_cache_root(override_root: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(custom) = override_root {
         return ensure_writable_dir(custom).map_err(|err: std::io::Error| {
@@ -160,6 +177,7 @@ fn resolve_server_dll_cache_root(override_root: Option<&Path>) -> Result<PathBuf
     Err("書き込み可能な内蔵サーバーDLLキャッシュディレクトリが見つかりませんでした。".to_string())
 }
 
+/// Verifies that a cached DLL file exists with exact `expected_len` and `expected_sha256`.
 fn is_valid_cached_file(path: &Path, expected_len: usize, expected_sha256: &str) -> bool {
     let Ok(meta): std::io::Result<fs::Metadata> = fs::metadata(path) else {
         return false;
@@ -206,17 +224,28 @@ pub fn extract_server_dll(
         });
     }
 
-    let decompressed: Vec<u8> =
-        zstd::stream::decode_all(id.compressed_bytes()).map_err(|err: std::io::Error| {
+    let expected_len_u64: u64 = u64::try_from(expected_len).unwrap_or(u64::MAX);
+    let mut decoder: zstd::stream::read::Decoder<'_, std::io::BufReader<&[u8]>> =
+        zstd::stream::Decoder::new(id.compressed_bytes()).map_err(|err: std::io::Error| {
+            format!(
+                "内蔵サーバーDLL ({}) の展開初期化に失敗しました: {err}",
+                id.file_name()
+            )
+        })?;
+    let mut decompressed: Vec<u8> = Vec::with_capacity(expected_len);
+    decoder
+        .by_ref()
+        .take(expected_len_u64.saturating_add(1))
+        .read_to_end(&mut decompressed)
+        .map_err(|err: std::io::Error| {
             format!(
                 "内蔵サーバーDLL ({}) の展開に失敗しました: {err}",
                 id.file_name()
             )
         })?;
     if decompressed.len() != expected_len
-        || decompressed.len() < 2
-        || decompressed[0] != b'M'
-        || decompressed[1] != b'Z'
+        || decompressed.first() != Some(&b'M')
+        || decompressed.get(1) != Some(&b'Z')
     {
         return Err(format!(
             "内蔵サーバーDLL ({}) のPEヘッダまたはサイズが一致しません (expected={expected_len}, actual={})",

@@ -290,6 +290,11 @@ pub enum ServerMsg<'a> {
     UdpStoppedRestarting {
         port: u16,
     },
+    ServerExitDetected {
+        prev_port: u16,
+        next_port: u16,
+        switch_port_on_restart: bool,
+    },
 }
 
 /// Static desktop GUI message codes.

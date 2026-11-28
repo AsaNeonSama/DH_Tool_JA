@@ -146,6 +146,7 @@ pub enum ProtoError {
 }
 
 impl fmt::Display for ProtoError {
+    /// Formats a human-readable description of this protocol error.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Self::Truncated => f.write_str("DHV2 packet is truncated"),

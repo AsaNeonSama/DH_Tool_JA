@@ -8,6 +8,7 @@ pub const CONTENT_MOD_CACHE_SUBDIR: &str = "content_mods";
 pub const CONTENT_MOD_READY_MARKER: &str = ".ready";
 pub const CONTENT_MOD_ARCHIVE_MAGIC: &[u8; 4] = b"DHCM";
 pub const MAX_CONTENT_ARCHIVE_FILES: u32 = 4096;
+pub const MAX_CONTENT_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 
 // Default mods (always injected first in exact order without prompting)
 pub const DEFAULT_PATCH_SCRIPTS: &[PatchScript] = &[

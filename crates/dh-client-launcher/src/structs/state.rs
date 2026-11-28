@@ -28,10 +28,61 @@ pub struct ReconcileOutcome {
     pub changed: bool,
 }
 
+/// Internal outcome of terminating a tracked game process under the state mutex.
+pub(crate) enum TerminatePreparation {
+    Terminated {
+        pid: u32,
+        session: Option<Box<ActiveInjectionSession>>,
+        snapshot: ProcessSnapshot,
+    },
+    Failed {
+        updated_snapshot: Option<ProcessSnapshot>,
+        error: String,
+    },
+}
+
+/// RAII wrapper around an owned Win32 kernel `HANDLE` (`0` and `-1` treated as invalid/empty)
+/// that calls `CloseHandle` exactly once on drop.
+pub struct OwnedWin32Handle {
+    pub(crate) raw: isize,
+}
+
+/// RAII wrapper around an owned Win32 named mutex handle on its acquiring OS thread.
+/// Calls `ReleaseMutex` when ownership was acquired before closing the handle on drop.
+pub struct OwnedWin32Mutex {
+    pub(crate) handle: OwnedWin32Handle,
+    pub(crate) owned: bool,
+}
+
+/// RAII guard for temporary files written during atomic staging/saving; removes the temporary
+/// path on drop unless explicitly disarmed after a successful rename.
+pub struct TempFileGuard {
+    pub(crate) path: Option<PathBuf>,
+}
+
+/// State passed to the Win32 `EnumWindows` callback when locating an existing launcher window.
+#[cfg(windows)]
+pub struct WindowSearchState<'a> {
+    pub(crate) target_title: &'a [u16],
+    pub(crate) self_pid: u32,
+    pub(crate) visible_match: isize,
+    pub(crate) fallback_match: isize,
+}
+
+/// RAII rollback guard for an in-flight game launch slot (`TrackedProcess::launching = true`).
+/// If dropped while still armed (e.g. on early return or panic), resets `launching = false`
+/// and restores `ProcessLifecycle::Idle` when the recorded generation still matches.
+pub struct LaunchSlotGuard {
+    pub(crate) tracked: Arc<Mutex<TrackedProcess>>,
+    pub(crate) generation: u64,
+    pub(crate) mode_label: String,
+    pub(crate) armed: bool,
+}
+
 /// RAII owner of the OS-wide single-instance application mutex (`Local\DH_ClientLauncher_JA_AppInstance`).
 /// Kept alive for the entire lifetime of `run()` so a second launcher process exits immediately.
 pub struct AppInstanceGuard {
-    pub(crate) handle: isize,
+    pub(crate) _handle: OwnedWin32Handle,
 }
 
 /// RAII owner of a Windows named mutex acquired on a dedicated owning OS thread so the lock can

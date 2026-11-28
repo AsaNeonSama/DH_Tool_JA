@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use dh_server_launcher::config::{
-    load_or_create_config_at, parse_config_value, AppConfig, ConfigLoadOutcome,
-    CONFIG_RELATIVE_PATH,
+    load_or_create_config_at, parse_config_value, validate_app_config, AppConfig,
+    ConfigLoadOutcome, CONFIG_RELATIVE_PATH, MAX_RESTART_WAIT_SECONDS,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -172,4 +172,27 @@ fn serializes_expected_eight_field_camel_case_schema_without_legacy_fields() {
     assert!(serialized.get("checkIntervalMs").is_none());
     assert!(serialized.get("pollIntervalMs").is_none());
     assert_eq!(parse_config_value(&serialized), AppConfig::default());
+}
+
+#[test]
+fn enforces_restart_wait_upper_and_lower_bounds() {
+    let too_large = serde_json::json!({
+        "restartWaitSeconds": MAX_RESTART_WAIT_SECONDS + 500
+    });
+    assert_eq!(
+        parse_config_value(&too_large).restart_wait_seconds,
+        AppConfig::default().restart_wait_seconds
+    );
+
+    let mut cfg = AppConfig {
+        restart_wait_seconds: 0,
+        ..AppConfig::default()
+    };
+    assert!(validate_app_config(&cfg).is_err());
+
+    cfg.restart_wait_seconds = MAX_RESTART_WAIT_SECONDS + 1;
+    assert!(validate_app_config(&cfg).is_err());
+
+    cfg.restart_wait_seconds = MAX_RESTART_WAIT_SECONDS;
+    assert!(validate_app_config(&cfg).is_ok());
 }

@@ -7,7 +7,9 @@ use dh_client_launcher::config::{
     resolve_entry_path, save_config_in,
 };
 use dh_client_launcher::consts::app::APP_LICENSE_TEXT;
-use dh_client_launcher::consts::config::{CONFIG_FILE_NAME, DEFAULT_EXE_RELATIVE_PATH};
+use dh_client_launcher::consts::config::{
+    CONFIG_FILE_NAME, DEFAULT_EXE_RELATIVE_PATH, MAX_CONFIG_FILE_BYTES,
+};
 use dh_client_launcher::structs::builtin_dlls::{BuiltinDllConfig, BuiltinEosFixPlan};
 use dh_client_launcher::structs::config::LauncherConfig;
 
@@ -217,4 +219,47 @@ fn embedded_license_text_is_present() {
     assert!(APP_LICENSE_TEXT.len() > 1000);
     assert!(APP_LICENSE_TEXT.contains("DH_Tool_JA"));
     assert!(APP_LICENSE_TEXT.contains("日本語"));
+}
+
+#[test]
+fn load_or_create_config_rejects_oversized_file_and_accepts_utf8_bom() {
+    let oversized_tmp: TempDirGuard = TempDirGuard::new("cfg_oversized");
+    let oversized_len: usize = usize::try_from(MAX_CONFIG_FILE_BYTES).expect("fits usize") + 64;
+    let oversized_bytes: Vec<u8> = vec![b' '; oversized_len];
+    fs::write(oversized_tmp.path().join(CONFIG_FILE_NAME), oversized_bytes)
+        .expect("write oversized config");
+    let err: String = load_or_create_config_in(oversized_tmp.path())
+        .expect_err("oversized config must be rejected");
+    assert!(err.contains("上限"));
+
+    let bom_tmp: TempDirGuard = TempDirGuard::new("cfg_bom");
+    let bom_json: String =
+        "\u{FEFF}{\"exePath\":\"./game.exe\",\"builtin\":{\"eosFixPlan\":\"plan_a\",\"voiceChat\":true}}"
+            .to_string();
+    fs::write(bom_tmp.path().join(CONFIG_FILE_NAME), bom_json).expect("write bom config");
+    let parsed: LauncherConfig =
+        load_or_create_config_in(bom_tmp.path()).expect("BOM config must parse");
+    assert_eq!(parsed.exe_path, "./game.exe");
+    assert_eq!(parsed.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanA);
+    assert!(parsed.builtin.voice_chat);
+}
+
+#[test]
+fn save_config_in_leaves_no_temp_residue_files() {
+    let tmp: TempDirGuard = TempDirGuard::new("cfg_atomic_clean");
+    let cfg: LauncherConfig = LauncherConfig::default();
+    save_config_in(tmp.path(), &cfg).expect("atomic save config");
+    save_config_in(tmp.path(), &cfg).expect("overwrite existing config atomically");
+
+    let leftover_temps: Vec<String> = fs::read_dir(tmp.path())
+        .expect("read config dir")
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
+        })
+        .collect();
+    assert_eq!(leftover_temps, Vec::<String>::new());
 }

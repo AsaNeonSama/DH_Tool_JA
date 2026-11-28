@@ -1,0 +1,273 @@
+//! `FSocketBSD::RecvFrom` and `FSocketBSD::Close` detours with FFI panic containment.
+
+use std::ffi::c_void;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::MutexGuard;
+
+use dh_voice_proto::is_dhv2_packet;
+use windows::Win32::Networking::WinSock::{sendto, WSAGetLastError, SOCKADDR, SOCKET};
+use windows::Win32::System::SystemInformation::GetTickCount64;
+
+use crate::consts::patch::{
+    ESOCKET_RECEIVE_FLAG_PEEK, ESOCKET_TYPE_DATAGRAM, OFFSET_FINTERNET_ADDR_STORAGE,
+    OFFSET_FSOCKET_RAW_SOCKET, SOCKADDR_STORAGE_LEN,
+};
+use crate::consts::relay::MAX_DHV2_DRAIN_PER_CALL;
+use crate::hooks::{
+    extract_peer_endpoint_checked, lock_relay_engine, read_raw_socket_checked,
+    read_socket_type_checked, ORIG_CLOSE, ORIG_RECV_FROM,
+};
+use crate::logger::{is_logging_enabled, log_line};
+use crate::patcher::is_plausible_user_ptr;
+use crate::structs::patch::{CloseFn, RecvFromFn};
+use crate::structs::relay::{
+    AlignedSockAddr, OutboundControlPacket, PeerEndpoint, RelayDispatch, RelayEngine,
+};
+
+/// Ensures the first observed UDP `RecvFrom` call is logged at most once.
+static FIRST_RECV_LOGGED: AtomicBool = AtomicBool::new(false);
+/// Ensures the first silently dropped unauthenticated DHV2 packet is logged at most once.
+static FIRST_UNAUTH_DROP_LOGGED: AtomicBool = AtomicBool::new(false);
+
+/// Transmits a raw UDP datagram over `raw_socket` to `target` via `WinSock` `sendto`.
+fn send_udp_packet(raw_socket: usize, target: PeerEndpoint, payload: &[u8]) {
+    let (raw_addr, addr_len): ([u8; 28], i32) = target.to_sockaddr_bytes();
+    let aligned: AlignedSockAddr = AlignedSockAddr { bytes: raw_addr };
+    let sockaddr_ptr: *const SOCKADDR = (&raw const aligned).cast::<SOCKADDR>();
+    // SAFETY: `raw_socket` is the live Win32 UDP socket handle owned by `FSocketBSD`, `payload`
+    // is a valid byte slice, and `aligned` holds an 8-byte-aligned `SOCKADDR_IN`/`SOCKADDR_IN6`
+    // of exact length `addr_len`.
+    let sent: i32 = unsafe { sendto(SOCKET(raw_socket), payload, 0, sockaddr_ptr, addr_len) };
+    if sent < 0 && is_logging_enabled() {
+        // SAFETY: `WSAGetLastError` reads thread-local WinSock error code after failed `sendto`.
+        let wsa_err: i32 = unsafe { WSAGetLastError().0 };
+        log_line(&format!(
+            "sendto failed: raw_socket={raw_socket} len={} wsa_err={wsa_err}",
+            payload.len()
+        ));
+    }
+}
+
+/// Sends a serialized DHV2 control packet (`HelloAck` or `PeerMap`) to its destination peer.
+fn send_control_packet(raw_socket: usize, pkt: &OutboundControlPacket) {
+    send_udp_packet(raw_socket, pkt.target, &pkt.payload);
+}
+
+/// Detour for `FSocketBSD::RecvFrom` (Win64 ABI), strictly wrapped in `catch_unwind`.
+pub(crate) unsafe extern "system" fn hooked_recv_from(
+    socket_ptr: *mut c_void,
+    data: *mut u8,
+    buffer_size: i32,
+    bytes_read: *mut i32,
+    source: *mut c_void,
+    flags: u32,
+) -> u8 {
+    let outcome: std::thread::Result<u8> = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Forwarding live `FSocketBSD::RecvFrom` arguments into our guarded handler.
+        unsafe { hooked_recv_from_inner(socket_ptr, data, buffer_size, bytes_read, source, flags) }
+    }));
+    outcome.unwrap_or(0)
+}
+
+/// Inner `FSocketBSD::RecvFrom` handler draining up to 128 DHV2 packets per UE4 receive call.
+unsafe fn hooked_recv_from_inner(
+    socket_ptr: *mut c_void,
+    data: *mut u8,
+    buffer_size: i32,
+    bytes_read: *mut i32,
+    source: *mut c_void,
+    flags: u32,
+) -> u8 {
+    let orig_addr: usize = ORIG_RECV_FROM.load(Ordering::Acquire);
+    if orig_addr == 0 {
+        return 0;
+    }
+    // SAFETY: `orig_addr` points to our sealed `RX` trampoline executing the verified
+    // `FSocketBSD::RecvFrom` prologue and resuming the original Win64 ABI function.
+    let orig_fn: RecvFromFn = unsafe { std::mem::transmute::<usize, RecvFromFn>(orig_addr) };
+
+    let Ok(max_buf): Result<usize, core::num::TryFromIntError> = usize::try_from(buffer_size)
+    else {
+        // SAFETY: Invalid/non-positive `buffer_size` delegates untouched to UE4.
+        return unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
+    };
+    let min_socket_span: usize = OFFSET_FSOCKET_RAW_SOCKET + std::mem::size_of::<usize>();
+    let min_source_span: usize = OFFSET_FINTERNET_ADDR_STORAGE + SOCKADDR_STORAGE_LEN;
+
+    if max_buf == 0
+        || !is_plausible_user_ptr(socket_ptr as usize, 8, min_socket_span)
+        || !is_plausible_user_ptr(data as usize, 1, max_buf)
+        || !is_plausible_user_ptr(bytes_read as usize, 4, std::mem::size_of::<i32>())
+        || !is_plausible_user_ptr(source as usize, 8, min_source_span)
+    {
+        // SAFETY: Forwarding edge/unverified arguments directly to original `FSocketBSD::RecvFrom`.
+        return unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
+    }
+
+    // SAFETY: `socket_ptr` is verified in canonical user space; check UDP datagram type (`1`).
+    let Some(socket_type): Option<u32> = (unsafe { read_socket_type_checked(socket_ptr) }) else {
+        // SAFETY: Fallback to original `FSocketBSD::RecvFrom`.
+        return unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
+    };
+    if socket_type != ESOCKET_TYPE_DATAGRAM {
+        // SAFETY: Non-UDP sockets bypass voice demultiplexing untouched.
+        return unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
+    }
+
+    // SAFETY: `socket_ptr` is a verified UDP `FSocketBSD*`.
+    let Some(raw_socket): Option<usize> = (unsafe { read_raw_socket_checked(socket_ptr) }) else {
+        // SAFETY: Fallback to original `FSocketBSD::RecvFrom`.
+        return unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
+    };
+    if raw_socket == usize::MAX {
+        // SAFETY: Invalid socket handle delegates directly to UE4.
+        return unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
+    }
+
+    if is_logging_enabled() && !FIRST_RECV_LOGGED.swap(true, Ordering::AcqRel) {
+        log_line(&format!(
+            "first UDP RecvFrom call: raw_socket={raw_socket} flags={flags}"
+        ));
+    }
+
+    let is_peek: bool = (flags & ESOCKET_RECEIVE_FLAG_PEEK) != 0;
+
+    for _iter in 0..MAX_DHV2_DRAIN_PER_CALL {
+        // SAFETY: Invoking original `FSocketBSD::RecvFrom` with UE4's exact caller arguments.
+        let ok: u8 = unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
+        if ok == 0 {
+            return 0;
+        }
+
+        // SAFETY: `bytes_read` is verified 4-byte-aligned in user space and initialized by `orig_fn`.
+        let mut read_len_i32: i32 = unsafe { *bytes_read };
+        if read_len_i32 <= 0 {
+            return ok;
+        }
+
+        let Ok(mut read_len): Result<usize, core::num::TryFromIntError> =
+            usize::try_from(read_len_i32)
+        else {
+            return ok;
+        };
+        if read_len > max_buf {
+            return ok;
+        }
+
+        // SAFETY: `data` has at least `read_len <= max_buf` initialized bytes from `orig_fn`.
+        let initial_slice: &[u8] = unsafe { std::slice::from_raw_parts(data, read_len) };
+
+        if !is_dhv2_packet(initial_slice) {
+            // Normal UE4 game packet: return untouched to UE4. Peer authorization happens
+            // STRICTLY post-handshake inside `UNetConnection::ReceivedPacket` (0x amplification).
+            return ok;
+        }
+
+        if is_peek {
+            let pop_flags: u32 = flags & !ESOCKET_RECEIVE_FLAG_PEEK;
+            // SAFETY: Draining the peeked DHV2 datagram so UE4 never loops on the same packet.
+            let pop_ok: u8 =
+                unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, pop_flags) };
+            if pop_ok == 0 {
+                return 0;
+            }
+            // SAFETY: `bytes_read` was populated by the consuming `orig_fn`.
+            read_len_i32 = unsafe { *bytes_read };
+            if read_len_i32 <= 0 {
+                return pop_ok;
+            }
+            let Ok(popped_len): Result<usize, core::num::TryFromIntError> =
+                usize::try_from(read_len_i32)
+            else {
+                return pop_ok;
+            };
+            if popped_len > max_buf {
+                return pop_ok;
+            }
+            read_len = popped_len;
+
+            // SAFETY: Re-verify the popped packet is still DHV2 in case of concurrent socket drain.
+            let popped_check: &[u8] = unsafe { std::slice::from_raw_parts(data, read_len) };
+            if !is_dhv2_packet(popped_check) {
+                return pop_ok;
+            }
+        }
+
+        // SAFETY: `source` is validated in user space and populated by `orig_fn`.
+        if let Some(sender) = unsafe { extract_peer_endpoint_checked(source) } {
+            // SAFETY: `data` is exclusively owned by this `RecvFrom` invocation for `read_len` bytes.
+            let packet_mut: &mut [u8] = unsafe { std::slice::from_raw_parts_mut(data, read_len) };
+            // SAFETY: Lock-free monotonic tick query.
+            let now_ms: u64 = unsafe { GetTickCount64() };
+
+            let dispatch: RelayDispatch = {
+                let mut guard: MutexGuard<'static, RelayEngine> = lock_relay_engine();
+                guard.handle_dhv2_packet(raw_socket, sender, packet_mut, now_ms)
+            };
+
+            // Mutex is released BEFORE any WinSock `sendto` syscalls!
+            match dispatch {
+                RelayDispatch::Drop => {
+                    if is_logging_enabled()
+                        && !FIRST_UNAUTH_DROP_LOGGED.swap(true, Ordering::AcqRel)
+                    {
+                        log_line(&format!(
+                            "silently dropped unauthenticated/rejected DHV2 packet ({read_len}B)"
+                        ));
+                    }
+                }
+                RelayDispatch::SendControl(packets) => {
+                    for pkt in packets {
+                        send_control_packet(raw_socket, &pkt);
+                    }
+                }
+                RelayDispatch::RelayVoice {
+                    recipients,
+                    control_packets,
+                } => {
+                    for recipient in recipients {
+                        send_udp_packet(raw_socket, recipient, packet_mut);
+                    }
+                    for pkt in control_packets {
+                        send_control_packet(raw_socket, &pkt);
+                    }
+                }
+            }
+        }
+    }
+
+    // All `MAX_DHV2_DRAIN_PER_CALL` slots were DHV2 packets: tell UE4 "no game packet ready"
+    // (`*BytesRead = 0`, return `true`) so UE4 never sees DHV2 bytes.
+    // SAFETY: `bytes_read` is verified 4-byte-aligned in user space.
+    unsafe {
+        *bytes_read = 0;
+    }
+    1
+}
+
+/// Detour for `FSocketBSD::Close` (Win64 ABI), strictly wrapped in `catch_unwind`.
+pub(crate) unsafe extern "system" fn hooked_close(socket_ptr: *mut c_void) -> u8 {
+    let orig_addr: usize = ORIG_CLOSE.load(Ordering::Acquire);
+    if orig_addr == 0 {
+        return 0;
+    }
+
+    let _cleanup: std::thread::Result<()> = catch_unwind(AssertUnwindSafe(|| {
+        let min_socket_span: usize = OFFSET_FSOCKET_RAW_SOCKET + std::mem::size_of::<usize>();
+        if is_plausible_user_ptr(socket_ptr as usize, 8, min_socket_span) {
+            // SAFETY: Read `FSocketBSD::Socket` BEFORE `orig_close` resets it to `INVALID_SOCKET`.
+            if let Some(raw_socket) = unsafe { read_raw_socket_checked(socket_ptr) } {
+                if raw_socket != usize::MAX {
+                    let mut guard: MutexGuard<'static, RelayEngine> = lock_relay_engine();
+                    guard.on_socket_closed(raw_socket);
+                }
+            }
+        }
+    }));
+
+    // SAFETY: `orig_addr` points to our sealed `RX` trampoline for `FSocketBSD::Close`.
+    let orig_fn: CloseFn = unsafe { std::mem::transmute::<usize, CloseFn>(orig_addr) };
+    // SAFETY: Always forward to original `FSocketBSD::Close` so the OS socket handle is never leaked.
+    unsafe { orig_fn(socket_ptr) }
+}

@@ -1,72 +1,21 @@
+/**
+ * @fileoverview DH_ClientLauncher_JA フロントエンド制御スクリプト。
+ * Tauri IPC を通じた設定永続化、内蔵 DLL トグル切替、ゲーム起動・強制終了、
+ * リアルタイムログ表示およびライセンスモーダル制御を担う。
+ */
 (function () {
   "use strict";
 
+  /** フロントエンドで保持するログ件数の上限。 */
   const MAX_LOG_ENTRIES = 600;
+  /** 実行ファイルパス編集時の自動保存デバウンス時間 (ms)。 */
   const SAVE_DEBOUNCE_MS = 220;
+  /** ログ表示設定を保存する localStorage キー。 */
   const VIEW_PREFS_STORAGE_KEY = "dh_client_launcher_view_prefs_v1";
-  const VALID_LOG_FILTERS = ["ALL", "DLL", "ERR"];
+  /** 許可されたログフィルター種別集合。 */
+  const VALID_LOG_FILTERS = new Set(["ALL", "DLL", "ERR"]);
 
-  function loadViewPrefs() {
-    try {
-      const raw = window.localStorage.getItem(VIEW_PREFS_STORAGE_KEY);
-      if (!raw) {
-        return { logFilter: "ALL", autoScroll: true };
-      }
-      const parsed = JSON.parse(raw);
-      const filter =
-        typeof parsed.logFilter === "string" && VALID_LOG_FILTERS.indexOf(parsed.logFilter) >= 0
-          ? parsed.logFilter
-          : "ALL";
-      return {
-        logFilter: filter,
-        autoScroll: typeof parsed.autoScroll === "boolean" ? parsed.autoScroll : true,
-      };
-    } catch (_) {
-      return { logFilter: "ALL", autoScroll: true };
-    }
-  }
-
-  function saveViewPrefs() {
-    try {
-      window.localStorage.setItem(
-        VIEW_PREFS_STORAGE_KEY,
-        JSON.stringify({
-          logFilter: state.logFilter,
-          autoScroll: Boolean(els.autoScrollToggle && els.autoScrollToggle.checked),
-        })
-      );
-    } catch (_) {}
-  }
-
-  function installReloadAndContextMenuGuards() {
-    document.addEventListener(
-      "contextmenu",
-      function (event) {
-        event.preventDefault();
-      },
-      true
-    );
-
-    window.addEventListener(
-      "keydown",
-      function (event) {
-        const key = (event.key || "").toLowerCase();
-        const isF5 = key === "f5" || event.keyCode === 116;
-        const isF12 = key === "f12" || event.keyCode === 123;
-        const isCtrlR = (event.ctrlKey || event.metaKey) && key === "r";
-        const isDevToolsShortcut =
-          (event.ctrlKey || event.metaKey) && event.shiftKey && (key === "i" || key === "j" || key === "c");
-        if (isF5 || isF12 || isCtrlR || isDevToolsShortcut) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      },
-      true
-    );
-  }
-
-  const savedPrefs = loadViewPrefs();
-
+  /** アプリケーション全体で共有するフロントエンド状態。 */
   const state = {
     config: {
       exePath: "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
@@ -87,11 +36,12 @@
       modeLabel: "内蔵DLL (1件 / Frida未使用)",
     },
     logs: [],
-    logFilter: savedPrefs.logFilter,
+    logFilter: "ALL",
     saveTimer: null,
     isLaunching: false,
   };
 
+  /** 画面上の主要 DOM 要素参照マップ。 */
   const els = {
     topNeonRibbon: document.getElementById("topNeonRibbon"),
     appHeader: document.getElementById("appHeader"),
@@ -124,10 +74,89 @@
     toastContainer: document.getElementById("toastContainer"),
   };
 
+  /**
+   * localStorage から保存済みのログ表示設定を読み込む。
+   * @returns {{ logFilter: string, autoScroll: boolean }} 復元された表示設定
+   */
+  function loadViewPrefs() {
+    try {
+      const raw = window.localStorage.getItem(VIEW_PREFS_STORAGE_KEY);
+      if (!raw) {
+        return { logFilter: "ALL", autoScroll: true };
+      }
+      const parsed = JSON.parse(raw);
+      const filter =
+        typeof parsed.logFilter === "string" && VALID_LOG_FILTERS.has(parsed.logFilter)
+          ? parsed.logFilter
+          : "ALL";
+      return {
+        logFilter: filter,
+        autoScroll: typeof parsed.autoScroll === "boolean" ? parsed.autoScroll : true,
+      };
+    } catch (_) {
+      return { logFilter: "ALL", autoScroll: true };
+    }
+  }
+
+  /**
+   * 現在のログフィルターと自動スクロール設定を localStorage へ保存する。
+   */
+  function saveViewPrefs() {
+    try {
+      window.localStorage.setItem(
+        VIEW_PREFS_STORAGE_KEY,
+        JSON.stringify({
+          logFilter: state.logFilter,
+          autoScroll: Boolean(els.autoScrollToggle && els.autoScrollToggle.checked),
+        })
+      );
+    } catch (_) {}
+  }
+
+  /**
+   * 右クリックメニューおよびリロード・開発者ツール用ショートカットを無効化する。
+   */
+  function installReloadAndContextMenuGuards() {
+    document.addEventListener(
+      "contextmenu",
+      function (event) {
+        event.preventDefault();
+      },
+      true
+    );
+
+    window.addEventListener(
+      "keydown",
+      function (event) {
+        const key = (event.key || "").toLowerCase();
+        const isF5 = key === "f5" || event.keyCode === 116;
+        const isF12 = key === "f12" || event.keyCode === 123;
+        const isCtrlR = (event.ctrlKey || event.metaKey) && key === "r";
+        const isDevToolsShortcut =
+          (event.ctrlKey || event.metaKey) && event.shiftKey && (key === "i" || key === "j" || key === "c");
+        if (isF5 || isF12 || isCtrlR || isDevToolsShortcut) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true
+    );
+  }
+
+  /**
+   * Tauri IPC ブリッジが利用可能かを判定する。
+   * @returns {boolean} Tauri 環境で実行中の場合 true
+   */
   function hasTauri() {
     return Boolean(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
   }
 
+  /**
+   * Tauri バックエンドコマンドを呼び出す。
+   * @param {string} name コマンド名
+   * @param {Record<string, unknown>} [args] 引数オブジェクト
+   * @returns {Promise<unknown>} コマンド実行結果
+   */
   async function invokeCmd(name, args) {
     if (!hasTauri()) {
       throw new Error("Tauri バックエンドに接続できません (ブラウザ単体プレビュー中)");
@@ -135,6 +164,11 @@
     return window.__TAURI__.core.invoke(name, args || {});
   }
 
+  /**
+   * 画面右下へトースト通知を表示し、一定時間後にアニメーション付きで消去する。
+   * @param {string} message 通知メッセージ
+   * @param {"success" | "warn" | "error"} [variant] 通知スタイル種別
+   */
   function showToast(message, variant) {
     if (!els.toastContainer) {
       return;
@@ -148,6 +182,9 @@
     msg.textContent = message;
 
     let autoTimer = null;
+    /**
+     * トースト要素を二重終了を防ぎつつ安全に閉じる。
+     */
     function dismissToast() {
       if (!toast.isConnected || toast.dataset.closing === "1") {
         return;
@@ -187,6 +224,10 @@
     autoTimer = window.setTimeout(dismissToast, 3600);
   }
 
+  /**
+   * 現在時刻を `HH:MM:SS.mmm` 形式で整形する。
+   * @returns {string} 整形済みタイムスタンプ文字列
+   */
   function formatNow() {
     const d = new Date();
     const pad = function (n, width) {
@@ -203,6 +244,10 @@
     );
   }
 
+  /**
+   * ログ項目を正規化してリングバッファへ追加し、ログ一覧を再描画する。
+   * @param {{ timestamp?: string, level?: string, category?: string, source?: string, message?: string }} entry ログ項目
+   */
   function pushLog(entry) {
     const normalized = {
       timestamp: entry.timestamp || formatNow(),
@@ -218,6 +263,10 @@
     renderLogs();
   }
 
+  /**
+   * `state.config.builtin` が未初期化の場合に既定値で補完して返す。
+   * @returns {{ eosFixPlan: string, voiceChat: boolean }} 内蔵パッチ設定
+   */
   function ensureBuiltinConfig() {
     if (!state.config.builtin || typeof state.config.builtin !== "object") {
       state.config.builtin = { eosFixPlan: "plan_b", voiceChat: false };
@@ -225,6 +274,10 @@
     return state.config.builtin;
   }
 
+  /**
+   * 現在有効化されている内蔵 DLL の合計件数を返す。
+   * @returns {number} 有効件数 (0〜2)
+   */
   function countEnabledBuiltins() {
     const b = ensureBuiltinConfig();
     let count = 0;
@@ -237,6 +290,9 @@
     return count;
   }
 
+  /**
+   * 実行ファイルパス入力欄と存在確認バッジを描画する。
+   */
   function renderExeSection() {
     if (document.activeElement !== els.exePathInput) {
       els.exePathInput.value = state.config.exePath || "";
@@ -246,6 +302,12 @@
     els.exeStatusPill.className = "status-pill " + (ok ? "pill-ok" : "pill-missing");
   }
 
+  /**
+   * 内蔵パッチ選択カードの ON/OFF 表示状態を更新する。
+   * @param {HTMLElement | null} btn 対象カードボタン
+   * @param {string} id 状態ピル識別子
+   * @param {boolean} active 有効状態
+   */
   function updateBuiltinTile(btn, id, active) {
     if (!btn) {
       return;
@@ -258,6 +320,9 @@
     }
   }
 
+  /**
+   * 内蔵パッチ選択セクション全体と有効件数バッジを描画する。
+   */
   function renderBuiltinSection() {
     const b = ensureBuiltinConfig();
     const planAActive = b.eosFixPlan === "plan_a";
@@ -274,6 +339,10 @@
     }
   }
 
+  /**
+   * 現在の内蔵 DLL 有効数に対応する起動モード表示ラベルを生成する。
+   * @returns {string} 起動モードラベル
+   */
   function computeLaunchModeLabel() {
     const builtinEnabled = countEnabledBuiltins();
     if (builtinEnabled === 0) {
@@ -282,6 +351,9 @@
     return "内蔵DLL (" + builtinEnabled + "件 / Frida未使用)";
   }
 
+  /**
+   * ヘッダーステータス、プロセス詳細、起動・強制終了ボタンの状態を描画する。
+   */
   function renderProcessStatus() {
     els.launchModeBadge.textContent = computeLaunchModeLabel();
 
@@ -324,6 +396,9 @@
     }
   }
 
+  /**
+   * 選択中のフィルター条件でログ一覧を絞り込み、実行ログ領域を描画する。
+   */
   function renderLogs() {
     const filter = state.logFilter;
     const filtered = state.logs.filter(function (item) {
@@ -390,6 +465,9 @@
     }
   }
 
+  /**
+   * ランチャー画面のすべての UI セクションを一括で再描画する。
+   */
   function renderAll() {
     renderExeSection();
     renderBuiltinSection();
@@ -397,6 +475,11 @@
     renderLogs();
   }
 
+  /**
+   * バックエンドから受け取った状態ペイロードを反映し、画面を再描画する。
+   * @param {Record<string, any> | null | undefined} payload 状態レスポンス
+   * @param {boolean} hydrateLogs 初期ログ履歴を上書き復元する場合 true
+   */
   function applyStatePayload(payload, hydrateLogs) {
     if (!payload) {
       return;
@@ -427,6 +510,10 @@
     renderAll();
   }
 
+  /**
+   * EOS 修復 Plan A / Plan B の排他選択を切り替え、設定を即時保存する。
+   * @param {"plan_a" | "plan_b"} targetPlan 選択対象の EOS プラン
+   */
   function toggleBuiltinEosPlan(targetPlan) {
     const b = ensureBuiltinConfig();
     const prev = b.eosFixPlan;
@@ -443,12 +530,18 @@
     persistConfigNow();
   }
 
+  /**
+   * 自有音声クライアント (音声チャット) の ON/OFF を切り替え、設定を即時保存する。
+   */
   function toggleBuiltinVoice() {
     const b = ensureBuiltinConfig();
     b.voiceChat = !b.voiceChat;
     persistConfigNow();
   }
 
+  /**
+   * 編集中の設定ドラフトをバックエンドへ即時同期し、EXE 存在判定を更新する。
+   */
   function syncDraftImmediate() {
     if (!hasTauri()) {
       return;
@@ -463,6 +556,9 @@
       .catch(function () {});
   }
 
+  /**
+   * 入力変更後にドラフト同期を行い、デバウンス後に設定ファイルへ永続化する。
+   */
   function scheduleSaveConfig() {
     syncDraftImmediate();
     if (state.saveTimer !== null) {
@@ -474,6 +570,9 @@
     }, SAVE_DEBOUNCE_MS);
   }
 
+  /**
+   * 現在の設定を直ちに再描画し、Tauri バックエンドへ保存する。
+   */
   async function persistConfigNow() {
     if (state.saveTimer !== null) {
       window.clearTimeout(state.saveTimer);
@@ -491,6 +590,9 @@
     }
   }
 
+  /**
+   * ライセンスモーダルを開き、未取得の場合はバックエンドから本文を読み込む。
+   */
   async function openLicenseModal() {
     if (!els.licenseModalBackdrop || !els.licenseModalText) {
       return;
@@ -513,6 +615,9 @@
     }
   }
 
+  /**
+   * ライセンスモーダルを非表示にする。
+   */
   function closeLicenseModal() {
     if (els.licenseModalBackdrop) {
       els.licenseModalBackdrop.classList.remove("is-open");
@@ -520,6 +625,10 @@
     }
   }
 
+  /**
+   * タイトルバー領域の単一左クリックドラッグを許可し、ダブルクリック最大化を遮断する。
+   * @param {HTMLElement | null} el ドラッグ対象ヘッダー要素
+   */
   function bindHeaderDragGuard(el) {
     if (!el) {
       return;
@@ -544,7 +653,11 @@
     });
   }
 
-  function bindEvents() {
+  /**
+   * 画面内のすべてのボタン・入力欄・モーダル・ウィンドウ制御イベントを登録する。
+   * @param {{ logFilter: string, autoScroll: boolean }} savedPrefs 復元された表示設定
+   */
+  function bindEvents(savedPrefs) {
     bindHeaderDragGuard(els.appHeader);
     bindHeaderDragGuard(els.topNeonRibbon);
 
@@ -758,9 +871,15 @@
     });
   }
 
+  /**
+   * アプリ起動時の初期化処理を実行し、Tauri イベント購読と初期状態の取得を行う。
+   */
   async function init() {
+    const savedPrefs = loadViewPrefs();
+    state.logFilter = savedPrefs.logFilter;
+
     installReloadAndContextMenuGuards();
-    bindEvents();
+    bindEvents(savedPrefs);
     renderAll();
 
     if (!hasTauri()) {

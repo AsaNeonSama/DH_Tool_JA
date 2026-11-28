@@ -276,3 +276,80 @@ fn rejects_corrupted_truncated_and_oversized_packets() {
         Err(ProtoError::MalformedPayload)
     );
 }
+
+#[test]
+fn boundary_buffer_sizes_and_truncated_peer_map_never_panic() {
+    use dh_voice_proto::{
+        encode_bye_into, encode_hello_ack_into, encode_hello_into, encode_peer_map_into,
+        encode_voice_frame_into,
+    };
+
+    // Exact MAX_UID_LEN (128) and exact-fit buffer succeed; 1 byte short returns BufferTooSmall.
+    let max_uid: String = "u".repeat(MAX_UID_LEN);
+    let mut exact_hello: Vec<u8> = vec![0u8; DHV2_HEADER_LEN + MAX_UID_LEN];
+    assert_eq!(
+        encode_hello_into(&mut exact_hello, &max_uid),
+        Ok(DHV2_HEADER_LEN + MAX_UID_LEN)
+    );
+    assert_eq!(
+        encode_hello_into(
+            &mut exact_hello[..DHV2_HEADER_LEN + MAX_UID_LEN - 1],
+            &max_uid
+        ),
+        Err(ProtoError::BufferTooSmall)
+    );
+
+    // Exact MAX_OPUS_PAYLOAD (512) and exact-fit buffer succeed; 1 byte short returns BufferTooSmall.
+    let max_opus: Vec<u8> = vec![0xA5; MAX_OPUS_PAYLOAD];
+    let mut exact_vf: Vec<u8> = vec![0u8; DHV2_HEADER_LEN + MAX_OPUS_PAYLOAD];
+    assert_eq!(
+        encode_voice_frame_into(&mut exact_vf, 1, 0, 1, 0, &max_opus),
+        Ok(DHV2_HEADER_LEN + MAX_OPUS_PAYLOAD)
+    );
+    assert_eq!(
+        encode_voice_frame_into(
+            &mut exact_vf[..DHV2_HEADER_LEN + MAX_OPUS_PAYLOAD - 1],
+            1,
+            0,
+            1,
+            0,
+            &max_opus
+        ),
+        Err(ProtoError::BufferTooSmall)
+    );
+
+    // HelloAck & Bye exact-fit vs 1 byte short.
+    let mut short_hdr: [u8; DHV2_HEADER_LEN - 1] = [0u8; DHV2_HEADER_LEN - 1];
+    assert_eq!(
+        encode_hello_ack_into(&mut short_hdr, 1),
+        Err(ProtoError::BufferTooSmall)
+    );
+    assert_eq!(
+        encode_bye_into(&mut short_hdr, 1),
+        Err(ProtoError::BufferTooSmall)
+    );
+
+    // PeerMap buffer 1 byte short returns BufferTooSmall, and truncated PeerMap payload returns Truncated.
+    let entries: Vec<PeerMapEntry> = vec![PeerMapEntry {
+        peer_slot: 1,
+        uid: "peer-one".to_owned(),
+    }];
+    let encoded_map: Vec<u8> = encode_peer_map(&entries).unwrap();
+    let mut short_map_buf: Vec<u8> = vec![0u8; encoded_map.len() - 1];
+    assert_eq!(
+        encode_peer_map_into(&mut short_map_buf, &entries),
+        Err(ProtoError::BufferTooSmall)
+    );
+
+    // Truncate mid-UID and adjust header payload_len so decode_peer_map_payload hits Truncated cleanly.
+    let mut trunc_map: Vec<u8> = encoded_map[..encoded_map.len() - 2].to_vec();
+    let trunc_plen: u16 = u16::try_from(trunc_map.len() - DHV2_HEADER_LEN).unwrap();
+    trunc_map[OFFSET_PAYLOAD_LEN..OFFSET_PAYLOAD_LEN + 2]
+        .copy_from_slice(&trunc_plen.to_le_bytes());
+    assert_eq!(decode_message(&trunc_map), Err(ProtoError::Truncated));
+
+    // PeerMap claiming 1 entry with 0 entry bytes remaining.
+    let mut empty_entry_map: Vec<u8> = encode_peer_map(&[]).unwrap();
+    empty_entry_map[DHV2_HEADER_LEN] = 1;
+    assert_eq!(decode_message(&empty_entry_map), Err(ProtoError::Truncated));
+}

@@ -17,3 +17,9 @@ pub struct RoundTempDir {
     pub(crate) bundle_js_path: PathBuf,
     pub(crate) cleaned: bool,
 }
+
+/// RAII guard that removes a temporary file on drop unless disarmed after commit/rename.
+pub(crate) struct TempFileGuard {
+    pub(crate) path: PathBuf,
+    pub(crate) armed: bool,
+}

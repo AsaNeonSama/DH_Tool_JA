@@ -31,3 +31,15 @@ pub const SUBTYPE_IEEE_FLOAT_DATA1: u32 = 0x0000_0003;
 pub const HRESULT_AUDCLNT_E_DEVICE_INVALIDATED: i32 = 0x8889_0004_u32.cast_signed();
 pub const HRESULT_AUDCLNT_E_SERVICE_NOT_RUNNING: i32 = 0x8889_0010_u32.cast_signed();
 pub const HRESULT_AUDCLNT_E_RESOURCES_INVALIDATED: i32 = 0x8889_0026_u32.cast_signed();
+
+/// Minimum supported WASAPI endpoint sample rate (`8 kHz`, guards division-by-zero & corrupt headers).
+pub const WASAPI_MIN_SAMPLE_RATE_HZ: u32 = 8_000;
+/// Maximum supported WASAPI endpoint sample rate (`384 kHz`).
+pub const WASAPI_MAX_SAMPLE_RATE_HZ: u32 = 384_000;
+/// Maximum supported WASAPI endpoint channel count (`16` channels).
+pub const WASAPI_MAX_CHANNELS: u16 = 16;
+
+/// COM `S_OK` (`0`) and `S_FALSE` (`1`) — the ONLY `CoInitializeEx` HRESULTs that MUST be
+/// balanced by `CoUninitialize` (explicitly excluding `RPC_E_CHANGED_MODE`).
+pub const HRESULT_COM_S_OK: i32 = 0;
+pub const HRESULT_COM_S_FALSE: i32 = 1;

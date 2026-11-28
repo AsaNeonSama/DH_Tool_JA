@@ -1,5 +1,6 @@
 use crate::structs::languages::{ServerMsg, ServerMsgCode};
 
+/// Returns the Japanese display name for a map label code.
 #[must_use]
 pub fn text(code: ServerMsgCode) -> &'static str {
     match code {
@@ -9,6 +10,7 @@ pub fn text(code: ServerMsgCode) -> &'static str {
     }
 }
 
+/// Renders a Japanese server supervisor or injection lifecycle log message.
 #[must_use]
 pub fn render(msg: &ServerMsg<'_>) -> String {
     match msg {
@@ -97,6 +99,17 @@ pub fn render(msg: &ServerMsg<'_>) -> String {
         }
         ServerMsg::UdpStoppedRestarting { port } => {
             format!("ポート {port} のリッスン停止を検知しました。サーバーを再起動します...")
+        }
+        ServerMsg::ServerExitDetected {
+            prev_port,
+            next_port,
+            switch_port_on_restart,
+        } => {
+            if *switch_port_on_restart {
+                format!("サーバー終了を検知しました (ポート切替: {prev_port} -> {next_port})")
+            } else {
+                format!("サーバー終了を検知しました (固定ポート維持: {next_port})")
+            }
         }
     }
 }

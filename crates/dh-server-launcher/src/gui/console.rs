@@ -16,6 +16,7 @@ use crate::structs::gui::{
     ConsoleChoiceDto, ConsoleDraftDto, ConsoleStatusSpecDto,
 };
 
+/// Builds the default Admin Console form draft state using `auto_broadcast`.
 #[must_use]
 pub fn default_console_draft(auto_broadcast: bool) -> ConsoleDraftDto {
     ConsoleDraftDto {
@@ -45,6 +46,7 @@ pub fn default_console_draft(auto_broadcast: bool) -> ConsoleDraftDto {
     }
 }
 
+/// Constructs the full localized Admin Console dropdown and preset catalog DTO.
 #[must_use]
 pub fn build_admin_console_catalog() -> AdminConsoleCatalogDto {
     let roles: Vec<ConsoleChoiceDto> = PLAYER_NAME_LIST
@@ -147,12 +149,16 @@ pub fn build_admin_console_catalog() -> AdminConsoleCatalogDto {
     }
 }
 
+/// Replaces any `CANNIBAL_RANDOM` placeholder token with a randomly selected cannibal Blueprint class.
 fn resolve_command_random_tokens(command: &str) -> String {
     if !command.contains(CANNIBAL_RANDOM_KEY) {
         return command.to_string();
     }
     let idx: usize = rand::rng().random_range(0..CANNIBAL_VARIANTS.len());
-    let chosen: &str = CANNIBAL_VARIANTS[idx];
+    let chosen: &str = CANNIBAL_VARIANTS
+        .get(idx)
+        .copied()
+        .unwrap_or("BP_Cannibal_C");
     command.replace(CANNIBAL_RANDOM_KEY, chosen)
 }
 

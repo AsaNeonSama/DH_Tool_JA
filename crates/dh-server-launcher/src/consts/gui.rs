@@ -5,6 +5,10 @@ pub const EMBEDDED_LICENSE_TEXT: &str = include_str!("../../../../LICENSE");
 
 pub const MAX_CONSOLE_LOG_ENTRIES: usize = 300;
 pub const MAX_SERVER_LOG_ENTRIES: usize = 400;
+pub const MAX_CONSOLE_LOG_DETAIL_CHARS: usize = 512;
+pub const MAX_SERVER_LOG_MESSAGE_CHARS: usize = 2_048;
+pub const SUPERVISOR_STOP_TIMEOUT_SECS: u64 = 5;
+pub const SUPERVISOR_EXIT_TIMEOUT_SECS: u64 = 4;
 
 pub const PRACTICAL_MOD_MAX_NUMBER: u32 = 13;
 

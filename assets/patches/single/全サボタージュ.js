@@ -1,13 +1,21 @@
-// 全サボタージュ (条件付き全呪文装備: 通常時は原版5種、カスタムスペル導入時は全10種など登録済み全呪文を自動装備)
-// 検証済み根拠 (DreadHungerServer-Win64-Shipping.pdb / 逆アセンブリ):
-//   - ADH_SpellManager::SetEquippedSpells (0xE81F00) は bDefault (+0x120) || bReleased (+0x121) を満たす
-//     UDH_TotemSpell 派生クラスを EquippedSpells (+0x288) へコピー後、要素数 > MaxSpells (+0x228) ならランダム削除する
-//   - MaxSpells (+0x228) を装備総数へ動的拡張すれば 5 種超 (10 種等) も上限切り捨てなしでクライアントへ複製される
-//   - クライアント UDH_RadialMenuSpellsWidget::SetSpells (0xF3CC40) / PopulateOptions (0xF36E40) は
-//     EquippedSpells.Num() に応じて放射状メニュー項目を動的生成するため 10 呪文構成にネイティブ対応する
-//   - 開幕沈黙.js 等の GameState 所有一時 SpellManager へ干渉しないよう Owner (+0xE0) が ADH_PlayerState 以外なら素通りする
+/**
+ * 全サボタージュ
+ * 傀儡の全呪文を自動装備する（通常時は原版5種、カスタムスペル導入時は登録済み全種へ自動拡張）。
+ *
+ * 検証済み根拠 (DreadHungerServer-Win64-Shipping.pdb / 逆アセンブリ):
+ * - ADH_SpellManager::SetEquippedSpells (0xE81F00) は bDefault (+0x120) || bReleased (+0x121) を満たす
+ *   UDH_TotemSpell 派生クラスを EquippedSpells (+0x288) へコピー後、要素数 > MaxSpells (+0x228) ならランダム削除する。
+ * - MaxSpells (+0x228) を装備総数へ動的拡張することで 5 種超も上限切り捨てなしでクライアントへ複製される。
+ * - クライアント UDH_RadialMenuSpellsWidget::SetSpells (0xF3CC40) / PopulateOptions (0xF36E40) は
+ *   EquippedSpells.Num() に応じて放射状メニュー項目を動的生成するため多呪文構成にネイティブ対応する。
+ * - 開幕沈黙.js 等の GameState 所有一時 SpellManager へ干渉しないよう Owner (+0xE0) が ADH_PlayerState 以外なら素通りする。
+ */
 (function () {
     'use strict';
+
+    // ============================================================================
+    // 1. 定数・アドレス・オフセット・ネイティブ関数・状態変数
+    // ============================================================================
 
     var MODULE_NAME = 'DreadHungerServer-Win64-Shipping.exe';
     var moduleBase = Module.findBaseAddress(MODULE_NAME);
@@ -19,6 +27,7 @@
     // カスタムスペル導入時 (ThrallSpells.Num > 5) はこの後ろへ [5..Size-1] を自動連結して全呪文を装備する
     var VANILLA_SPELL_ORDER = [0, 1, 3, 2, 4];
     var MAX_EQUIPPED_SPELLS = 64;
+    var MAX_PLAYERS = 64;
     var ROLE_AUTHORITY = 3;
 
     var RVA = {
@@ -28,7 +37,7 @@
         ADH_GameState_HandleMatchHasStarted: 0xD99080,
         ADH_SpellManager_SetEquippedSpells: 0xE81F00,
         ADH_PlayerState_GetPrivateStaticClass: 0xEED6B0,
-        UDH_TotemSpell_GetPrivateStaticClass: 0xEF7CA0
+        UDH_TotemSpell_GetPrivateStaticClass: 0xEF7CA0,
     };
 
     var OFFSETS = {
@@ -45,11 +54,13 @@
         ADH_SpellManager_MaxSpells: 0x228,
         ADH_SpellManager_EquippedSpells: 0x288,
         UDH_TotemSpell_bDefault: 0x120,
-        UDH_TotemSpell_bReleased: 0x121
+        UDH_TotemSpell_bReleased: 0x121,
     };
 
     var GUObjectArray_ptr = moduleBase.add(RVA.GUObjectArray);
     var GWorld_ptr = moduleBase.add(RVA.GWorld);
+    var ADH_SpellManager_SetEquippedSpells_addr = moduleBase.add(RVA.ADH_SpellManager_SetEquippedSpells);
+    var ADH_GameState_HandleMatchHasStarted_addr = moduleBase.add(RVA.ADH_GameState_HandleMatchHasStarted);
 
     var UDH_GameInstance_GetInstance = new NativeFunction(
         moduleBase.add(RVA.UDH_GameInstance_GetInstance),
@@ -58,7 +69,7 @@
         { abi: 'win64', exceptions: 'propagate' }
     );
     var ADH_SpellManager_SetEquippedSpells = new NativeFunction(
-        moduleBase.add(RVA.ADH_SpellManager_SetEquippedSpells),
+        ADH_SpellManager_SetEquippedSpells_addr,
         'void',
         ['pointer', 'pointer'],
         { abi: 'win64', exceptions: 'propagate' }
@@ -78,15 +89,20 @@
 
     // 動的容量対応の傀儡用スペルリスト構築バッファ (TArray<TSubclassOf<UDH_TotemSpell>>: 最大64呪文)
     var spellListBuffer = Memory.alloc(16 + MAX_EQUIPPED_SPELLS * 8);
-    spellListBuffer.writePointer(spellListBuffer.add(16));
-    spellListBuffer.add(8).writeS32(0);
-    spellListBuffer.add(12).writeS32(0);
 
     var cachedPlayerStateClass = ptr(0);
     var cachedTotemSpellClass = ptr(0);
     var inSelfApply = false;
     var lastLoggedModeKey = '';
 
+    // ============================================================================
+    // 2. ヘルパー関数・フックハンドラ定義
+    // ============================================================================
+
+    /**
+     * 診断メッセージをランタイムログへ出力する。
+     * @param {string} msg - 出力メッセージ
+     */
     function log(msg) {
         var line = '[全サボタージュ] ' + msg;
         try {
@@ -100,6 +116,10 @@
         } catch (e2) {}
     }
 
+    /**
+     * ADH_PlayerState の静的 UClass ポインタをキャッシュ付きで取得する。
+     * @returns {NativePointer} ADH_PlayerState の UClass ポインタ
+     */
     function getPlayerStateClass() {
         if (cachedPlayerStateClass.isNull()) {
             cachedPlayerStateClass = ADH_PlayerState_GetPrivateStaticClass();
@@ -107,6 +127,10 @@
         return cachedPlayerStateClass;
     }
 
+    /**
+     * UDH_TotemSpell の静的 UClass ポインタをキャッシュ付きで取得する。
+     * @returns {NativePointer} UDH_TotemSpell の UClass ポインタ
+     */
     function getTotemSpellClass() {
         if (cachedTotemSpellClass.isNull()) {
             cachedTotemSpellClass = UDH_TotemSpell_GetPrivateStaticClass();
@@ -114,6 +138,11 @@
         return cachedTotemSpellClass;
     }
 
+    /**
+     * GUObjectArray を照合して対象 UObject が破棄待ち (PendingKill) または無効か判定する。
+     * @param {NativePointer} objPtr - 検証対象 UObject ポインタ
+     * @returns {boolean} 無効または破棄待ちの場合 true
+     */
     function isPendingKill(objPtr) {
         if (!objPtr || objPtr.isNull()) {
             return true;
@@ -149,6 +178,12 @@
         }
     }
 
+    /**
+     * UObject が指定 UClass のインスタンス（派生クラス含む）であるか判定する。
+     * @param {NativePointer} objPtr - 対象 UObject ポインタ
+     * @param {NativePointer} targetClassPtr - 判定基準の UClass ポインタ
+     * @returns {boolean} 継承関係を満たす場合 true
+     */
     function isA(objPtr, targetClassPtr) {
         if (!objPtr || objPtr.isNull() || !targetClassPtr || targetClassPtr.isNull()) {
             return false;
@@ -173,6 +208,12 @@
         }
     }
 
+    /**
+     * 指定 UClass が基底 UClass のサブクラス（同一含む）であるか判定する。
+     * @param {NativePointer} clsPtr - 判定対象 UClass ポインタ
+     * @param {NativePointer} baseClassPtr - 基底 UClass ポインタ
+     * @returns {boolean} サブクラスである場合 true
+     */
     function isSubclassOf(clsPtr, baseClassPtr) {
         if (!clsPtr || clsPtr.isNull() || !baseClassPtr || baseClassPtr.isNull()) {
             return false;
@@ -193,6 +234,11 @@
         }
     }
 
+    /**
+     * TArray の要素数を取得する。
+     * @param {NativePointer} tArrayPtr - TArray ポインタ
+     * @returns {number} 要素数
+     */
     function getArraySize(tArrayPtr) {
         if (!tArrayPtr || tArrayPtr.isNull()) {
             return 0;
@@ -200,6 +246,13 @@
         return tArrayPtr.add(8).readS32();
     }
 
+    /**
+     * TArray 内の指定インデックス要素のアドレスを取得する。
+     * @param {NativePointer} tArrayPtr - TArray ポインタ
+     * @param {number} elemSize - 1要素あたりのバイト数
+     * @param {number} index - 要素インデックス
+     * @returns {NativePointer|null} 要素アドレス（範囲外時は null）
+     */
     function getArrayItemAddr(tArrayPtr, elemSize, index) {
         var arrNum = getArraySize(tArrayPtr);
         if (index < 0 || index >= arrNum) {
@@ -212,6 +265,11 @@
         return dataPtr.add(index * elemSize);
     }
 
+    /**
+     * スペルクラスが装備可能な有効 UDH_TotemSpell 派生クラスであるか検証する。
+     * @param {NativePointer} spellCls - スペル UClass ポインタ
+     * @returns {boolean} 装備可能な場合 true
+     */
     function isEquippableSpellClass(spellCls) {
         if (!spellCls || spellCls.isNull() || isPendingKill(spellCls)) {
             return false;
@@ -228,6 +286,11 @@
         return bDefault !== 0 || bReleased !== 0;
     }
 
+    /**
+     * GameInstance の ThrallSpells から重複排除済みの全呪文装備プランを構築する。
+     * @param {NativePointer} contextObj - WorldContext となる UObject ポインタ
+     * @returns {{spells: NativePointer[], thrallSpellCount: number, hasCustomSpells: boolean}|null} 装備プラン
+     */
     function buildSpellPlan(contextObj) {
         if (!contextObj || contextObj.isNull()) {
             return null;
@@ -243,7 +306,7 @@
         }
 
         // 通常時 (size === 5): 原版と完全一致する [0, 1, 3, 2, 4]
-        // カスタムスペル導入時 (size > 5): [0, 1, 3, 2, 4] の直後に [5..size-1] を追加して全種装備
+        // カスタムスペル導入時 (size > 5): [0, 1, 3, 2, 4] の直後に [5..size-1] を追加して全種装備する
         var indices = [];
         if (size >= VANILLA_SPELL_ORDER.length) {
             for (var i = 0; i < VANILLA_SPELL_ORDER.length; i++) {
@@ -259,7 +322,7 @@
         }
 
         var resolved = [];
-        var seenKeys = {};
+        var seenKeys = new Set();
         for (var m = 0; m < indices.length; m++) {
             var itemAddr = getArrayItemAddr(thrallSpells, 8, indices[m]);
             if (itemAddr === null) {
@@ -270,10 +333,10 @@
                 continue;
             }
             var key = spellCls.toString();
-            if (seenKeys[key]) {
+            if (seenKeys.has(key)) {
                 continue;
             }
-            seenKeys[key] = true;
+            seenKeys.add(key);
             resolved.push(spellCls);
         }
 
@@ -283,10 +346,14 @@
         return {
             spells: resolved,
             thrallSpellCount: size,
-            hasCustomSpells: size > VANILLA_SPELL_ORDER.length
+            hasCustomSpells: size > VANILLA_SPELL_ORDER.length,
         };
     }
 
+    /**
+     * 再利用用の TArray バッファへ装備予定スペルクラス列を書き込む。
+     * @param {NativePointer[]} spells - スペル UClass ポインタ配列
+     */
     function writeSpellListBuffer(spells) {
         var count = spells.length;
         spellListBuffer.writePointer(spellListBuffer.add(16));
@@ -297,6 +364,10 @@
         }
     }
 
+    /**
+     * ワールドと呪文構成の組み合わせごとに一度だけ適用モードをログ出力する。
+     * @param {{spells: NativePointer[], thrallSpellCount: number, hasCustomSpells: boolean}} plan - 装備プラン
+     */
     function logModeOnce(plan) {
         var world = GWorld_ptr.readPointer();
         var worldKey = (!world || world.isNull()) ? 'none' : world.toString();
@@ -312,87 +383,106 @@
         }
     }
 
-    // 1) ADH_SpellManager::SetEquippedSpells (0xE81F00) フック (onEnter のみ・onLeave 消費 0)
-    Interceptor.attach(moduleBase.add(RVA.ADH_SpellManager_SetEquippedSpells), {
-        onEnter: function (args) {
-            try {
-                if (inSelfApply) {
-                    return;
-                }
-                var spellManager = args[0];
-                if (!spellManager || spellManager.isNull() || isPendingKill(spellManager)) {
-                    return;
-                }
-                if (spellManager.add(OFFSETS.AActor_Role).readU8() !== ROLE_AUTHORITY) {
-                    return;
-                }
-                // 開幕沈黙.js 等の GameState 所有一時 SpellManager には干渉しない
-                var owner = spellManager.add(OFFSETS.AActor_Owner).readPointer();
-                if (owner.isNull() || isPendingKill(owner) || !isA(owner, getPlayerStateClass())) {
-                    return;
-                }
+    /**
+     * プレイヤー所有 SpellManager の SetEquippedSpells 引数を全呪文リストへ差し替える。
+     * @param {InvocationArguments} args - 関数引数（args[0]: ADH_SpellManager, args[1]: TArray*）
+     */
+    function onSetEquippedSpellsEnter(args) {
+        try {
+            if (inSelfApply) {
+                return;
+            }
+            var spellManager = args[0];
+            if (!spellManager || spellManager.isNull() || isPendingKill(spellManager)) {
+                return;
+            }
+            if (spellManager.add(OFFSETS.AActor_Role).readU8() !== ROLE_AUTHORITY) {
+                return;
+            }
+            // 開幕沈黙.js 等の GameState 所有一時 SpellManager には干渉しない
+            var owner = spellManager.add(OFFSETS.AActor_Owner).readPointer();
+            if (owner.isNull() || isPendingKill(owner) || !isA(owner, getPlayerStateClass())) {
+                return;
+            }
 
-                var plan = buildSpellPlan(spellManager);
-                if (!plan) {
-                    return;
-                }
+            var plan = buildSpellPlan(spellManager);
+            if (!plan) {
+                return;
+            }
 
-                spellManager.add(OFFSETS.ADH_SpellManager_MaxSpells).writeS32(plan.spells.length);
+            spellManager.add(OFFSETS.ADH_SpellManager_MaxSpells).writeS32(plan.spells.length);
+            writeSpellListBuffer(plan.spells);
+            args[1] = spellListBuffer;
+            logModeOnce(plan);
+        } catch (e) {}
+    }
+
+    /**
+     * 試合開始時のフォールバックとして、未同期プレイヤーの装備スペルを全呪文構成へ再同期する。
+     * @param {InvocationArguments} args - 関数引数（args[0]: ADH_GameState）
+     */
+    function onMatchHasStartedEnter(args) {
+        try {
+            var gameState = args[0];
+            if (!gameState || gameState.isNull() || isPendingKill(gameState)) {
+                return;
+            }
+            var plan = buildSpellPlan(gameState);
+            if (!plan) {
+                return;
+            }
+            var playerArray = gameState.add(OFFSETS.ADH_GameState_PlayerArray);
+            var playerCount = getArraySize(playerArray);
+            var dataPtr = playerArray.readPointer();
+            if (dataPtr.isNull() || playerCount <= 0 || playerCount > MAX_PLAYERS) {
+                return;
+            }
+
+            for (var i = 0; i < playerCount; i++) {
+                var ps = dataPtr.add(i * 8).readPointer();
+                if (ps.isNull() || isPendingKill(ps)) {
+                    continue;
+                }
+                var sm = ps.add(OFFSETS.ADH_PlayerState_SpellManager).readPointer();
+                if (sm.isNull() || isPendingKill(sm)) {
+                    continue;
+                }
+                if (sm.add(OFFSETS.AActor_Role).readU8() !== ROLE_AUTHORITY) {
+                    continue;
+                }
+                var curEquippedNum = getArraySize(sm.add(OFFSETS.ADH_SpellManager_EquippedSpells));
+                if (curEquippedNum === plan.spells.length) {
+                    continue;
+                }
+                sm.add(OFFSETS.ADH_SpellManager_MaxSpells).writeS32(plan.spells.length);
                 writeSpellListBuffer(plan.spells);
-                args[1] = spellListBuffer;
-                logModeOnce(plan);
-            } catch (e) {}
-        }
+                inSelfApply = true;
+                try {
+                    ADH_SpellManager_SetEquippedSpells(sm, spellListBuffer);
+                } finally {
+                    inSelfApply = false;
+                }
+            }
+            logModeOnce(plan);
+        } catch (e) {}
+    }
+
+    // ============================================================================
+    // 3. 初期化・フック適用
+    // ============================================================================
+
+    spellListBuffer.writePointer(spellListBuffer.add(16));
+    spellListBuffer.add(8).writeS32(0);
+    spellListBuffer.add(12).writeS32(0);
+
+    // 1) ADH_SpellManager::SetEquippedSpells (0xE81F00) フック (onEnter のみ・onLeave 消費 0)
+    Interceptor.attach(ADH_SpellManager_SetEquippedSpells_addr, {
+        onEnter: onSetEquippedSpellsEnter,
     });
 
-    // 2) 試合開始時フォールバック (onEnter のみ・onLeave 消費 0):
-    //    万一カスタムスペル登録より先に SetEquippedSpells が呼ばれたプレイヤーが居た場合も全呪文へ再同期
-    Interceptor.attach(moduleBase.add(RVA.ADH_GameState_HandleMatchHasStarted), {
-        onEnter: function (args) {
-            try {
-                var gameState = args[0];
-                if (!gameState || gameState.isNull() || isPendingKill(gameState)) {
-                    return;
-                }
-                var plan = buildSpellPlan(gameState);
-                if (!plan) {
-                    return;
-                }
-                var playerArray = gameState.add(OFFSETS.ADH_GameState_PlayerArray);
-                var playerCount = getArraySize(playerArray);
-                var dataPtr = playerArray.readPointer();
-                if (dataPtr.isNull() || playerCount <= 0 || playerCount > 64) {
-                    return;
-                }
-
-                for (var i = 0; i < playerCount; i++) {
-                    var ps = dataPtr.add(i * 8).readPointer();
-                    if (ps.isNull() || isPendingKill(ps)) {
-                        continue;
-                    }
-                    var sm = ps.add(OFFSETS.ADH_PlayerState_SpellManager).readPointer();
-                    if (sm.isNull() || isPendingKill(sm)) {
-                        continue;
-                    }
-                    if (sm.add(OFFSETS.AActor_Role).readU8() !== ROLE_AUTHORITY) {
-                        continue;
-                    }
-                    var curEquippedNum = getArraySize(sm.add(OFFSETS.ADH_SpellManager_EquippedSpells));
-                    if (curEquippedNum === plan.spells.length) {
-                        continue;
-                    }
-                    sm.add(OFFSETS.ADH_SpellManager_MaxSpells).writeS32(plan.spells.length);
-                    writeSpellListBuffer(plan.spells);
-                    inSelfApply = true;
-                    try {
-                        ADH_SpellManager_SetEquippedSpells(sm, spellListBuffer);
-                    } finally {
-                        inSelfApply = false;
-                    }
-                }
-                logModeOnce(plan);
-            } catch (e) {}
-        }
+    // 2) 試合開始時フォールバック (onEnter のみ・onLeave 消費 0)
+    Interceptor.attach(ADH_GameState_HandleMatchHasStarted_addr, {
+        onEnter: onMatchHasStartedEnter,
     });
 
     log('初期化完了 (通常5種 / カスタムスペル導入時は全種自動装備)');

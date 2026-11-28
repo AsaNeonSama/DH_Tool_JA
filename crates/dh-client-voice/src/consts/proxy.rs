@@ -1,5 +1,8 @@
 use crate::structs::proxy::ProxyExportSpec;
 
+/// Naked x86-64 tail-jump proxy thunks for `X3DAudio1_7.dll` exports (`@1..=@2`).
+pub const X3DAUDIO_PROXY_THUNKS_ASM: &str = include_str!("assets/x3daudio_proxy_thunks.s");
+
 /// Exact number of exports exposed by Windows `System32\X3DAudio1_7.dll`.
 pub const X3DAUDIO_EXPORT_COUNT: usize = 2;
 

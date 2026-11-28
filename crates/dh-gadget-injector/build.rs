@@ -21,6 +21,7 @@ const EXPECTED_DLL_SHA256: &str =
 
 type BuildResult<T> = std::result::Result<T, Box<dyn Error>>;
 
+/// Computes the lowercase hexadecimal SHA-256 digest of `bytes`.
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher: Sha256 = Sha256::new();
     hasher.update(bytes);
@@ -32,6 +33,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Checks whether the cached `.zst` Frida Gadget artifact matches the expected SHA-256 marker or payload.
 fn verify_zst_cache(zst_path: &Path, marker_path: &Path) -> bool {
     let Ok(meta): std::io::Result<fs::Metadata> = fs::metadata(zst_path) else {
         return false;
@@ -61,6 +63,7 @@ fn verify_zst_cache(zst_path: &Path, marker_path: &Path) -> bool {
     true
 }
 
+/// Downloads the official Frida Gadget `.xz` archive via `curl.exe` and verifies its SHA-256 digest.
 fn download_xz(dest_xz: &Path) -> BuildResult<()> {
     let tmp_xz: PathBuf = dest_xz.with_extension("xz.tmp");
     let status: ExitStatus = Command::new("curl.exe")
@@ -101,6 +104,7 @@ fn download_xz(dest_xz: &Path) -> BuildResult<()> {
     Ok(())
 }
 
+/// Verifies an `.xz` Frida Gadget archive's SHA-256 digest and decompresses it into memory.
 fn decompress_xz_to_dll(xz_path: &Path) -> BuildResult<Vec<u8>> {
     let xz_bytes: Vec<u8> = fs::read(xz_path)?;
     let actual_xz_hash: String = sha256_hex(&xz_bytes);
@@ -118,6 +122,7 @@ fn decompress_xz_to_dll(xz_path: &Path) -> BuildResult<Vec<u8>> {
     Ok(dll_bytes)
 }
 
+/// Validates uncompressed DLL SHA-256, compresses it at zstd level 22, and writes the cache + marker.
 fn compress_and_store_zst(
     dll_bytes: &[u8],
     zst_path: &Path,
@@ -145,6 +150,7 @@ fn compress_and_store_zst(
     Ok(())
 }
 
+/// Prepares the verified zstd-22 Frida Gadget build cache and emits `cargo:rustc-env` metadata.
 fn main() -> BuildResult<()> {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=DH_FRIDA_GADGET_PATH");

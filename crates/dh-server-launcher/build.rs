@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+/// Formats a `usize` integer with underscore thousands separators for generated Rust constants.
 fn format_usize_literal(value: usize) -> String {
     let digits: String = value.to_string();
     let mut out: String = String::with_capacity(digits.len() + digits.len() / 3);
@@ -19,6 +20,7 @@ fn format_usize_literal(value: usize) -> String {
     out
 }
 
+/// Computes the lowercase 64-character hexadecimal SHA-256 digest of `bytes`.
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher: Sha256 = Sha256::new();
     hasher.update(bytes);
@@ -30,6 +32,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Validates and zstd-compresses a staged server DLL into `out_dir`, returning `(sha256, raw_len)`.
 fn compress_server_dll(
     src_path: &Path,
     out_dir: &Path,
@@ -59,6 +62,7 @@ fn compress_server_dll(
     Ok((sha256, raw_len))
 }
 
+/// Build script that embeds the zstd-compressed `dh_voice_server.dll` metadata and Tauri resources.
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir_raw: String = env::var("CARGO_MANIFEST_DIR")?;
     let manifest_dir: PathBuf = PathBuf::from(manifest_dir_raw);

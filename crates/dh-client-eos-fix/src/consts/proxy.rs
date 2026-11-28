@@ -15,6 +15,9 @@ pub const WIN32_PATH_BUF_CAPACITY: usize = 512;
 /// Maximum UTF-16 buffer capacity when growing for long Windows paths.
 pub const WIN32_PATH_BUF_MAX: usize = 32_768;
 
+/// Embedded x86-64 naked tail-jump thunk assembly template for all 12 `dsound.dll` proxy exports.
+pub const DSOUND_PROXY_THUNKS_ASM: &str = include_str!("assets/dsound_proxy_thunks.s");
+
 /// All 12 `dsound.dll` exports with their exact fixed ordinals (`1..=12`).
 pub const DSOUND_EXPORTS: [ProxyExportSpec; DSOUND_EXPORT_COUNT] = [
     ProxyExportSpec {

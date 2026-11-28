@@ -1,4 +1,5 @@
 use dh_win32::RemotePeEntry;
+use windows::Win32::Foundation::HANDLE;
 
 use crate::consts::oep_inject::{MAX_GADGET_PATH_UTF16_LEN, MAX_INJECT_DLLS, OEP_PATCH_LEN};
 
@@ -68,6 +69,13 @@ pub struct InjectedStubInfo {
     pub stub_finished_addr: u64,
     pub dll_count: u32,
     pub original_oep_bytes: [u8; OEP_PATCH_LEN],
+}
+
+/// RAII guard for a remote `VirtualAllocEx` region that releases via `VirtualFreeEx` on drop
+/// unless explicitly committed via [`RemoteAllocation::into_raw`].
+pub(crate) struct RemoteAllocation {
+    pub(crate) handle: HANDLE,
+    pub(crate) addr: u64,
 }
 
 /// Default pure-Rust OEP bootstrap stub injector:

@@ -16,7 +16,9 @@ use dh_voice_client::consts::patch::{
     EOS_BEFORE_RECV_AUDIO_GUARD, EOS_RECV_GUARD_STUB_LEN, STANDARD_DETOUR_COUNT, TOTAL_PATCH_COUNT,
     X64_ABS_JMP_LEN,
 };
-use dh_voice_client::consts::proxy::{X3DAUDIO_EXPORTS, X3DAUDIO_EXPORT_COUNT};
+use dh_voice_client::consts::proxy::{
+    X3DAUDIO_EXPORTS, X3DAUDIO_EXPORT_COUNT, X3DAUDIO_PROXY_THUNKS_ASM,
+};
 use dh_voice_client::consts::ue4::{
     RVA_PROCESS_MULTICAST_DELEGATE, RVA_UIPNETDRIVER_GET_SOCKET, SIG_PROCESS_MULTICAST_DELEGATE,
 };
@@ -91,6 +93,8 @@ fn x3daudio_exports_cover_ordinals_one_and_two() {
     assert_eq!(X3DAUDIO_EXPORTS[0].name, "X3DAudioCalculate");
     assert_eq!(X3DAUDIO_EXPORTS[1].ordinal, 2);
     assert_eq!(X3DAUDIO_EXPORTS[1].name, "X3DAudioInitialize");
+    assert!(X3DAUDIO_PROXY_THUNKS_ASM.contains("dh_voice_cli_proxy_x3daudio_calculate"));
+    assert!(X3DAUDIO_PROXY_THUNKS_ASM.contains("dh_voice_cli_proxy_x3daudio_initialize"));
 }
 
 #[test]

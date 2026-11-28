@@ -334,3 +334,33 @@ fn embeds_full_repository_license_text_at_compile_time() {
     assert!(license.contains("DH_Tool_JA"));
     assert!(license.contains("AsaNeonSama"));
 }
+
+#[test]
+fn bounds_oversized_japanese_server_and_console_log_entries_on_utf8_boundaries() {
+    use dh_server_launcher::consts::gui::{
+        MAX_CONSOLE_LOG_DETAIL_CHARS, MAX_SERVER_LOG_MESSAGE_CHARS,
+    };
+    use dh_server_launcher::structs::gui::{GuiAppState, ServerLogLevel};
+
+    let state = GuiAppState::initialize();
+    let huge_server_msg = "氷".repeat(MAX_SERVER_LOG_MESSAGE_CHARS + 250);
+    let srv_entry = state.push_server_log(ServerLogLevel::Warn, huge_server_msg);
+    assert_eq!(
+        srv_entry.message.chars().count(),
+        MAX_SERVER_LOG_MESSAGE_CHARS
+    );
+    assert!(srv_entry.message.ends_with('…'));
+
+    let huge_console_detail = "船".repeat(MAX_CONSOLE_LOG_DETAIL_CHARS + 100);
+    let con_entry = state.push_console_log(ConsoleLogRecord {
+        time: "12:34:56".to_string(),
+        category: "全体通知".to_string(),
+        tone: "warn".to_string(),
+        detail: huge_console_detail,
+    });
+    assert_eq!(
+        con_entry.detail.chars().count(),
+        MAX_CONSOLE_LOG_DETAIL_CHARS
+    );
+    assert!(con_entry.detail.ends_with('…'));
+}

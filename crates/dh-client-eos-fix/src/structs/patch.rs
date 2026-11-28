@@ -1,3 +1,6 @@
+#[cfg(windows)]
+use windows::Win32::System::Memory::PAGE_PROTECTION_FLAGS;
+
 use crate::consts::patch::{SET_LOBBY_ATTR_SITE_LEN, X64_CALL_MEM_REL32_LEN, X64_CALL_REL32_LEN};
 
 /// Single verified in-place byte patch in the client executable image.
@@ -184,4 +187,32 @@ pub enum TrampolineError {
     DisplacementOutOfRange,
     /// Address arithmetic overflowed `usize`.
     AddressOverflow,
+}
+
+/// RAII owner for a virtual memory page allocated via `VirtualAlloc`.
+///
+/// Automatically releases the allocation with `VirtualFree(..., MEM_RELEASE)` on drop unless
+/// explicitly transferred to permanent process lifetime via `defuse()`.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct OwnedVirtualPage {
+    /// Base address of the owned `VirtualAlloc` region (`0` once freed or defused).
+    pub(crate) addr: usize,
+}
+
+/// RAII guard for temporary `VirtualProtect` permission changes on live process memory.
+///
+/// Guarantees restoration of the original page protection flags on normal completion, early
+/// error returns, and unwinding paths.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct VirtualProtectGuard {
+    /// Start address of the protected memory range.
+    pub(crate) addr: usize,
+    /// Byte length of the protected memory range.
+    pub(crate) len: usize,
+    /// Original Win32 page protection flags captured before elevation.
+    pub(crate) old_protect: PAGE_PROTECTION_FLAGS,
+    /// Tracks whether the original protection still needs to be restored.
+    pub(crate) active: bool,
 }

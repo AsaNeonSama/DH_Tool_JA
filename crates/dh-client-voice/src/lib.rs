@@ -17,7 +17,7 @@ pub use dsp::{
 pub use engine::{
     apply_plc_fade_in_place, encode_uid_utf16_nul, parse_sockaddr_storage, read_local_mic_energy,
 };
-pub use hooks::collect_speaker_ui_notifications;
+pub use hooks::{collect_speaker_ui_notifications, is_plausible_user_addr, is_plausible_user_ptr};
 pub use jitter::{advance_playout_accumulator, plc_fade_gain, seq_diff};
 pub use patcher::{
     align_down, align_up, apply_client_patches_if_target, encode_abs_jmp_stub,

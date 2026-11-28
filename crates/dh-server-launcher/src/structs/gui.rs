@@ -90,6 +90,17 @@ pub struct GuiSupervisorBootstrap {
     pub config: AppConfig,
 }
 
+pub struct GuiSupervisorPlanState {
+    pub active_plan: LaunchPlan,
+    pub patches: Vec<ResolvedPatchScript>,
+    pub dlls: Vec<ExtractedServerDll>,
+}
+
+pub struct GuiCountdownSpec {
+    pub wait_secs: u64,
+    pub next_port: u16,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsoleChoiceDto {

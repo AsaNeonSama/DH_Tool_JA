@@ -86,6 +86,20 @@ fn renders_japanese_server_app_gui_and_client_required_mod_messages() {
     });
     assert!(retry_fixed.contains("同じポートで再試行"));
 
+    let exit_switch = render_server(&ServerMsg::ServerExitDetected {
+        prev_port: 7895,
+        next_port: 7897,
+        switch_port_on_restart: true,
+    });
+    assert!(exit_switch.contains("7895 -> 7897"));
+
+    let exit_fixed = render_server(&ServerMsg::ServerExitDetected {
+        prev_port: 7895,
+        next_port: 7895,
+        switch_port_on_restart: false,
+    });
+    assert!(exit_fixed.contains("固定ポート維持: 7895"));
+
     assert_ne!(gui_text(GuiMsgCode::ServerAlreadyRunning), "");
     assert_ne!(gui_text(GuiMsgCode::ServerStoppedCleanly), "");
     assert!(render_gui(&GuiMsg::ServerExeNotFound {

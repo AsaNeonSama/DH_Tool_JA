@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use dh_client_launcher::builtin_dlls::{
     builtin_cache_candidates, builtin_dll_catalog, extract_builtin_dll_to,
-    extract_enabled_builtin_dlls_in, selected_builtin_ids,
+    extract_enabled_builtin_dlls_in, selected_builtin_ids, short_sha256_prefix,
 };
 use dh_client_launcher::consts::builtin_dlls::{
     BUILTIN_EOS_FIX_FILE_NAME, BUILTIN_VOICE_CLIENT_FILE_NAME,
@@ -155,4 +155,44 @@ fn builtin_cache_candidates_include_fallback_under_base_dir() {
         candidates.last().map(PathBuf::as_path),
         Some(tmp.path().join(".dh_client_cache").as_path())
     );
+}
+
+#[test]
+fn short_sha256_prefix_handles_ascii_short_empty_and_multibyte_utf8() {
+    assert_eq!(short_sha256_prefix(""), "");
+    assert_eq!(short_sha256_prefix("abcdef"), "abcdef");
+    assert_eq!(
+        short_sha256_prefix("0123456789abcdef0123456789abcdef"),
+        "0123456789ab"
+    );
+    // Multi-byte Japanese UTF-8 must never panic or slice mid-codepoint.
+    assert_eq!(
+        short_sha256_prefix("あいうえおかきくけこさしすせそ"),
+        "あいうえおかきくけこさし"
+    );
+}
+
+#[test]
+fn extract_enabled_builtin_dlls_in_leaves_no_write_probe_residue() {
+    let tmp: TempDirGuard = TempDirGuard::new("probe_cleanup");
+    let cfg: BuiltinDllConfig = BuiltinDllConfig {
+        eos_fix_plan: BuiltinEosFixPlan::PlanB,
+        voice_chat: false,
+    };
+    let extracted =
+        extract_enabled_builtin_dlls_in(tmp.path(), &cfg).expect("extract Plan B into temp dir");
+    assert_eq!(extracted.len(), 1);
+
+    let leftover_probes: Vec<String> = fs::read_dir(tmp.path())
+        .expect("read cache root")
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            name.starts_with(".write_probe_")
+                || Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
+        })
+        .collect();
+    assert_eq!(leftover_probes, Vec::<String>::new());
 }

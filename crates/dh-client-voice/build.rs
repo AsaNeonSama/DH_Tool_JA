@@ -2,6 +2,7 @@ use std::env;
 use std::error::Error;
 use std::path::PathBuf;
 
+/// Configures the `X3DAudio1_7` module definition export table and Windows PE version metadata.
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir_raw: String = env::var("CARGO_MANIFEST_DIR")?;
     let manifest_dir: PathBuf = PathBuf::from(manifest_dir_raw);
@@ -21,6 +22,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Compiles Windows PE version-info resources into the `dh_voice_client.dll` binary.
 #[cfg(windows)]
 fn embed_windows_resources() -> Result<(), Box<dyn Error>> {
     let mut res: winresource::WindowsResource = winresource::WindowsResource::new();
@@ -41,6 +43,7 @@ fn embed_windows_resources() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// No-op resource embed stub for non-Windows builds.
 #[cfg(not(windows))]
 fn embed_windows_resources() -> Result<(), Box<dyn Error>> {
     Ok(())

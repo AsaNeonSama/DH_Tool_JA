@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub use crate::consts::mods::{
@@ -12,6 +12,7 @@ pub use crate::structs::mods::{
     ResolvedPatchScript, ServerBuiltinDllId,
 };
 
+/// Finds a MOD menu option matching `number` inside `options`.
 #[must_use]
 pub fn find_option_in_list(
     options: &'static [ModMenuOption],
@@ -22,16 +23,19 @@ pub fn find_option_in_list(
         .find(|item: &&ModMenuOption| item.number == number)
 }
 
+/// Finds a selectable server-only MOD option by its 1-based menu `number`.
 #[must_use]
 pub fn find_option_by_number(number: u32) -> Option<&'static ModMenuOption> {
     find_option_in_list(SELECTABLE_MOD_OPTIONS, number)
 }
 
+/// Finds a selectable client-required Content MOD option by its 1-based `number`.
 #[must_use]
 pub fn find_content_option_by_number(number: u32) -> Option<&'static ModMenuOption> {
     find_option_in_list(SELECTABLE_CONTENT_MOD_OPTIONS, number)
 }
 
+/// Returns `true` when `a` and `b` are distinct options with a declared conflict edge.
 #[must_use]
 pub fn are_mod_options_conflicting(a: &ModMenuOption, b: &ModMenuOption) -> bool {
     if a.id == b.id {
@@ -40,15 +44,20 @@ pub fn are_mod_options_conflicting(a: &ModMenuOption, b: &ModMenuOption) -> bool
     a.conflicts_with.contains(&b.id) || b.conflicts_with.contains(&a.id)
 }
 
+/// Collects all options from `selected_numbers` in `options` that conflict with `candidate`.
 #[must_use]
 pub fn find_conflicting_selected_in_list(
     options: &'static [ModMenuOption],
     candidate: &ModMenuOption,
     selected_numbers: &[u32],
 ) -> Vec<&'static ModMenuOption> {
+    let by_number: HashMap<u32, &'static ModMenuOption> = options
+        .iter()
+        .map(|opt: &'static ModMenuOption| (opt.number, opt))
+        .collect();
     let mut conflicts: Vec<&'static ModMenuOption> = Vec::new();
     for &num in selected_numbers {
-        if let Some(selected) = find_option_in_list(options, num) {
+        if let Some(&selected) = by_number.get(&num) {
             if are_mod_options_conflicting(candidate, selected) {
                 conflicts.push(selected);
             }
@@ -57,6 +66,7 @@ pub fn find_conflicting_selected_in_list(
     conflicts
 }
 
+/// Collects all selected server-only MOD options that conflict with `candidate`.
 #[must_use]
 pub fn find_conflicting_selected_options(
     candidate: &ModMenuOption,
@@ -65,51 +75,105 @@ pub fn find_conflicting_selected_options(
     find_conflicting_selected_in_list(SELECTABLE_MOD_OPTIONS, candidate, selected_numbers)
 }
 
+/// Enumerates all unique unordered bidirectional conflict pairs declared in `options` in canonical order.
 #[must_use]
 pub fn get_conflict_pairs_in_list(
     options: &'static [ModMenuOption],
 ) -> Vec<(&'static ModMenuOption, &'static ModMenuOption)> {
-    let mut seen_pairs: HashSet<(&'static str, &'static str)> = HashSet::new();
-    let mut pairs: Vec<(&'static ModMenuOption, &'static ModMenuOption)> = Vec::new();
+    let by_id: HashMap<&'static str, (usize, &'static ModMenuOption)> = options
+        .iter()
+        .enumerate()
+        .map(|(idx, opt): (usize, &'static ModMenuOption)| (opt.id, (idx, opt)))
+        .collect();
+    let mut seen_pairs: HashSet<(usize, usize)> = HashSet::new();
+    let mut indexed_pairs: Vec<(usize, usize, &'static ModMenuOption, &'static ModMenuOption)> =
+        Vec::new();
 
-    for (i, a) in options.iter().enumerate() {
-        for b in options.iter().skip(i + 1) {
-            if !are_mod_options_conflicting(a, b) {
+    for (idx_a, opt_a) in options.iter().enumerate() {
+        for &target_id in opt_a.conflicts_with {
+            let Some(&(idx_b, opt_b)): Option<&(usize, &'static ModMenuOption)> =
+                by_id.get(target_id)
+            else {
+                continue;
+            };
+            if idx_a == idx_b {
                 continue;
             }
-            if seen_pairs.insert((a.id, b.id)) {
-                pairs.push((a, b));
+            let (lo_idx, hi_idx, lo_opt, hi_opt): (
+                usize,
+                usize,
+                &'static ModMenuOption,
+                &'static ModMenuOption,
+            ) = if idx_a < idx_b {
+                (idx_a, idx_b, opt_a, opt_b)
+            } else {
+                (idx_b, idx_a, opt_b, opt_a)
+            };
+            if seen_pairs.insert((lo_idx, hi_idx)) {
+                indexed_pairs.push((lo_idx, hi_idx, lo_opt, hi_opt));
             }
         }
     }
 
-    pairs
+    indexed_pairs.sort_by_key(
+        |&(lo_idx, hi_idx, _, _): &(
+            usize,
+            usize,
+            &'static ModMenuOption,
+            &'static ModMenuOption,
+        )| (lo_idx, hi_idx),
+    );
+    indexed_pairs
+        .into_iter()
+        .map(
+            |(_, _, lo_opt, hi_opt): (
+                usize,
+                usize,
+                &'static ModMenuOption,
+                &'static ModMenuOption,
+            )| (lo_opt, hi_opt),
+        )
+        .collect()
 }
 
+/// Returns all unique bidirectional conflict pairs for the selectable server-only MOD catalog.
 #[must_use]
 pub fn get_mod_conflict_pairs() -> Vec<(&'static ModMenuOption, &'static ModMenuOption)> {
     get_conflict_pairs_in_list(SELECTABLE_MOD_OPTIONS)
 }
 
+/// Resolves and appends non-conflicting selected options into `result` using O(1) conflict sets.
 fn append_selected_options(
     options: &'static [ModMenuOption],
     selected_numbers: &[u32],
     asset_roots: Option<&BTreeMap<&'static str, PathBuf>>,
     seen: &mut HashSet<&'static str>,
-    accepted_options: &mut Vec<&'static ModMenuOption>,
+    accepted_ids: &mut HashSet<&'static str>,
+    blocked_ids: &mut HashSet<&'static str>,
     result: &mut Vec<ResolvedPatchScript>,
 ) {
+    let by_number: HashMap<u32, &'static ModMenuOption> = options
+        .iter()
+        .map(|opt: &'static ModMenuOption| (opt.number, opt))
+        .collect();
     for &num in selected_numbers {
-        let Some(opt): Option<&'static ModMenuOption> = find_option_in_list(options, num) else {
+        let Some(&opt): Option<&&'static ModMenuOption> = by_number.get(&num) else {
             continue;
         };
-        let has_conflict: bool = accepted_options
-            .iter()
-            .any(|existing: &&ModMenuOption| are_mod_options_conflicting(existing, opt));
+        let has_conflict: bool = blocked_ids.contains(opt.id)
+            || opt
+                .conflicts_with
+                .iter()
+                .any(|cid: &&str| *cid != opt.id && accepted_ids.contains(*cid));
         if has_conflict {
             continue;
         }
-        accepted_options.push(opt);
+        accepted_ids.insert(opt.id);
+        for &conflict_id in opt.conflicts_with {
+            if conflict_id != opt.id {
+                blocked_ids.insert(conflict_id);
+            }
+        }
         for patch in opt.scripts {
             if !seen.insert(patch.id) {
                 continue;
@@ -150,7 +214,8 @@ pub fn build_injection_plan_with_content_mods(
     asset_roots: Option<&BTreeMap<&'static str, PathBuf>>,
 ) -> Vec<ResolvedPatchScript> {
     let mut seen: HashSet<&'static str> = HashSet::new();
-    let mut accepted_options: Vec<&'static ModMenuOption> = Vec::new();
+    let mut accepted_ids: HashSet<&'static str> = HashSet::new();
+    let mut blocked_ids: HashSet<&'static str> = HashSet::new();
     let mut result: Vec<ResolvedPatchScript> = Vec::new();
 
     let port_str: String = console_patch_port.to_string();
@@ -180,7 +245,8 @@ pub fn build_injection_plan_with_content_mods(
         selected_content_numbers,
         asset_roots,
         &mut seen,
-        &mut accepted_options,
+        &mut accepted_ids,
+        &mut blocked_ids,
         &mut result,
     );
     append_selected_options(
@@ -188,7 +254,8 @@ pub fn build_injection_plan_with_content_mods(
         selected_option_numbers,
         asset_roots,
         &mut seen,
-        &mut accepted_options,
+        &mut accepted_ids,
+        &mut blocked_ids,
         &mut result,
     );
 

@@ -15,4 +15,5 @@ pub const ENV_STEAM_GAME_ID: &str = "SteamGameId";
 pub const CLIENT_APP_INSTANCE_MUTEX_NAME: &str = r"Local\DH_ClientLauncher_JA_AppInstance";
 pub const CLIENT_LAUNCH_MUTEX_NAME: &str = r"Local\DH_ClientLauncher_JA_LaunchGuard";
 pub const LAUNCH_MUTEX_WAIT_MS: u32 = 250;
+pub const MAX_WINDOW_TITLE_UTF16: usize = 512;
 pub const KNOWN_GAME_EXE_NAMES: &[&str] = &["DreadHunger-Win64-Shipping.exe", "DreadHunger.exe"];

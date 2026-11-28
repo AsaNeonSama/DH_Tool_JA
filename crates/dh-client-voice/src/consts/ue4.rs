@@ -1,3 +1,8 @@
+/// Lower bound of valid Windows x86-64 user-mode virtual addresses (`64 KiB` null-guard ceiling).
+pub const USER_SPACE_MIN_ADDR: usize = 0x0001_0000;
+/// Upper bound of canonical Windows x86-64 user-mode virtual addresses.
+pub const USER_SPACE_MAX_ADDR: usize = 0x0000_7FFF_FFFF_FFFF;
+
 /// Client RVA of global `UEngine* GEngine`.
 pub const RVA_GENGINE: usize = 0x04C7_A210;
 /// Client RVA of `UGameEngine::GetGameWorld(UGameEngine* this) -> UWorld*`.

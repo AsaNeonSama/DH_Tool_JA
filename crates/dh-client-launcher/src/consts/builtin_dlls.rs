@@ -26,3 +26,4 @@ pub const BUILTIN_EOS_PLAN_A_LABEL: &str = "EOS修復 Plan A (標準・19パッ�
 pub const BUILTIN_EOS_PLAN_B_LABEL: &str = "EOS修復 Plan B (非公開URI・20パッチ)";
 pub const BUILTIN_VOICE_LABEL: &str = "自有音声クライアント (音声チャット)";
 pub const SHA256_READ_BUFFER_SIZE: usize = 8_192;
+pub const SHA256_SHORT_PREFIX_LEN: usize = 12;

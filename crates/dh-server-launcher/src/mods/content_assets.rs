@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -10,12 +11,14 @@ use sha2::{Digest, Sha256};
 
 use crate::consts::mods::{
     CONTENT_MOD_ARCHIVE_MAGIC, CONTENT_MOD_CACHE_SUBDIR, CONTENT_MOD_READY_MARKER,
-    MAX_CONTENT_ARCHIVE_FILES,
+    MAX_CONTENT_ARCHIVE_BYTES, MAX_CONTENT_ARCHIVE_FILES,
 };
 use crate::structs::mods::ContentModAssetBundle;
 
+/// Monotonic sequence counter for unique cache writability probe filenames.
 static PROBE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// Computes the lowercase 64-character hexadecimal SHA-256 digest of `bytes`.
 fn sha256_bytes_hex(bytes: &[u8]) -> String {
     let mut hasher: Sha256 = Sha256::new();
     hasher.update(bytes);
@@ -27,6 +30,7 @@ fn sha256_bytes_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Resolves `path` to an absolute path and strips any Windows `\\?\` verbatim prefix.
 fn to_normal_absolute_path(path: &Path) -> Result<PathBuf, String> {
     let abs: PathBuf = if path.is_absolute() {
         path.to_path_buf()
@@ -43,6 +47,7 @@ fn to_normal_absolute_path(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// Creates `dir` if missing and verifies write permission via a temporary probe file.
 fn ensure_writable_dir(dir: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(dir).map_err(|e: std::io::Error| {
         format!("failed to create cache dir {}: {e}", dir.display())
@@ -53,12 +58,14 @@ fn ensure_writable_dir(dir: &Path) -> Result<PathBuf, String> {
         ".cm_write_probe_{}_{probe_seq}.tmp",
         std::process::id()
     ));
-    let _file: File = File::create(&probe)
+    let file: File = File::create(&probe)
         .map_err(|e: std::io::Error| format!("cache dir not writable {}: {e}", abs.display()))?;
+    drop(file);
     let _ = fs::remove_file(&probe);
     Ok(abs)
 }
 
+/// Selects the first writable cache root directory for extracted Content MOD assets.
 fn resolve_cache_root(override_root: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(custom) = override_root {
         return ensure_writable_dir(custom);
@@ -71,6 +78,7 @@ fn resolve_cache_root(override_root: Option<&Path>) -> Result<PathBuf, String> {
     Err("no writable cache directory available for content MOD assets".to_string())
 }
 
+/// Validates that an archive member path is strictly relative and free of traversal or NUL bytes.
 fn validate_safe_rel_path(rel: &str) -> Result<PathBuf, String> {
     if rel.is_empty()
         || rel.starts_with('/')
@@ -90,6 +98,7 @@ fn validate_safe_rel_path(rel: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
+/// Reads a little-endian `u32` from `buf` at `pos` with overflow and bounds checks.
 fn read_u32_le(buf: &[u8], pos: &mut usize) -> Result<u32, String> {
     let end: usize = pos
         .checked_add(4)
@@ -104,6 +113,7 @@ fn read_u32_le(buf: &[u8], pos: &mut usize) -> Result<u32, String> {
     Ok(u32::from_le_bytes(arr))
 }
 
+/// Reads a little-endian `u64` from `buf` at `pos` with overflow and bounds checks.
 fn read_u64_le(buf: &[u8], pos: &mut usize) -> Result<u64, String> {
     let end: usize = pos
         .checked_add(8)
@@ -118,8 +128,9 @@ fn read_u64_le(buf: &[u8], pos: &mut usize) -> Result<u64, String> {
     Ok(u64::from_le_bytes(arr))
 }
 
+/// Unpacks a verified `DHCM` binary archive into `dest_dir`, validating paths and trailing bytes.
 fn unpack_archive_into(archive: &[u8], dest_dir: &Path) -> Result<u32, String> {
-    if archive.len() < 8 || &archive[0..4] != CONTENT_MOD_ARCHIVE_MAGIC {
+    if archive.len() < 8 || archive.get(0..4) != Some(CONTENT_MOD_ARCHIVE_MAGIC.as_slice()) {
         return Err("invalid content MOD archive magic".to_string());
     }
     let mut pos: usize = 4;
@@ -205,8 +216,24 @@ pub fn extract_content_mod_assets(
         return Ok(target_dir);
     }
 
-    let archive: Vec<u8> = zstd::stream::decode_all(bundle.archive_zst)
+    let mut decoder: zstd::stream::read::Decoder<'_, std::io::BufReader<&[u8]>> =
+        zstd::stream::Decoder::new(bundle.archive_zst).map_err(|e: std::io::Error| {
+            format!("failed to initialize decoder {}: {e}", bundle.mod_id)
+        })?;
+    let mut archive: Vec<u8> = Vec::new();
+    let max_read: u64 = MAX_CONTENT_ARCHIVE_BYTES.saturating_add(1);
+    decoder
+        .by_ref()
+        .take(max_read)
+        .read_to_end(&mut archive)
         .map_err(|e: std::io::Error| format!("failed to decompress {}: {e}", bundle.mod_id))?;
+    let archive_len_u64: u64 = u64::try_from(archive.len()).unwrap_or(u64::MAX);
+    if archive_len_u64 > MAX_CONTENT_ARCHIVE_BYTES {
+        return Err(format!(
+            "content MOD archive {} exceeds maximum decompressed size ({MAX_CONTENT_ARCHIVE_BYTES} bytes)",
+            bundle.mod_id
+        ));
+    }
     let actual_sha: String = sha256_bytes_hex(&archive);
     if actual_sha != expected_sha {
         return Err(format!(

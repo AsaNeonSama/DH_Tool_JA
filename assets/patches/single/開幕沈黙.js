@@ -1,151 +1,282 @@
-// 開幕沈黙 (試合開始0.5秒後にTier1の沈黙を自動発動)
-var base = Module.findBaseAddress('DreadHungerServer-Win64-Shipping.exe');
+/**
+ * 開幕沈黙
+ * 試合開始 (InProgress 遷移) から 0.5 秒後に Tier 1 の「沈黙」スペルを自動発動する。
+ */
 
-var FActorSpawnParameters_FActorSpawnParameters = new NativeFunction(base.add(0x29584A0), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
-var UWorld_SpawnActor = new NativeFunction(base.add(0x2624510), 'pointer', ['pointer', 'pointer', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var UObject_GetWorld = new NativeFunction(base.add(0x13075A0), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
-var UClass_GetPrivateStaticClass = new NativeFunction(base.add(0x11F02E0), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
-var StaticLoadObject = new NativeFunction(base.add(0x137B290), 'pointer', ['pointer', 'pointer', 'pointer', 'pointer', 'int32', 'pointer', 'int8', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var StaticFindObject = new NativeFunction(base.add(0x137AAA0), 'pointer', ['pointer', 'pointer', 'pointer', 'int8'], { abi: 'win64', exceptions: 'propagate' });
+// ============================================================================
+// 1. 定数・アドレス・オフセット・ネイティブ関数・状態変数
+// ============================================================================
 
-var ADH_SpellManager_CastSpell = new NativeFunction(base.add(0xE634A0), 'pointer', ['pointer', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var ADH_SpellManager_CastSpellStatic = new NativeFunction(base.add(0xE63990), 'pointer', ['pointer', 'pointer', 'pointer', 'uint8'], { abi: 'win64', exceptions: 'propagate' });
-var ADH_SpellManager_SetEquippedSpells = new NativeFunction(base.add(0xE81F00), 'void', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var UDH_GameInstance_GetInstance = new NativeFunction(base.add(0xD93240), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
-var ADH_SpellManager_SetSpellChargeTier = new NativeFunction(base.add(0xE82CF0), 'void', ['pointer', 'uint8'], { abi: 'win64', exceptions: 'propagate' });
-
-var FTransform_Identity = base.add(0x455C4E0);
-var GWorld = base.add(0x46ED420);
-var ADH_GameState_HandleMatchHasStarted_addr = base.add(0xD99080);
-var ADH_GameState_Tick_addr = base.add(0xDAD420);
+var MODULE_NAME = 'DreadHungerServer-Win64-Shipping.exe';
+var ANY_PACKAGE = ptr(0xFFFFFFFFFFFFFFFF);
 
 // ETotemSpellTiers: 0=未定義, 1=Tier0, 2=Tier1(30秒), 3=Tier2(45秒), 4=Tier3(60秒)
 var SPELL_TIER_LEVEL_1 = 2;
+var OPENING_HUSH_DELAY_MS = 500;
+var MIN_TIER1_CHARGE = 0.37;
 var HUSH_SPELL_CLASS = '/Game/Blueprints/Game/Totems/TS_Hush.TS_Hush_C';
 var SPELL_MANAGER_CLASS = '/Game/Blueprints/Game/Totems/BP_PlayerSpellManager.BP_PlayerSpellManager_C';
 
-function findObjectByName(ObjectName, Clazz) {
-    var Buffer = Memory.alloc((ObjectName.length + 1) * 2);
-    Buffer.writeUtf16String(ObjectName);
-    return StaticFindObject(Clazz, ptr(0xFFFFFFFFFFFFFFFF), Buffer, 0);
-}
+var RVA_ACTOR_SPAWN_PARAMS_CTOR = 0x29584A0;
+var RVA_UWORLD_SPAWN_ACTOR = 0x2624510;
+var RVA_UOBJECT_GET_WORLD = 0x13075A0;
+var RVA_UCLASS_GET_PRIVATE_STATIC_CLASS = 0x11F02E0;
+var RVA_STATIC_LOAD_OBJECT = 0x137B290;
+var RVA_STATIC_FIND_OBJECT = 0x137AAA0;
+var RVA_SPELL_MANAGER_CAST_SPELL = 0xE634A0;
+var RVA_SPELL_MANAGER_CAST_SPELL_STATIC = 0xE63990;
+var RVA_SPELL_MANAGER_SET_EQUIPPED_SPELLS = 0xE81F00;
+var RVA_SPELL_MANAGER_SET_SPELL_CHARGE_TIER = 0xE82CF0;
+var RVA_FTRANSFORM_IDENTITY = 0x455C4E0;
+var RVA_GWORLD = 0x46ED420;
+var RVA_GAME_STATE_HANDLE_MATCH_STARTED = 0xD99080;
+var RVA_GAME_STATE_TICK = 0xDAD420;
 
-function loadObjectByName(ObjectName, Clazz) {
-    var Buffer = Memory.alloc((ObjectName.length + 1) * 2);
-    Buffer.writeUtf16String(ObjectName);
-    return StaticLoadObject(Clazz, ptr(0), Buffer, ptr(0), 0, ptr(0), 1, ptr(0));
-}
+var OFF_SPAWN_PARAMS_OWNER = 0x10;
+var OFF_SPAWN_PARAMS_COLLISION_METHOD = 0x28;
+var SIZEOF_SPAWN_PARAMS = 0x30;
+var SPAWN_COLLISION_ALWAYS_SPAWN = 1;
+var OFF_SPELL_MANAGER_EQUIPPED_COUNT = 0x228;
+var OFF_SPELL_MANAGER_CHARGE = 0x284;
 
-function getClass(ClassName) {
-    var UClassPtr = UClass_GetPrivateStaticClass();
-    if (UClassPtr.isNull()) {
-        return ptr(0);
-    }
-    var Clazz = findObjectByName(ClassName, UClassPtr);
-    if (!Clazz.isNull()) {
-        return Clazz;
-    }
-    return loadObjectByName(ClassName, UClassPtr);
-}
+var base = Module.findBaseAddress(MODULE_NAME);
+var FTransform_Identity = base.add(RVA_FTRANSFORM_IDENTITY);
+var GWorld = base.add(RVA_GWORLD);
+var ADH_GameState_HandleMatchHasStarted_addr = base.add(RVA_GAME_STATE_HANDLE_MATCH_STARTED);
+var ADH_GameState_Tick_addr = base.add(RVA_GAME_STATE_TICK);
 
-function spawnActor(World, Clazz, Position, Owner) {
-    if (World.isNull() || Clazz.isNull() || Position.isNull()) {
-        return ptr(0);
-    }
-    var Parameters = Memory.alloc(0x30);
-    FActorSpawnParameters_FActorSpawnParameters(Parameters);
-    Parameters.add(0x10).writePointer(Owner);
-    Parameters.add(0x28).writeU8(1); // 衝突を無視して常にスポーン (AlwaysSpawn)
-    return UWorld_SpawnActor(World, Clazz, Position, Parameters);
-}
+var FActorSpawnParameters_FActorSpawnParameters = new NativeFunction(
+    base.add(RVA_ACTOR_SPAWN_PARAMS_CTOR),
+    'void',
+    ['pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var UWorld_SpawnActor = new NativeFunction(
+    base.add(RVA_UWORLD_SPAWN_ACTOR),
+    'pointer',
+    ['pointer', 'pointer', 'pointer', 'pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var UObject_GetWorld = new NativeFunction(
+    base.add(RVA_UOBJECT_GET_WORLD),
+    'pointer',
+    ['pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var UClass_GetPrivateStaticClass = new NativeFunction(
+    base.add(RVA_UCLASS_GET_PRIVATE_STATIC_CLASS),
+    'pointer',
+    [],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var StaticLoadObject = new NativeFunction(
+    base.add(RVA_STATIC_LOAD_OBJECT),
+    'pointer',
+    ['pointer', 'pointer', 'pointer', 'pointer', 'int32', 'pointer', 'int8', 'pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var StaticFindObject = new NativeFunction(
+    base.add(RVA_STATIC_FIND_OBJECT),
+    'pointer',
+    ['pointer', 'pointer', 'pointer', 'int8'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var ADH_SpellManager_CastSpell = new NativeFunction(
+    base.add(RVA_SPELL_MANAGER_CAST_SPELL),
+    'pointer',
+    ['pointer', 'pointer', 'pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var ADH_SpellManager_CastSpellStatic = new NativeFunction(
+    base.add(RVA_SPELL_MANAGER_CAST_SPELL_STATIC),
+    'pointer',
+    ['pointer', 'pointer', 'pointer', 'uint8'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var ADH_SpellManager_SetEquippedSpells = new NativeFunction(
+    base.add(RVA_SPELL_MANAGER_SET_EQUIPPED_SPELLS),
+    'void',
+    ['pointer', 'pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var ADH_SpellManager_SetSpellChargeTier = new NativeFunction(
+    base.add(RVA_SPELL_MANAGER_SET_SPELL_CHARGE_TIER),
+    'void',
+    ['pointer', 'uint8'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
 
-var ActiveSpellManagers = [];
-
-function castOpeningHush(GameState) {
-    if (GameState.isNull()) {
-        return false;
-    }
-    var World = UObject_GetWorld(GameState);
-    if (World.isNull()) {
-        return false;
-    }
-    var SpellManagerClass = getClass(SPELL_MANAGER_CLASS);
-    var SpellClass = getClass(HUSH_SPELL_CLASS);
-    if (SpellManagerClass.isNull() || SpellClass.isNull()) {
-        return false;
-    }
-
-    // 沈黙未装備でも全クライアントへ ActiveSpells を同期するため、ワールド所有の SpellManager を生成
-    var SpellManager = spawnActor(World, SpellManagerClass, FTransform_Identity, GameState);
-    if (SpellManager.isNull()) {
-        return false;
-    }
-    ActiveSpellManagers.push(SpellManager);
-
-    // ワールド所有の一時 SpellManager には TS_Hush 単体のみを装備（他プレイヤーの装備へ影響させない）
-    SpellManager.add(0x228).writeU32(1);
-    var SingleSpellArr = Memory.alloc(24);
-    SingleSpellArr.writePointer(SingleSpellArr.add(16));
-    SingleSpellArr.add(8).writeU32(1);
-    SingleSpellArr.add(12).writeU32(1);
-    SingleSpellArr.add(16).writePointer(SpellClass);
-    ADH_SpellManager_SetEquippedSpells(SpellManager, SingleSpellArr);
-
-    // Tier 1 (TST_ONE=2、30秒) を設定し、チャージ残量 (+0x284) が閾値を満たすよう補正
-    ADH_SpellManager_SetSpellChargeTier(SpellManager, SPELL_TIER_LEVEL_1);
-    if (SpellManager.add(0x284).readFloat() < 0.37) {
-        SpellManager.add(0x284).writeFloat(0.37);
-    }
-
-    var Spell = ADH_SpellManager_CastSpell(SpellManager, SpellClass, ptr(0));
-    if (Spell.isNull()) {
-        Spell = ADH_SpellManager_CastSpellStatic(GameState, SpellClass, ptr(0), SPELL_TIER_LEVEL_1);
-    }
-    return !Spell.isNull();
-}
-
+var activeSpellManagers = [];
 var pendingWorldKey = null;
 var pendingCastAtMs = 0;
 var lastCastWorldKey = null;
 
+// ============================================================================
+// 2. ヘルパー関数・フックハンドラ定義
+// ============================================================================
+
+/**
+ * 指定クラスに属する既存 UObject をパス名で検索する。
+ * @param {string} objectName - オブジェクトパス
+ * @param {NativePointer} clazz - 対象 UClass ポインタ
+ * @returns {NativePointer} 見つかった UObject（未発見時は NULL）
+ */
+function findObjectByName(objectName, clazz) {
+    var buffer = Memory.alloc((objectName.length + 1) * 2);
+    buffer.writeUtf16String(objectName);
+    return StaticFindObject(clazz, ANY_PACKAGE, buffer, 0);
+}
+
+/**
+ * 指定クラスに属する UObject をパス名から動的ロードする。
+ * @param {string} objectName - オブジェクトパス
+ * @param {NativePointer} clazz - 対象 UClass ポインタ
+ * @returns {NativePointer} ロードされた UObject（失敗時は NULL）
+ */
+function loadObjectByName(objectName, clazz) {
+    var buffer = Memory.alloc((objectName.length + 1) * 2);
+    buffer.writeUtf16String(objectName);
+    return StaticLoadObject(clazz, ptr(0), buffer, ptr(0), 0, ptr(0), 1, ptr(0));
+}
+
+/**
+ * クラスパスから UClass ポインタを取得する（未ロード時は動的ロード）。
+ * @param {string} className - ブループリントクラスパス
+ * @returns {NativePointer} UClass ポインタ（失敗時は NULL）
+ */
+function getClass(className) {
+    var uClassPtr = UClass_GetPrivateStaticClass();
+    if (uClassPtr.isNull()) {
+        return ptr(0);
+    }
+    var clazz = findObjectByName(className, uClassPtr);
+    if (!clazz.isNull()) {
+        return clazz;
+    }
+    return loadObjectByName(className, uClassPtr);
+}
+
+/**
+ * オーナーを指定して衝突無視でアクターをスポーンする。
+ * @param {NativePointer} world - 対象 UWorld ポインタ
+ * @param {NativePointer} clazz - スポーンする UClass ポインタ
+ * @param {NativePointer} position - ワールド Transform ポインタ
+ * @param {NativePointer} owner - オーナーアクターポインタ
+ * @returns {NativePointer} 生成されたアクター（失敗時は NULL）
+ */
+function spawnActor(world, clazz, position, owner) {
+    if (world.isNull() || clazz.isNull() || position.isNull()) {
+        return ptr(0);
+    }
+    var parameters = Memory.alloc(SIZEOF_SPAWN_PARAMS);
+    FActorSpawnParameters_FActorSpawnParameters(parameters);
+    parameters.add(OFF_SPAWN_PARAMS_OWNER).writePointer(owner);
+    // 衝突を無視して常にスポーンさせる (AlwaysSpawn)
+    parameters.add(OFF_SPAWN_PARAMS_COLLISION_METHOD).writeU8(SPAWN_COLLISION_ALWAYS_SPAWN);
+    return UWorld_SpawnActor(world, clazz, position, parameters);
+}
+
+/**
+ * ワールド所有の一時 SpellManager を生成し、Tier 1 の沈黙スペルを発動する。
+ * @param {NativePointer} gameState - 対象 ADH_GameState ポインタ
+ * @returns {boolean} スペル発動に成功した場合 true
+ */
+function castOpeningHush(gameState) {
+    if (gameState.isNull()) {
+        return false;
+    }
+    var world = UObject_GetWorld(gameState);
+    if (world.isNull()) {
+        return false;
+    }
+    var spellManagerClass = getClass(SPELL_MANAGER_CLASS);
+    var spellClass = getClass(HUSH_SPELL_CLASS);
+    if (spellManagerClass.isNull() || spellClass.isNull()) {
+        return false;
+    }
+
+    // 沈黙未装備でも全クライアントへ ActiveSpells を同期するため、ワールド所有の SpellManager を生成する
+    var spellManager = spawnActor(world, spellManagerClass, FTransform_Identity, gameState);
+    if (spellManager.isNull()) {
+        return false;
+    }
+    activeSpellManagers.push(spellManager);
+
+    // ワールド所有の一時 SpellManager には TS_Hush 単体のみを装備し、プレイヤー装備へ影響させない
+    spellManager.add(OFF_SPELL_MANAGER_EQUIPPED_COUNT).writeU32(1);
+    var singleSpellArr = Memory.alloc(24);
+    singleSpellArr.writePointer(singleSpellArr.add(16));
+    singleSpellArr.add(8).writeU32(1);
+    singleSpellArr.add(12).writeU32(1);
+    singleSpellArr.add(16).writePointer(spellClass);
+    ADH_SpellManager_SetEquippedSpells(spellManager, singleSpellArr);
+
+    // Tier 1 (TST_ONE=2、30秒) を設定し、チャージ残量 (+0x284) が閾値を満たすよう補正する
+    ADH_SpellManager_SetSpellChargeTier(spellManager, SPELL_TIER_LEVEL_1);
+    if (spellManager.add(OFF_SPELL_MANAGER_CHARGE).readFloat() < MIN_TIER1_CHARGE) {
+        spellManager.add(OFF_SPELL_MANAGER_CHARGE).writeFloat(MIN_TIER1_CHARGE);
+    }
+
+    var spell = ADH_SpellManager_CastSpell(spellManager, spellClass, ptr(0));
+    if (spell.isNull()) {
+        spell = ADH_SpellManager_CastSpellStatic(gameState, spellClass, ptr(0), SPELL_TIER_LEVEL_1);
+    }
+    return !spell.isNull();
+}
+
+/**
+ * 試合開始時に開幕沈黙の遅延発動スケジュールを登録する。
+ */
+function onMatchHasStartedEnter() {
+    try {
+        var world = GWorld.readPointer();
+        if (world.isNull()) {
+            return;
+        }
+        var worldKey = world.toString();
+        if (lastCastWorldKey === worldKey) {
+            return;
+        }
+        activeSpellManagers = [];
+        // ポーカー画面終了後に確実に同期されるよう、InProgress 遷移から 0.5 秒後に発動する
+        pendingWorldKey = worldKey;
+        pendingCastAtMs = Date.now() + OPENING_HUSH_DELAY_MS;
+    } catch (e) {}
+}
+
+/**
+ * GameState の Tick 上で発動予定時刻を確認し、ゲームスレッド上で開幕沈黙を実行する。
+ * @param {InvocationArguments} args - 関数引数（args[0]: ADH_GameState）
+ */
+function onGameStateTickEnter(args) {
+    try {
+        if (pendingWorldKey === null || Date.now() < pendingCastAtMs) {
+            return;
+        }
+        var gameState = args[0];
+        if (gameState.isNull()) {
+            return;
+        }
+        var world = GWorld.readPointer();
+        if (world.isNull() || world.toString() !== pendingWorldKey) {
+            return;
+        }
+        var worldToCast = pendingWorldKey;
+        pendingWorldKey = null;
+        if (castOpeningHush(gameState)) {
+            lastCastWorldKey = worldToCast;
+        }
+    } catch (e) {}
+}
+
+// ============================================================================
+// 3. フック適用
+// ============================================================================
+
 Interceptor.attach(ADH_GameState_HandleMatchHasStarted_addr, {
-    onEnter: function () {
-        try {
-            var World = GWorld.readPointer();
-            if (World.isNull()) {
-                return;
-            }
-            var WorldKey = World.toString();
-            if (lastCastWorldKey === WorldKey) {
-                return;
-            }
-            ActiveSpellManagers = [];
-            // ポーカー画面終了後に確実に同期されるよう、InProgress 遷移から0.5秒後に発動
-            pendingWorldKey = WorldKey;
-            pendingCastAtMs = Date.now() + 500;
-        } catch (e) {}
-    },
+    onEnter: onMatchHasStartedEnter,
 });
 
 Interceptor.attach(ADH_GameState_Tick_addr, {
-    onEnter: function (args) {
-        try {
-            if (pendingWorldKey === null || Date.now() < pendingCastAtMs) {
-                return;
-            }
-            var GameState = args[0];
-            if (GameState.isNull()) {
-                return;
-            }
-            var World = GWorld.readPointer();
-            if (World.isNull() || World.toString() !== pendingWorldKey) {
-                return;
-            }
-            var worldToCast = pendingWorldKey;
-            pendingWorldKey = null;
-            if (castOpeningHush(GameState)) {
-                lastCastWorldKey = worldToCast;
-            }
-        } catch (e) {}
-    },
+    onEnter: onGameStateTickEnter,
 });

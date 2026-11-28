@@ -147,3 +147,19 @@ fn resolves_relative_shipping_executable_without_verbatim_prefix() {
     let stripped = resolve_clean_path(rel, verbatim_base);
     assert!(!stripped.to_string_lossy().starts_with(r"\\?\"));
 }
+
+#[test]
+fn bounds_oversized_patch_runtime_log_lines_and_sanitizes_filename() {
+    use dh_server_launcher::server::patch_logger::MAX_PATCH_LOG_LINE_CHARS;
+
+    let path: PathBuf = std::env::temp_dir().join(format!("dh_patch_line_{}.log", Uuid::new_v4()));
+    let huge_msg: String = "船".repeat(MAX_PATCH_LOG_LINE_CHARS + 200);
+    append_patch_runtime_log_at(&path, PatchLogLevel::Warn, "bad\nname.js", &huge_msg);
+
+    let content: String = fs::read_to_string(&path).expect("read bounded patch log");
+    assert!(content.contains("[bad name.js]"));
+    assert!(content.trim_end().ends_with('…'));
+    assert!(content.chars().count() < MAX_PATCH_LOG_LINE_CHARS + 128);
+
+    let _ = fs::remove_file(&path);
+}

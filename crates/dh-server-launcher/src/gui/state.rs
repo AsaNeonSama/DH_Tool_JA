@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -11,14 +11,15 @@ use crate::config::{
 };
 use crate::consts::gui::{
     APP_LICENSE_URL, CONTENT_MOD_ID_TOTEM_SPELLS, CONTENT_MOD_ID_UE_VOICE, GUI_APP_VERSION,
-    MAX_COAL_BURN_RATE, MAX_CONSOLE_LOG_ENTRIES, MAX_DAYS_BEFORE_BLIZZARD, MAX_DAY_MINUTES,
-    MAX_MAX_PLAYERS, MAX_MULTIPLIER_THREE, MAX_SERVER_LOG_ENTRIES, MAX_THRALLS, MIN_COAL_BURN_RATE,
+    MAX_COAL_BURN_RATE, MAX_CONSOLE_LOG_DETAIL_CHARS, MAX_CONSOLE_LOG_ENTRIES,
+    MAX_DAYS_BEFORE_BLIZZARD, MAX_DAY_MINUTES, MAX_MAX_PLAYERS, MAX_MULTIPLIER_THREE,
+    MAX_SERVER_LOG_ENTRIES, MAX_SERVER_LOG_MESSAGE_CHARS, MAX_THRALLS, MIN_COAL_BURN_RATE,
     MIN_DAYS_BEFORE_BLIZZARD, MIN_DAY_MINUTES, MIN_MAX_PLAYERS, MIN_MULTIPLIER_QUARTER,
     MIN_THRALLS, PRACTICAL_MOD_MAX_NUMBER, REQ_BADGE_DLL, REQ_BADGE_PAK, REQ_DETAIL_TOTEM_SPELLS,
     REQ_DETAIL_UE_VOICE,
 };
 use crate::consts::server::{LEGACY_GADGET_DLL_FILENAME, MAP_OPTIONS};
-use crate::format::format_local_time;
+use crate::format::{format_local_time, truncate_utf8_chars};
 use crate::gui::console::{build_admin_console_catalog, default_console_draft};
 use crate::languages;
 use crate::mods::{
@@ -38,6 +39,7 @@ use crate::structs::languages::{AppMsg, GuiMsg, GuiMsgCode};
 use crate::structs::server::{MapOption, MatchConfig, ServerSettings};
 
 impl From<ServerSettings> for MatchSettingsDto {
+    /// Converts internal `ServerSettings` into a serializable `MatchSettingsDto`.
     fn from(s: ServerSettings) -> Self {
         Self {
             max_players: s.max_players,
@@ -53,6 +55,7 @@ impl From<ServerSettings> for MatchSettingsDto {
 }
 
 impl From<MatchSettingsDto> for ServerSettings {
+    /// Converts a validated `MatchSettingsDto` into internal `ServerSettings`.
     fn from(dto: MatchSettingsDto) -> Self {
         Self {
             max_players: dto.max_players,
@@ -67,6 +70,7 @@ impl From<MatchSettingsDto> for ServerSettings {
     }
 }
 
+/// Checks whether `shipping_executable` exists and whether a legacy `frida.dll` sits alongside it.
 #[must_use]
 pub fn check_server_exe_status(shipping_executable: &str) -> (bool, bool) {
     let shipping_path: &Path = Path::new(shipping_executable);
@@ -94,6 +98,7 @@ pub fn normalize_picked_exe_path(picked: &Path, base_dir: Option<&Path>) -> Stri
     picked.to_string_lossy().replace('\\', "/")
 }
 
+/// Returns the client-requirement badge and companion artifact filename for a Content MOD id.
 #[must_use]
 pub fn client_requirement_metadata(mod_id: &str) -> (Option<&'static str>, Option<&'static str>) {
     match mod_id {
@@ -103,6 +108,7 @@ pub fn client_requirement_metadata(mod_id: &str) -> (Option<&'static str>, Optio
     }
 }
 
+/// Maps a static `ModMenuOption` descriptor into a frontend-ready `ModOptionDto`.
 fn map_mod_option_dto(opt: &ModMenuOption, is_client_required: bool) -> ModOptionDto {
     let kind: String = match opt.kind {
         ModKind::Single => "single".to_string(),
@@ -142,6 +148,7 @@ fn map_mod_option_dto(opt: &ModMenuOption, is_client_required: bool) -> ModOptio
     }
 }
 
+/// Builds the partitioned MOD catalog (default, client-required, practical, fun, and conflicts).
 #[must_use]
 pub fn build_mod_catalog_dtos() -> ModCatalogDto {
     let default_mods: Vec<DefaultModDto> = DEFAULT_PATCH_SCRIPTS
@@ -190,6 +197,7 @@ pub fn build_mod_catalog_dtos() -> ModCatalogDto {
     }
 }
 
+/// Builds the list of selectable Dread Hunger map DTOs.
 #[must_use]
 pub fn build_map_option_dtos() -> Vec<MapOptionDto> {
     MAP_OPTIONS
@@ -202,6 +210,7 @@ pub fn build_map_option_dtos() -> Vec<MapOptionDto> {
         .collect()
 }
 
+/// Returns an idle/stopped `ServerMonitorStateDto` reflecting the configured server ports.
 #[must_use]
 pub fn idle_server_monitor_state(config: &AppConfig) -> ServerMonitorStateDto {
     ServerMonitorStateDto {
@@ -225,6 +234,7 @@ pub fn idle_server_monitor_state(config: &AppConfig) -> ServerMonitorStateDto {
     }
 }
 
+/// Initializes pending `PatchProgressItemDto` entries for each resolved script in `patches`.
 #[must_use]
 pub fn build_patch_progress_list(patches: &[ResolvedPatchScript]) -> Vec<PatchProgressItemDto> {
     patches
@@ -249,6 +259,7 @@ pub fn build_patch_progress_list(patches: &[ResolvedPatchScript]) -> Vec<PatchPr
         .collect()
 }
 
+/// Validates that an integer match rule `val` falls within `[min, max]`.
 fn validate_range_u32(val: u32, min: u32, max: u32, name: &str) -> Result<(), String> {
     if val < min || val > max {
         let min_s: String = min.to_string();
@@ -262,6 +273,7 @@ fn validate_range_u32(val: u32, min: u32, max: u32, name: &str) -> Result<(), St
     Ok(())
 }
 
+/// Validates that a finite floating-point match rule `val` falls within `[min, max]`.
 fn validate_range_f64(val: f64, min: f64, max: f64, name: &str) -> Result<(), String> {
     if !val.is_finite() || val < min || val > max {
         let min_s: String = min.to_string();
@@ -323,22 +335,24 @@ pub fn build_validated_match_config(req: &LaunchServerRequestDto) -> Result<Matc
         "石炭燃焼率",
     )?;
 
+    let mut seen_content: HashSet<u32> = HashSet::with_capacity(req.selected_content_numbers.len());
     let mut content_nums: Vec<u32> = Vec::new();
     let mut content_labels: Vec<String> = Vec::new();
     for &num in &req.selected_content_numbers {
         if let Some(opt) = find_content_option_by_number(num) {
-            if !content_nums.contains(&num) {
+            if seen_content.insert(num) {
                 content_nums.push(num);
                 content_labels.push(languages::mod_label(opt.label_code).to_string());
             }
         }
     }
 
+    let mut seen_options: HashSet<u32> = HashSet::with_capacity(req.selected_option_numbers.len());
     let mut option_nums: Vec<u32> = Vec::new();
     let mut option_labels: Vec<String> = Vec::new();
     for &num in &req.selected_option_numbers {
         if let Some(opt) = find_option_by_number(num) {
-            if !option_nums.contains(&num) {
+            if seen_options.insert(num) {
                 option_nums.push(num);
                 option_labels.push(languages::mod_label(opt.label_code).to_string());
             }
@@ -361,6 +375,7 @@ pub fn build_validated_match_config(req: &LaunchServerRequestDto) -> Result<Matc
 }
 
 impl GuiAppState {
+    /// Sweeps stale injector staging directories, loads configuration, and initializes shared GUI state.
     #[must_use]
     pub fn initialize() -> Self {
         dh_gadget_injector::sweep_default_stale_run_dirs();
@@ -377,7 +392,10 @@ impl GuiAppState {
             config_draft: loaded.config.clone(),
             auto_restart_watchdog: true,
             match_draft: MatchDraftDto {
-                map_id: MAP_OPTIONS[0].id.to_string(),
+                map_id: MAP_OPTIONS
+                    .first()
+                    .map_or("Departure_Persistent", |opt: &MapOption| opt.id)
+                    .to_string(),
                 settings: default_settings,
                 selected_content_numbers: Vec::new(),
                 selected_option_numbers: Vec::new(),
@@ -400,23 +418,31 @@ impl GuiAppState {
         }
     }
 
+    /// Acquires the shared GUI state mutex, recovering gracefully if a prior holder panicked.
     pub fn lock_shared(&self) -> MutexGuard<'_, GuiSharedData> {
         self.shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Appends a bounded Admin Console log record to the ring buffer and returns its DTO.
     #[must_use]
     pub fn push_console_log(&self, record: ConsoleLogRecord) -> ConsoleLogEntryDto {
         let mut guard: MutexGuard<'_, GuiSharedData> = self.lock_shared();
         let id: u64 = guard.next_log_id;
         guard.next_log_id = guard.next_log_id.saturating_add(1);
+        let bounded_detail: String =
+            if record.detail.chars().count() <= MAX_CONSOLE_LOG_DETAIL_CHARS {
+                record.detail
+            } else {
+                truncate_utf8_chars(&record.detail, MAX_CONSOLE_LOG_DETAIL_CHARS)
+            };
         let entry: ConsoleLogEntryDto = ConsoleLogEntryDto {
             id,
             time: record.time,
             category: record.category,
             tone: record.tone,
-            detail: record.detail,
+            detail: bounded_detail,
         };
         if guard.console_logs.len() >= MAX_CONSOLE_LOG_ENTRIES {
             let _: Option<ConsoleLogEntryDto> = guard.console_logs.pop_front();
@@ -425,16 +451,22 @@ impl GuiAppState {
         entry
     }
 
+    /// Appends a bounded server supervisor log message to the ring buffer and returns its DTO.
     #[must_use]
     pub fn push_server_log(&self, level: ServerLogLevel, message: String) -> ServerLogEntryDto {
         let mut guard: MutexGuard<'_, GuiSharedData> = self.lock_shared();
         let id: u64 = guard.next_log_id;
         guard.next_log_id = guard.next_log_id.saturating_add(1);
+        let bounded_message: String = if message.chars().count() <= MAX_SERVER_LOG_MESSAGE_CHARS {
+            message
+        } else {
+            truncate_utf8_chars(&message, MAX_SERVER_LOG_MESSAGE_CHARS)
+        };
         let entry: ServerLogEntryDto = ServerLogEntryDto {
             id,
             time: format_local_time(),
             level,
-            message,
+            message: bounded_message,
         };
         if guard.server_logs.len() >= MAX_SERVER_LOG_ENTRIES {
             let _: Option<ServerLogEntryDto> = guard.server_logs.pop_front();
@@ -443,6 +475,7 @@ impl GuiAppState {
         entry
     }
 
+    /// Captures a complete serializable snapshot of configuration, catalogs, logs, and status.
     #[must_use]
     pub fn build_snapshot(&self) -> GuiSnapshot {
         let guard: MutexGuard<'_, GuiSharedData> = self.lock_shared();

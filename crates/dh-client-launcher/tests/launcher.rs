@@ -10,13 +10,15 @@ use dh_client_launcher::consts::app::{
 use dh_client_launcher::consts::events::{CATEGORY_DLL, CATEGORY_SYS, LEVEL_INFO, LEVEL_OK};
 use dh_client_launcher::launcher::{
     clear_buffered_logs, count_enabled_builtins, make_log_event, prepare_launch_inputs,
-    push_buffered_log, snapshot_buffered_logs, steam_launch_env_overrides,
+    push_buffered_log, reconcile_running_game_state, snapshot_buffered_logs,
+    steam_launch_env_overrides, try_begin_launch_slot,
 };
 use dh_client_launcher::structs::builtin_dlls::{
     BuiltinDllConfig, BuiltinDllId, BuiltinEosFixPlan,
 };
 use dh_client_launcher::structs::config::LauncherConfig;
-use dh_client_launcher::structs::state::LogBuffer;
+use dh_client_launcher::structs::launcher::ProcessLifecycle;
+use dh_client_launcher::structs::state::{LaunchSlotGuard, LogBuffer, TrackedProcess};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -197,4 +199,84 @@ fn buffered_logs_preserve_order_enforce_ring_cap_and_clear() {
 
     clear_buffered_logs(&buffer);
     assert_eq!(snapshot_buffered_logs(&buffer).len(), 0);
+}
+
+#[test]
+fn buffered_logs_recover_from_poisoned_mutex() {
+    let buffer: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
+    let poison_target: LogBuffer = Arc::clone(&buffer);
+    let _ = std::thread::spawn(move || {
+        let mut guard = poison_target.lock().expect("acquire before poison");
+        guard.push_back(make_log_event(LEVEL_INFO, CATEGORY_SYS, "poison", "before"));
+        panic!("intentional poison");
+    })
+    .join();
+
+    assert!(buffer.is_poisoned());
+    push_buffered_log(
+        &buffer,
+        make_log_event(LEVEL_OK, CATEGORY_SYS, "recover", "after"),
+    );
+    let snap = snapshot_buffered_logs(&buffer);
+    assert_eq!(snap.len(), 2);
+    assert_eq!(snap[1].message, "after");
+
+    clear_buffered_logs(&buffer);
+    assert_eq!(snapshot_buffered_logs(&buffer).len(), 0);
+}
+
+#[test]
+fn tracked_state_recovers_from_poisoned_mutex() {
+    let tracked: Arc<Mutex<TrackedProcess>> = Arc::new(Mutex::new(TrackedProcess::default()));
+    let poison_target: Arc<Mutex<TrackedProcess>> = Arc::clone(&tracked);
+    let _ = std::thread::spawn(move || {
+        let _guard = poison_target.lock().expect("acquire tracked before poison");
+        panic!("intentional tracked poison");
+    })
+    .join();
+
+    assert!(tracked.is_poisoned());
+    let outcome = reconcile_running_game_state(&tracked, None).expect("reconcile after poison");
+    assert_eq!(outcome.snapshot.status, ProcessLifecycle::Idle);
+
+    let (gen_id, _prev) =
+        try_begin_launch_slot(&tracked, "内蔵DLL (1件)").expect("claim slot after poison");
+    assert_eq!(gen_id, 1);
+}
+
+#[test]
+fn launch_slot_guard_rolls_back_when_armed_and_skips_when_disarmed_or_stale() {
+    let tracked: Arc<Mutex<TrackedProcess>> = Arc::new(Mutex::new(TrackedProcess::default()));
+    let (gen1, _) = try_begin_launch_slot(&tracked, "mode-1").expect("claim gen1");
+    {
+        let _armed: LaunchSlotGuard = LaunchSlotGuard::new(Arc::clone(&tracked), gen1, "mode-1");
+    }
+    {
+        let guard = tracked.lock().expect("lock after armed drop");
+        assert!(!guard.launching);
+        assert_eq!(guard.snapshot.status, ProcessLifecycle::Idle);
+    }
+
+    let (gen2, _) = try_begin_launch_slot(&tracked, "mode-2").expect("claim gen2");
+    {
+        let mut disarmed: LaunchSlotGuard =
+            LaunchSlotGuard::new(Arc::clone(&tracked), gen2, "mode-2");
+        disarmed.disarm();
+    }
+    {
+        let guard = tracked.lock().expect("lock after disarmed drop");
+        assert!(guard.launching);
+        assert_eq!(guard.snapshot.status, ProcessLifecycle::Injecting);
+    }
+
+    // A stale guard from gen1 must never clobber active gen2 state.
+    {
+        let _stale: LaunchSlotGuard = LaunchSlotGuard::new(Arc::clone(&tracked), gen1, "stale");
+    }
+    {
+        let guard = tracked.lock().expect("lock after stale drop");
+        assert!(guard.launching);
+        assert_eq!(guard.generation, gen2);
+        assert_eq!(guard.snapshot.status, ProcessLifecycle::Injecting);
+    }
 }

@@ -1,5 +1,6 @@
 use crate::structs::languages::{GuiMsg, GuiMsgCode};
 
+/// Returns static Japanese desktop GUI status and error messages.
 #[must_use]
 pub fn text(code: GuiMsgCode) -> &'static str {
     match code {
@@ -19,6 +20,7 @@ pub fn text(code: GuiMsgCode) -> &'static str {
     }
 }
 
+/// Renders parameterized Japanese desktop GUI validation and system error messages.
 #[must_use]
 pub fn render(msg: &GuiMsg<'_>) -> String {
     match msg {

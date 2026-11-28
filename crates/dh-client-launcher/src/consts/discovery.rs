@@ -1,4 +1,5 @@
-pub const TARGET_EXE_FILE_NAME: &str = "DreadHunger-Win64-Shipping.exe";
+pub const MAX_VDF_FILE_BYTES: u64 = 4_194_304;
+pub const MAX_STEAM_LIBRARY_ROOTS: usize = 256;
 
 pub const RELATIVE_EXE_CANDIDATES: &[&str] = &[
     "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",

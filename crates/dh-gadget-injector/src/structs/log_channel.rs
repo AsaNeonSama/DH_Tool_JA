@@ -24,7 +24,12 @@ pub enum InitHandshakeOutcome {
 pub(crate) enum BoundedLine {
     Eof,
     Line(Vec<u8>),
+    /// A single line exceeded `max_bytes` but its trailing `\n` was consumed within budget,
+    /// keeping the stream aligned on the next line boundary.
     TooLong,
+    /// Line overflow aborted before finding a newline (fail-fast or exceeded discard budget);
+    /// the caller must drop the connection to avoid mid-line desynchronization.
+    Aborted,
 }
 
 /// Active loopback NDJSON log & handshake TCP server (`127.0.0.1:0`).

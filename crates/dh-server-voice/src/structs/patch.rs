@@ -1,4 +1,20 @@
-//! Types for binary detour patching and hook initialization reporting.
+//! Types for binary detour patching, FFI function signatures, and hook initialization reporting.
+
+#[cfg(windows)]
+use std::ffi::c_void;
+
+/// Function signature for `FSocketBSD::RecvFrom` (Win64 ABI).
+#[cfg(windows)]
+pub type RecvFromFn =
+    unsafe extern "system" fn(*mut c_void, *mut u8, i32, *mut i32, *mut c_void, u32) -> u8;
+
+/// Function signature for `FSocketBSD::Close` (Win64 ABI).
+#[cfg(windows)]
+pub type CloseFn = unsafe extern "system" fn(*mut c_void) -> u8;
+
+/// Function signature for `UNetConnection::ReceivedPacket` (Win64 ABI).
+#[cfg(windows)]
+pub type ReceivedPacketFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u8);
 
 /// Result of attempting to encode or install a trampoline detour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,4 +40,22 @@ pub struct HookInstallReport {
     pub hooks_installed: u8,
     /// Error code if installation failed on a matched target.
     pub error: Option<DetourError>,
+}
+
+/// Sealed trampoline entrypoints and target-site patch bytes ready to apply.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct PreparedTrampolines {
+    /// Address of original `FSocketBSD::RecvFrom` trampoline in the `RX` page.
+    pub recv_orig_addr: usize,
+    /// Address of original `FSocketBSD::Close` trampoline in the `RX` page.
+    pub close_orig_addr: usize,
+    /// Address of original `UNetConnection::ReceivedPacket` trampoline in the `RX` page.
+    pub recv_pkt_orig_addr: usize,
+    /// Patched prologue bytes for `FSocketBSD::RecvFrom`.
+    pub recv_site_patch: Vec<u8>,
+    /// Patched prologue bytes for `FSocketBSD::Close`.
+    pub close_site_patch: Vec<u8>,
+    /// Patched prologue bytes for `UNetConnection::ReceivedPacket`.
+    pub recv_pkt_site_patch: Vec<u8>,
 }

@@ -10,6 +10,7 @@ pub const PLAYER_NAME_LIST: [&str; 8] = [
 ];
 
 pub const DEFAULT_TCP_TIMEOUT_MS: u64 = 1500;
+pub const MAX_CONSOLE_PACKET_UTF16_BYTES: usize = 64 * 1024;
 pub const BONE_DAGGER_ITEM: &str =
     "/Game/Blueprints/Inventory/Totem/BP_BoneDagger_Inventory.BP_BoneDagger_Inventory_C";
 

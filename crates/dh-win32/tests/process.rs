@@ -3,9 +3,17 @@ use std::fs;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 
+use dh_win32::consts::process::{
+    DOS_HEADER_SIZE, DOS_LFANEW_OFFSET, DOS_MAGIC_MZ, IMAGE_FILE_MACHINE_AMD64,
+    MAX_REASONABLE_LFANEW, MIN_OPTIONAL_HEADER64_SIZE, NT_ADDRESS_OF_ENTRY_POINT_OFFSET,
+    NT_HEADER_READ_SIZE, NT_MACHINE_OFFSET, NT_OPTIONAL_MAGIC_OFFSET, NT_SIGNATURE_OFFSET,
+    NT_SIZE_OF_HEADERS_OFFSET, NT_SIZE_OF_IMAGE_OFFSET, NT_SIZE_OF_OPTIONAL_HEADER_OFFSET,
+    PE32_PLUS_OPTIONAL_MAGIC, PE_SIGNATURE,
+};
 use dh_win32::process::{
     build_command_line, build_unicode_environment_block, find_processes_by_name, is_process_alive,
-    list_processes, read_remote_peb_and_oep, spawn_suspended, spawn_suspended_console,
+    list_processes, parse_dos_lfanew, parse_pe32_plus_entry_rva, read_remote_peb_and_oep,
+    resolve_pe32_plus_oep_from_headers, spawn_suspended, spawn_suspended_console,
     spawn_suspended_gui, SpawnOptions,
 };
 use dh_win32::structs::process::ProcessBasicInformation;
@@ -236,4 +244,105 @@ fn spawn_suspended_passes_env_overrides_without_mutating_parent() {
         std::env::var("DH_TEST_CUSTOM_KEY").is_err(),
         "parent process environment must not be mutated"
     );
+}
+
+fn make_valid_dos_and_nt_headers() -> ([u8; DOS_HEADER_SIZE], [u8; NT_HEADER_READ_SIZE]) {
+    let mut dos: [u8; DOS_HEADER_SIZE] = [0u8; DOS_HEADER_SIZE];
+    dos[0..2].copy_from_slice(&DOS_MAGIC_MZ.to_le_bytes());
+    dos[DOS_LFANEW_OFFSET..DOS_LFANEW_OFFSET + 4].copy_from_slice(&0x100u32.to_le_bytes());
+
+    let mut nt: [u8; NT_HEADER_READ_SIZE] = [0u8; NT_HEADER_READ_SIZE];
+    nt[NT_SIGNATURE_OFFSET..NT_SIGNATURE_OFFSET + 4].copy_from_slice(&PE_SIGNATURE.to_le_bytes());
+    nt[NT_MACHINE_OFFSET..NT_MACHINE_OFFSET + 2]
+        .copy_from_slice(&IMAGE_FILE_MACHINE_AMD64.to_le_bytes());
+    nt[NT_SIZE_OF_OPTIONAL_HEADER_OFFSET..NT_SIZE_OF_OPTIONAL_HEADER_OFFSET + 2]
+        .copy_from_slice(&0x00F0u16.to_le_bytes());
+    nt[NT_OPTIONAL_MAGIC_OFFSET..NT_OPTIONAL_MAGIC_OFFSET + 2]
+        .copy_from_slice(&PE32_PLUS_OPTIONAL_MAGIC.to_le_bytes());
+    nt[NT_ADDRESS_OF_ENTRY_POINT_OFFSET..NT_ADDRESS_OF_ENTRY_POINT_OFFSET + 4]
+        .copy_from_slice(&0x1234u32.to_le_bytes());
+    nt[NT_SIZE_OF_IMAGE_OFFSET..NT_SIZE_OF_IMAGE_OFFSET + 4]
+        .copy_from_slice(&0x0002_0000u32.to_le_bytes());
+    nt[NT_SIZE_OF_HEADERS_OFFSET..NT_SIZE_OF_HEADERS_OFFSET + 4]
+        .copy_from_slice(&0x0400u32.to_le_bytes());
+    (dos, nt)
+}
+
+#[test]
+fn pe_header_parser_validates_bounds_and_rejects_malformed_headers() {
+    let (dos, nt) = make_valid_dos_and_nt_headers();
+    let entry = resolve_pe32_plus_oep_from_headers(0x7FF0_0000, 0x0001_4000_0000, &dos, &nt)
+        .expect("valid synthetic PE32+ headers");
+    assert_eq!(entry.entry_point_rva, 0x1234);
+    assert_eq!(entry.oep, 0x0001_4000_1234);
+
+    // DOS header bounds: short slice, invalid magic, overlapping/zero/negative/huge e_lfanew.
+    assert!(parse_dos_lfanew(&dos[..DOS_HEADER_SIZE - 1]).is_err());
+    let mut bad_dos = dos;
+    bad_dos[0] = 0;
+    assert!(parse_dos_lfanew(&bad_dos).is_err());
+    for bad_lfanew in [0u32, 0x10, 0x3F, MAX_REASONABLE_LFANEW + 1, 0xFFFF_FFF0] {
+        let mut d = dos;
+        d[DOS_LFANEW_OFFSET..DOS_LFANEW_OFFSET + 4].copy_from_slice(&bad_lfanew.to_le_bytes());
+        assert!(
+            parse_dos_lfanew(&d).is_err(),
+            "e_lfanew {bad_lfanew:#x} must be rejected"
+        );
+    }
+
+    // NT header bounds: short slice, bad PE sig, wrong machine, small optional header, PE32 magic,
+    // zero OEP, OEP >= SizeOfImage, zero SizeOfImage, inconsistent SizeOfHeaders.
+    assert!(parse_pe32_plus_entry_rva(&nt[..NT_HEADER_READ_SIZE - 1], 0x100).is_err());
+
+    let mut bad_sig = nt;
+    bad_sig[NT_SIGNATURE_OFFSET] = 0;
+    assert!(parse_pe32_plus_entry_rva(&bad_sig, 0x100).is_err());
+
+    let mut bad_machine = nt;
+    bad_machine[NT_MACHINE_OFFSET..NT_MACHINE_OFFSET + 2].copy_from_slice(&0x014Cu16.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&bad_machine, 0x100).is_err());
+
+    let mut small_opt = nt;
+    small_opt[NT_SIZE_OF_OPTIONAL_HEADER_OFFSET..NT_SIZE_OF_OPTIONAL_HEADER_OFFSET + 2]
+        .copy_from_slice(&(MIN_OPTIONAL_HEADER64_SIZE - 1).to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&small_opt, 0x100).is_err());
+
+    let mut pe32_magic = nt;
+    pe32_magic[NT_OPTIONAL_MAGIC_OFFSET..NT_OPTIONAL_MAGIC_OFFSET + 2]
+        .copy_from_slice(&0x010Bu16.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&pe32_magic, 0x100).is_err());
+
+    let mut zero_oep = nt;
+    zero_oep[NT_ADDRESS_OF_ENTRY_POINT_OFFSET..NT_ADDRESS_OF_ENTRY_POINT_OFFSET + 4]
+        .copy_from_slice(&0u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&zero_oep, 0x100).is_err());
+
+    let mut oob_oep = nt;
+    oob_oep[NT_ADDRESS_OF_ENTRY_POINT_OFFSET..NT_ADDRESS_OF_ENTRY_POINT_OFFSET + 4]
+        .copy_from_slice(&0x0002_0000u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&oob_oep, 0x100).is_err());
+
+    let mut zero_img = nt;
+    zero_img[NT_SIZE_OF_IMAGE_OFFSET..NT_SIZE_OF_IMAGE_OFFSET + 4]
+        .copy_from_slice(&0u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&zero_img, 0x100).is_err());
+
+    let mut tiny_headers = nt;
+    tiny_headers[NT_SIZE_OF_HEADERS_OFFSET..NT_SIZE_OF_HEADERS_OFFSET + 4]
+        .copy_from_slice(&0x100u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&tiny_headers, 0x100).is_err());
+
+    // Checked arithmetic overflow and null base/PEB rejection.
+    assert!(resolve_pe32_plus_oep_from_headers(0, 0x1000, &dos, &nt).is_err());
+    assert!(resolve_pe32_plus_oep_from_headers(0x1000, 0, &dos, &nt).is_err());
+    assert!(resolve_pe32_plus_oep_from_headers(0x1000, u64::MAX - 0x20, &dos, &nt).is_err());
+    assert!(resolve_pe32_plus_oep_from_headers(0x1000, u64::MAX - 0x500, &dos, &nt).is_err());
+
+    // Empty cwd must also be rejected cleanly.
+    assert!(spawn_suspended_console(
+        Path::new(r"C:\Windows\System32\cmd.exe"),
+        &[],
+        Some(Path::new(""))
+    )
+    .is_err());
 }

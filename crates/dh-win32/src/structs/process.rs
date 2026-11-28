@@ -33,16 +33,19 @@ pub struct SpawnOptions {
     pub env_overrides: Vec<(String, String)>,
 }
 
+/// Internal RAII owner for Win32 kernel handles closed via `CloseHandle`.
+#[derive(Debug)]
+pub(crate) struct OwnedHandle(pub(crate) HANDLE);
+
 /// RAII handle owner for a child process spawned via `spawn_suspended`.
+///
+/// Field declaration order ensures `thread_handle` is closed before `process_handle` on drop.
 #[derive(Debug)]
 pub struct SpawnedProcess {
-    pub(crate) process_handle: HANDLE,
-    pub(crate) thread_handle: HANDLE,
+    pub(crate) thread_handle: OwnedHandle,
+    pub(crate) process_handle: OwnedHandle,
     pub(crate) pid: u32,
 }
-
-/// Internal RAII owner for temporary Win32 kernel handles closed via `CloseHandle`.
-pub(crate) struct OwnedHandle(pub(crate) HANDLE);
 
 #[repr(C)]
 #[derive(Default)]

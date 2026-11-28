@@ -2,6 +2,7 @@
 
 use std::process::ExitCode;
 
+/// Entry point for `DH_ClientLauncher_JA.exe`.
 fn main() -> ExitCode {
     match dh_client_launcher::run() {
         Ok(()) => ExitCode::SUCCESS,

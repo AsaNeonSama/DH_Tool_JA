@@ -1,5 +1,6 @@
 use crate::structs::languages::ModLabelCode;
 
+/// Returns the Japanese display label for a default, client-required, or server-only MOD.
 #[must_use]
 pub fn label(code: ModLabelCode) -> &'static str {
     match code {
@@ -38,6 +39,7 @@ pub fn label(code: ModLabelCode) -> &'static str {
     }
 }
 
+/// Returns the concise Japanese client-requirement description for Content MODs.
 #[must_use]
 pub fn description(code: ModLabelCode) -> Option<&'static str> {
     match code {

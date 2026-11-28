@@ -8,6 +8,7 @@ use tauri::{App, AppHandle, Manager, RunEvent};
 use crate::gui::commands::shutdown_all_services;
 use crate::structs::gui::GuiAppState;
 
+/// Locks the main window style on Windows to prevent resizing or maximizing.
 #[cfg(windows)]
 fn lock_fixed_window_style(main_window: &tauri::WebviewWindow) {
     use windows::Win32::Foundation::HWND;
@@ -21,31 +22,38 @@ fn lock_fixed_window_style(main_window: &tauri::WebviewWindow) {
 
     if let Ok(tauri_hwnd) = main_window.hwnd() {
         let hwnd: HWND = HWND(tauri_hwnd.0);
+        if hwnd.0.is_null() {
+            return;
+        }
         if let Ok(forbidden_bits) = isize::try_from(WS_THICKFRAME.0 | WS_MAXIMIZEBOX.0) {
-            // SAFETY: `hwnd` is the live Win32 handle of the Tauri main window created on this
-            // STA thread. Clearing `WS_THICKFRAME` and `WS_MAXIMIZEBOX` via `SetWindowLongPtrW`
-            // followed by `SetWindowPos(SWP_FRAMECHANGED)` enforces a fixed non-resizable,
-            // non-maximizable window even on frameless DWM windows.
+            // SAFETY: `hwnd` is a verified non-null live Win32 handle of the Tauri main window
+            // created on this STA thread. Clearing `WS_THICKFRAME` and `WS_MAXIMIZEBOX` via
+            // `SetWindowLongPtrW` only when `GetWindowLongPtrW` returns a non-zero style followed
+            // by `SetWindowPos(SWP_FRAMECHANGED)` enforces a fixed non-resizable, non-maximizable
+            // window even on frameless DWM windows.
             unsafe {
                 let current_style: isize = GetWindowLongPtrW(hwnd, GWL_STYLE);
-                let locked_style: isize = current_style & !forbidden_bits;
-                if locked_style != current_style {
-                    let _: isize = SetWindowLongPtrW(hwnd, GWL_STYLE, locked_style);
-                    let _: windows::core::Result<()> = SetWindowPos(
-                        hwnd,
-                        None,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
-                    );
+                if current_style != 0 {
+                    let locked_style: isize = current_style & !forbidden_bits;
+                    if locked_style != current_style {
+                        let _: isize = SetWindowLongPtrW(hwnd, GWL_STYLE, locked_style);
+                        let _: windows::core::Result<()> = SetWindowPos(
+                            hwnd,
+                            None,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+                        );
+                    }
                 }
             }
         }
     }
 }
 
+/// Applies fixed-size window locking and disables `WebView2` context menus, `DevTools`, and browser shortcuts.
 #[cfg(windows)]
 fn harden_windows_webview(app: &App) {
     use tauri::webview::PlatformWebview;
@@ -79,6 +87,7 @@ fn harden_windows_webview(app: &App) {
     });
 }
 
+/// Disables resizing and maximizing on non-Windows targets.
 #[cfg(not(windows))]
 fn harden_windows_webview(app: &App) {
     if let Some(main_window) = app.get_webview_window("main") {

@@ -4,6 +4,8 @@ use crate::structs::server::MapOption;
 pub const PATCH_RUNTIME_LOG_PREFIX: &str = "patch_runtime_";
 pub const PATCH_RUNTIME_LOG_EXTENSION: &str = ".log";
 pub const MAX_PATCH_RUNTIME_LOG_FILES: usize = 3;
+pub const MAX_PATCH_LOG_LINE_CHARS: usize = 4_096;
+pub const MAX_PATCH_RUNTIME_LOG_BYTES: u64 = 16 * 1024 * 1024;
 pub const UE_PROJECT_NAME: &str = "DreadHunger";
 pub const LEGACY_GADGET_DLL_FILENAME: &str = "frida.dll";
 pub const SERVER_CHECK_INTERVAL_MS: u64 = 1_000;

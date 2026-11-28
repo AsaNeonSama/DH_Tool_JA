@@ -2,6 +2,7 @@ use std::env;
 use std::error::Error;
 use std::path::PathBuf;
 
+/// Configures MSVC `/DEF:dsound.def` exports and embeds Windows PE version resources.
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir_raw: String = env::var("CARGO_MANIFEST_DIR")?;
     let manifest_dir: PathBuf = PathBuf::from(manifest_dir_raw);
@@ -22,6 +23,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Compiles Plan A/Plan B Windows version metadata into the DLL resource section.
 #[cfg(windows)]
 fn embed_windows_resources() -> Result<(), Box<dyn Error>> {
     let mut res: winresource::WindowsResource = winresource::WindowsResource::new();
@@ -44,6 +46,7 @@ fn embed_windows_resources() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// No-op Windows resource embedder stub for non-Windows hosts.
 #[cfg(not(windows))]
 fn embed_windows_resources() -> Result<(), Box<dyn Error>> {
     Ok(())

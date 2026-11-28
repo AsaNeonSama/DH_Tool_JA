@@ -208,3 +208,18 @@ fn app_instance_guard_detects_duplicate_and_releases_on_drop() {
         "DH_ClientLauncher_JA_Nonexistent_Window_Title_999999"
     ));
 }
+
+#[test]
+fn instance_guard_rejects_invalid_names_pid_zero_and_missing_windows() {
+    assert!(try_acquire_named_mutex("", 10).is_err());
+    assert!(try_acquire_named_mutex("bad\0mutex", 10).is_err());
+    assert!(try_acquire_app_instance("").is_err());
+    assert!(try_acquire_app_instance("bad\0app").is_err());
+    assert!(!is_pid_running(0));
+
+    assert!(!focus_existing_window(""));
+    assert!(!focus_existing_window("bad\0title"));
+    let overlong_title: String = "あ".repeat(600);
+    assert!(!focus_existing_window(&overlong_title));
+    assert!(!focus_existing_window("存在しない日本語ウィンドウ_999999"));
+}

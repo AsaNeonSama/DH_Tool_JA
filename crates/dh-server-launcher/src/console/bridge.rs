@@ -3,13 +3,14 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-use crate::consts::console::MAX_SAFE_INT_F64;
 pub use crate::consts::console::{BONE_DAGGER_ITEM, DEFAULT_TCP_TIMEOUT_MS, PLAYER_NAME_LIST};
+use crate::consts::console::{MAX_CONSOLE_PACKET_UTF16_BYTES, MAX_SAFE_INT_F64};
 use crate::languages;
 pub use crate::structs::console::ConsoleBridge;
 use crate::structs::console::ConsoleBridgePayload;
 use crate::structs::languages::BroadcastEvent;
 
+/// Converts a finite `f64` into a JSON number, encoding integral JS safe integers without `.0`.
 fn f64_to_json_number(value: f64) -> Option<serde_json::Number> {
     if !value.is_finite() {
         return None;
@@ -23,11 +24,15 @@ fn f64_to_json_number(value: f64) -> Option<serde_json::Number> {
     serde_json::Number::from_f64(value)
 }
 
-/// Encodes `text` as UTF-16LE followed by a `0x0000` null terminator.
+/// Encodes `text` as UTF-16LE followed by a `0x0000` null terminator, stripping any
+/// embedded NUL code units so frames can never terminate early at the receiver.
 #[must_use]
 pub fn encode_utf16le_nul(text: &str) -> Vec<u8> {
     let mut bytes: Vec<u8> = Vec::with_capacity(text.len().saturating_add(1).saturating_mul(2));
     for unit in text.encode_utf16() {
+        if unit == 0 {
+            continue;
+        }
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
     bytes.extend_from_slice(&0u16.to_le_bytes());
@@ -36,7 +41,16 @@ pub fn encode_utf16le_nul(text: &str) -> Vec<u8> {
 
 /// Sends a UTF-16LE null-terminated JSON string to `default/コンソール連携.js` over loopback TCP.
 pub async fn send_utf16_tcp_packet(port: u16, text: &str, timeout: Duration) -> Result<(), String> {
+    if port == 0 {
+        return Err("Invalid console patch TCP port (0)".to_string());
+    }
     let bytes: Vec<u8> = encode_utf16le_nul(text);
+    if bytes.len() > MAX_CONSOLE_PACKET_UTF16_BYTES {
+        return Err(format!(
+            "Console TCP packet exceeds maximum size ({} > {MAX_CONSOLE_PACKET_UTF16_BYTES} bytes)",
+            bytes.len()
+        ));
+    }
     let send_result: Result<Result<(), String>, tokio::time::error::Elapsed> =
         tokio::time::timeout(timeout, async {
             let mut stream: TcpStream = TcpStream::connect(("127.0.0.1", port))
@@ -64,6 +78,7 @@ pub async fn send_utf16_tcp_packet(port: u16, text: &str, timeout: Duration) -> 
     }
 }
 
+/// Maps an admin console command into a structured in-game broadcast notice event, if applicable.
 #[must_use]
 pub fn build_console_broadcast_event<'a>(
     player_name: &'a str,
@@ -120,6 +135,7 @@ pub fn build_console_broadcast_event<'a>(
     }
 }
 
+/// Renders the localized in-game broadcast notice for a console command, if applicable.
 #[must_use]
 pub fn build_console_broadcast_message(
     player_name: &str,
@@ -131,6 +147,7 @@ pub fn build_console_broadcast_message(
 }
 
 impl ConsoleBridge {
+    /// Creates a loopback TCP console bridge targeting `127.0.0.1:console_patch_port`.
     #[must_use]
     pub fn new(console_patch_port: u16) -> Self {
         Self {
@@ -139,12 +156,14 @@ impl ConsoleBridge {
         }
     }
 
+    /// Serializes `payload` as JSON and sends it over loopback UTF-16LE TCP framing.
     async fn send_payload(&self, payload: &ConsoleBridgePayload<'_>) -> Result<(), String> {
         let json: String =
             serde_json::to_string(payload).map_err(|e: serde_json::Error| e.to_string())?;
         send_utf16_tcp_packet(self.port, &json, self.timeout).await
     }
 
+    /// Dispatches a normalized UE4 console command for `target_role`.
     pub async fn execute_console_command(
         &self,
         target_role: &str,
@@ -157,6 +176,7 @@ impl ConsoleBridge {
         .await
     }
 
+    /// Updates a numeric or boolean human character property for `target_role`.
     pub async fn set_human_property(
         &self,
         target_role: &str,
@@ -173,6 +193,7 @@ impl ConsoleBridge {
         .await
     }
 
+    /// Grants `item_count` instances of `item_blueprint_path` to `target_role`.
     pub async fn add_inventory_item(
         &self,
         target_role: &str,
@@ -187,6 +208,7 @@ impl ConsoleBridge {
         .await
     }
 
+    /// Sets the inventory slot capacity of `target_role` to `storage_limit`.
     pub async fn set_player_storage_limit(
         &self,
         target_role: &str,
@@ -199,6 +221,7 @@ impl ConsoleBridge {
         .await
     }
 
+    /// Sends an in-game notification message to `target_role`.
     pub async fn send_player_message(
         &self,
         target_role: &str,
@@ -211,11 +234,13 @@ impl ConsoleBridge {
         .await
     }
 
+    /// Requests the server to kick `target_role` from the active match.
     pub async fn kick_target_player(&self, target_role: &str) -> Result<(), String> {
         self.send_payload(&ConsoleBridgePayload::KickPlayer { target_role })
             .await
     }
 
+    /// Broadcasts `message` sequentially to all 8 player roles.
     pub async fn broadcast_message_to_all(&self, message: &str) -> Result<(), String> {
         for role in PLAYER_NAME_LIST {
             self.send_player_message(role, message).await?;
@@ -223,6 +248,7 @@ impl ConsoleBridge {
         Ok(())
     }
 
+    /// Broadcasts `message` to every player role except `excluded_role`.
     pub async fn broadcast_message_except(
         &self,
         excluded_role: &str,

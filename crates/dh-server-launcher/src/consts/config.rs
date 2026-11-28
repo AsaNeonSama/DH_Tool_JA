@@ -3,6 +3,7 @@ pub const MAX_CONFIG_FILE_BYTES: u64 = 1024 * 1024;
 pub const MIN_VALID_PORT: u16 = 1024;
 pub const MAX_VALID_PORT: u16 = 65535;
 pub const MIN_RESTART_WAIT_SECONDS: u64 = 1;
+pub const MAX_RESTART_WAIT_SECONDS: u64 = 300;
 pub const MAX_SAFE_INT_F64: f64 = 9_007_199_254_740_991.0;
 
 pub const DEFAULT_SERVER_PORTS: [u16; 2] = [7895, 7897];

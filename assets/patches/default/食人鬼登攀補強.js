@@ -1,32 +1,26 @@
-// 食人鬼登攀補強（デフォルト自動注入 MOD）
-// 役割:
-//   - 食人鬼 (ADH_CannibalCharacter) の急斜面・垂直氷壁・岸壁でのスタックを解消する 2 段階登攀補強
-//   - 基礎物理: WalkableFloorAngle=78° (WalkableFloorZ≈0.2079), MaxStepHeight>=75 (原版 128 UU 維持), 水辺這い上がり + bCanFly
-//   - スマート検知: 単なる実移動距離だけでなく「目標との接近進捗・高度差(dz>=95 UU)・崖下ウロウロ・部分経路停止」を 0.7s 毎に評価
-//   - 2 段階垂直登攀 (MOVE_Flying=5) + < 78° 傾角復帰:
-//       Phase 1 (CLIMB_UP): 直立姿勢 (Pitch=0, Roll=0) で目標方向へ Yaw のみ向け、カプセルスイープ衝突を保ったまま壁・氷壁に沿って垂直上昇（オーバーハング時は一時後退して回避）
-//       < 78° 傾角復帰:     K2_FindFloor (0x241D5A0) + 前方レイで地面傾角 < 78° をヒステリシス検知し登攀解除して通常歩行へ早期復帰
-//       Phase 2 (CREST):    崖天面へ水平に踏み込み、MOVE_Falling 経由で即座に MOVE_Walking へ接地復帰
-//   - 2B 軍艦・舷梯への登船完全禁止（3 層ガード）:
-//       Layer 1: 船体リアルタイム OBB + ShipBase(+0x9F8) / BasedMovement(+0x298) による船上目標・船外からの登攀/跳躍遮断
-//       Layer 2: 前方短距離レイキャスト (LineTraceSingleByChannel 0x2400340) による船殻・子アクタ・舷梯 (SM_BoatGangwayRails等) の精判
-//                （狭い海峡で船の 3m 横にある氷壁は誤爆せず正常登攀）
-//       Layer 3: UCharacterMovementComponent::IsWalkable (0x241D1E0, Interceptor.attach) による受動物理遮断（78°斜面/段差/水辺/舷梯からの乗船根絶）
-//   - 原版 BP_CannibalController_C / ThreatTable / TargetCharacter は 100% 互換維持（登攀中のみ bChaseTargetCharacter を一時停止し終了時に無条件復元）
-//   - 普通野生動物（狼・熊・野生ネズミ・兎・アザラシ等）には一切干渉しない（ADH_CannibalCharacter 厳格限定）
-//   - フック安全設計: 0x241D1E0 のみ onLeave 1 件（カスタムスペル.js と合算 <= 2）、他はすべて onEnter または replaceFast（Frida 16/17 完全互換・GameThread 専用）
-
+/**
+ * @file 食人鬼登攀補強パッチ（デフォルト自動注入）。
+ * 食人鬼（ADH_CannibalCharacter）の急斜面・垂直氷壁・岸壁でのスタックを解消する 2 段階登攀補強と、
+ * 軍艦・舷梯への乗船を完全に禁止する 3 層登船防止ガードを提供する。
+ * バニラ BP_CannibalController_C / ThreatTable / TargetCharacter と完全互換を維持し、
+ * 通常野生動物（狼・熊・野生ネズミ・兎・アザラシ等）には一切干渉しない。
+ */
 (function () {
     'use strict';
 
+    // ========================================================================
+    // 1. 定数・設定・RVA・オフセット・ネイティブ関数・状態変数・コールバック
+    // ========================================================================
     var MODULE_NAME = 'DreadHungerServer-Win64-Shipping.exe';
     var moduleBase = Module.findBaseAddress(MODULE_NAME);
     if (!moduleBase || moduleBase.isNull()) {
         return;
     }
 
-    var WALKABLE_SLOPE_COS_78 = Math.cos(78.0 * Math.PI / 180.0); // ≈ 0.2079117
-    var WALKABLE_RECOVER_COS_75 = Math.cos(75.0 * Math.PI / 180.0); // ≈ 0.2588190（78°境界振動防止のヒステリシス）
+    // 78 度可歩行斜面および 75 度復帰ヒステリシス判定用コサイン閾値
+    var WALKABLE_SLOPE_COS_78 = Math.cos(78.0 * Math.PI / 180.0);
+    var WALKABLE_RECOVER_COS_75 = Math.cos(75.0 * Math.PI / 180.0);
+    var MAX_GANGWAY_CACHE = 2048;
 
     var CONFIG = {
         walkableFloorAngleDeg: 78.0,
@@ -61,14 +55,14 @@
         climbCooldownSec: 0.85,
         climbStuckGraceSec: 1.5,
 
-        // < 78° 傾角復帰判定
+        // 78 度未満の歩行可能斜面への傾角復帰判定パラメータ
         slopeRecoverGraceSec: 0.30,
         slopeRecoverMinZGainUU: 35.0,
         slopeCheckIntervalSec: 0.12,
         slopeRecoverMaxFloorDistUU: 45.0,
         slopeRecoverHitsNeeded: 2,
 
-        // 2B: 軍艦・舷梯防爬ガード（Departure_Persistent 実測 ShipMesh/PhysicsMesh/ActorBounds 基準）
+        // 軍艦・舷梯の登船防止ガード（Departure_Persistent 実測境界基準）
         shipBroadphaseRadiusUU: 3600.0,
         shipObbMinX: -2580.0,
         shipObbMaxX: 2060.0,
@@ -80,7 +74,7 @@
         shipMidClimbTraceIntervalSec: 0.15
     };
 
-    // DreadHungerServer-Win64-Shipping.pdb 検証済み RVA
+    // DreadHungerServer-Win64-Shipping.pdb 検証済み RVA 一覧
     var RVA = {
         GUObjectArray: 0x45C40C8,
         GWorld: 0x46ED420,
@@ -117,13 +111,16 @@
         UCharacterMovementComponent_SetMovementMode: 0x242D7D0
     };
 
-    // WinDump / バイナリ逆アセンブル検証済みオフセット
+    // WinDump および逆アセンブル検証済み構造体オフセット
     var OFFSETS = {
         UObject_InternalIndex: 0x0C,
         UObject_ClassPrivate: 0x10,
         UObject_NamePrivate: 0x18,
         UStruct_ChainArray: 0x30,
         UStruct_ChainDepth: 0x38,
+        FUObjectArray_Objects: 0x10,
+        FUObjectArray_NumElements: 0x24,
+        FUObjectArray_NumChunks: 0x2C,
 
         UActorComponent_OwnerPrivate: 0xA0,
         USceneComponent_AttachParent: 0xC0,
@@ -179,10 +176,19 @@
         FFindFloorResult_HitComponent: 0x80
     };
 
-    var GUObjectArray_ptr = moduleBase.add(RVA.GUObjectArray);
-    var GWorld_ptr = moduleBase.add(RVA.GWorld);
-    var DefaultResponseParam_ptr = moduleBase.add(RVA.FCollisionResponseParams_DefaultResponseParam);
+    // グローバルポインタ・フック対象アドレス
+    var gUObjectArrayPtr = moduleBase.add(RVA.GUObjectArray);
+    var gWorldPtr = moduleBase.add(RVA.GWorld);
+    var defaultResponseParamPtr = moduleBase.add(RVA.FCollisionResponseParams_DefaultResponseParam);
+    var monsterCharacterStuckAddr = moduleBase.add(RVA.ADH_AIControllerMonster_CharacterStuck);
+    var isWalkableAddr = moduleBase.add(RVA.UCharacterMovementComponent_IsWalkable);
+    var aiControllerPossessAddr = moduleBase.add(RVA.ADH_AIController_OnPossess);
+    var animalBeginPlayAddr = moduleBase.add(RVA.ADH_AnimalCharacter_BeginPlay);
+    var animalDestroyedAddr = moduleBase.add(RVA.ADH_AnimalCharacter_Destroyed);
+    var characterOnDiedAddr = moduleBase.add(RVA.ADH_Character_OnDied);
+    var gameStateTickAddr = moduleBase.add(RVA.ADH_GameState_Tick);
 
+    // UE4 ネイティブ関数バインディング
     var FMemory_Free = new NativeFunction(moduleBase.add(RVA.FMemory_Free), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var FName_GetPlainNameString = new NativeFunction(moduleBase.add(RVA.FName_GetPlainNameString), 'void', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
 
@@ -263,7 +269,7 @@
         'void', ['pointer', 'uint8', 'uint8'], { abi: 'win64', exceptions: 'propagate' }
     );
 
-    // GameThread 専用の再利用作業バッファ
+    // ゲームスレッド専用の再利用作業バッファ
     var rotatorBuf = Memory.alloc(16);
     var traceStartBuf = Memory.alloc(16);
     var traceEndBuf = Memory.alloc(16);
@@ -273,22 +279,21 @@
     var floorResultBuf = Memory.alloc(0xA0);
     var nameFStrBuf = Memory.alloc(16);
     var zeroHitBytes = new Array(0xA0);
-    for (var zi = 0; zi < 0xA0; zi++) { zeroHitBytes[zi] = 0; }
+    for (var zi = 0; zi < 0xA0; zi++) {
+        zeroHitBytes[zi] = 0;
+    }
 
-    var pinnedCallbacks = [];
-    var origMonsterCharacterStuck = null;
-
+    // モジュールスコープ状態・キャッシュ
     var cachedCannibalClass = ptr(0);
     var cachedHumanClass = ptr(0);
     var cachedDhAiCtrlClass = ptr(0);
     var cachedWarshipClass = ptr(0);
     var currentGameState = ptr(0);
     var trackedWorldKey = '';
-    var trackedCannibals = {};
-    var trackedMoveComps = {};
+    var trackedCannibals = new Map();
+    var trackedMoveComps = new Map();
     var nextActorDiscoveryAt = 0.0;
-    var gangwayCache = {};
-    var gangwayCacheCount = 0;
+    var gangwayCache = new Map();
 
     var shipCache = {
         warship: ptr(0),
@@ -298,6 +303,19 @@
         sx: 1.0, sy: 1.0, sz: 1.0
     };
 
+    // replaceFast 退避先および常駐 NativeCallback（GC 解放防止のためトップレベル固定）
+    var origMonsterCharacterStuck = null;
+    var characterStuckCb = new NativeCallback(handleMonsterCharacterStuck, 'void', ['pointer'], 'win64');
+    var pinnedCallbacks = [characterStuckCb];
+
+    // ========================================================================
+    // 2. 補助関数・登攀制御・登船防止ガード・フックハンドラ
+    // ========================================================================
+
+    /**
+     * ランチャーログまたは標準出力へ診断メッセージを出力する。
+     * @param {string} msg - 出力メッセージ。
+     */
     function log(msg) {
         var line = '[食人鬼登攀補強] ' + msg;
         try {
@@ -311,38 +329,70 @@
         } catch (e2) {}
     }
 
+    /**
+     * ADH_CannibalCharacter の StaticClass ポインタを遅延取得してキャッシュする。
+     * @returns {NativePointer} ADH_CannibalCharacter の UClass ポインタ。
+     */
     function getCannibalClass() {
-        if (cachedCannibalClass.isNull()) { cachedCannibalClass = ADH_CannibalCharacter_GetPrivateStaticClass(); }
+        if (cachedCannibalClass.isNull()) {
+            cachedCannibalClass = ADH_CannibalCharacter_GetPrivateStaticClass();
+        }
         return cachedCannibalClass;
     }
+
+    /**
+     * ADH_HumanCharacter の StaticClass ポインタを遅延取得してキャッシュする。
+     * @returns {NativePointer} ADH_HumanCharacter の UClass ポインタ。
+     */
     function getHumanClass() {
-        if (cachedHumanClass.isNull()) { cachedHumanClass = ADH_HumanCharacter_GetPrivateStaticClass(); }
+        if (cachedHumanClass.isNull()) {
+            cachedHumanClass = ADH_HumanCharacter_GetPrivateStaticClass();
+        }
         return cachedHumanClass;
     }
+
+    /**
+     * ADH_AIController の StaticClass ポインタを遅延取得してキャッシュする。
+     * @returns {NativePointer} ADH_AIController の UClass ポインタ。
+     */
     function getDhAiControllerClass() {
-        if (cachedDhAiCtrlClass.isNull()) { cachedDhAiCtrlClass = ADH_AIController_GetPrivateStaticClass(); }
+        if (cachedDhAiCtrlClass.isNull()) {
+            cachedDhAiCtrlClass = ADH_AIController_GetPrivateStaticClass();
+        }
         return cachedDhAiCtrlClass;
     }
+
+    /**
+     * ADH_Warship の StaticClass ポインタを遅延取得してキャッシュする。
+     * @returns {NativePointer} ADH_Warship の UClass ポインタ。
+     */
     function getWarshipClass() {
-        if (cachedWarshipClass.isNull()) { cachedWarshipClass = ADH_Warship_GetPrivateStaticClass(); }
+        if (cachedWarshipClass.isNull()) {
+            cachedWarshipClass = ADH_Warship_GetPrivateStaticClass();
+        }
         return cachedWarshipClass;
     }
 
+    /**
+     * GUObjectArray を参照し、対象 UObject が無効または PendingKill 状態か判定する。
+     * @param {NativePointer} objPtr - 確認対象 UObject ポインタ。
+     * @returns {boolean} 無効または破棄予定の場合は true。
+     */
     function isPendingKill(objPtr) {
         if (!objPtr || objPtr.isNull()) {
             return true;
         }
         try {
             var internalIndex = objPtr.add(OFFSETS.UObject_InternalIndex).readS32();
-            var numElements = GUObjectArray_ptr.add(0x24).readS32();
+            var numElements = gUObjectArrayPtr.add(OFFSETS.FUObjectArray_NumElements).readS32();
             if (internalIndex < 0 || internalIndex >= numElements) {
                 return true;
             }
-            var objectsPtr = GUObjectArray_ptr.add(0x10).readPointer();
+            var objectsPtr = gUObjectArrayPtr.add(OFFSETS.FUObjectArray_Objects).readPointer();
             if (objectsPtr.isNull()) {
                 return true;
             }
-            var numChunks = GUObjectArray_ptr.add(0x2C).readS32();
+            var numChunks = gUObjectArrayPtr.add(OFFSETS.FUObjectArray_NumChunks).readS32();
             var chunkIndex = internalIndex >> 16;
             if (chunkIndex < 0 || chunkIndex >= numChunks) {
                 return true;
@@ -362,6 +412,11 @@
         }
     }
 
+    /**
+     * FWeakObjectPtr を GUObjectArray とシリアル番号照合して生 UObject ポインタへ解決する。
+     * @param {NativePointer} weakPtr - FWeakObjectPtr 構造体ポインタ。
+     * @returns {NativePointer} 有効な UObject ポインタ（無効時は NULL）。
+     */
     function resolveWeakObject(weakPtr) {
         if (!weakPtr || weakPtr.isNull()) {
             return ptr(0);
@@ -372,15 +427,15 @@
             if (idx < 0 || ser < 1) {
                 return ptr(0);
             }
-            var numElements = GUObjectArray_ptr.add(0x24).readS32();
+            var numElements = gUObjectArrayPtr.add(OFFSETS.FUObjectArray_NumElements).readS32();
             if (idx >= numElements) {
                 return ptr(0);
             }
-            var objectsPtr = GUObjectArray_ptr.add(0x10).readPointer();
+            var objectsPtr = gUObjectArrayPtr.add(OFFSETS.FUObjectArray_Objects).readPointer();
             if (objectsPtr.isNull()) {
                 return ptr(0);
             }
-            var numChunks = GUObjectArray_ptr.add(0x2C).readS32();
+            var numChunks = gUObjectArrayPtr.add(OFFSETS.FUObjectArray_NumChunks).readS32();
             var chunkIndex = idx >> 16;
             if (chunkIndex < 0 || chunkIndex >= numChunks) {
                 return ptr(0);
@@ -408,6 +463,12 @@
         }
     }
 
+    /**
+     * UObject が指定した UClass のインスタンス（派生含む）か判定する。
+     * @param {NativePointer} objPtr - 判定対象 UObject ポインタ。
+     * @param {NativePointer} targetClassPtr - 対象 UClass ポインタ。
+     * @returns {boolean} 該当クラスであれば true。
+     */
     function isA(objPtr, targetClassPtr) {
         if (!objPtr || objPtr.isNull() || !targetClassPtr || targetClassPtr.isNull()) {
             return false;
@@ -432,6 +493,11 @@
         }
     }
 
+    /**
+     * UObject の NamePrivate をプレーン文字列として読み取る。
+     * @param {NativePointer} objPtr - 対象 UObject ポインタ。
+     * @returns {string} オブジェクト名（失敗時は空文字）。
+     */
     function readObjectName(objPtr) {
         if (!objPtr || objPtr.isNull()) {
             return '';
@@ -457,8 +523,12 @@
         }
     }
 
+    /**
+     * 現在の UWorld ポインタと UWorld::TimeSeconds（ゲーム内経過秒）を取得する。
+     * @returns {{world: NativePointer, timeSeconds: number}} ワールドポインタと経過秒。
+     */
     function getWorldAndTime() {
-        var world = GWorld_ptr.readPointer();
+        var world = gWorldPtr.readPointer();
         if (world.isNull() || isPendingKill(world)) {
             return { world: ptr(0), timeSeconds: 0.0 };
         }
@@ -466,6 +536,11 @@
         return { world: world, timeSeconds: Number.isFinite(t) ? t : 0.0 };
     }
 
+    /**
+     * AActor の RootComponent からワールド座標を取得する。
+     * @param {NativePointer} actorPtr - 対象 AActor ポインタ。
+     * @returns {{x: number, y: number, z: number}|null} 座標オブジェクト（取得不可時は null）。
+     */
     function getActorLocation(actorPtr) {
         if (!actorPtr || actorPtr.isNull() || isPendingKill(actorPtr)) {
             return null;
@@ -483,6 +558,12 @@
         return { x: x, y: y, z: z };
     }
 
+    /**
+     * 2 点間の 3 次元ユークリッド距離を計算する。
+     * @param {{x: number, y: number, z: number}} a - 座標 A。
+     * @param {{x: number, y: number, z: number}} b - 座標 B。
+     * @returns {number} 3 次元距離（UU）。
+     */
     function distance3D(a, b) {
         var dx = a.x - b.x;
         var dy = a.y - b.y;
@@ -490,6 +571,12 @@
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
+    /**
+     * 直立姿勢（Pitch=0, Roll=0）を維持しつつ、水平方向ベクトル（dx, dy）へ Yaw のみ回転させる。
+     * @param {NativePointer} actorPtr - 回転対象 AActor ポインタ。
+     * @param {number} dx - 目標方向 X 成分。
+     * @param {number} dy - 目標方向 Y 成分。
+     */
     function setActorYawUpright(actorPtr, dx, dy) {
         if (!actorPtr || actorPtr.isNull() || isPendingKill(actorPtr)) {
             return;
@@ -510,6 +597,11 @@
         } catch (e) {}
     }
 
+    /**
+     * アクターが保持する指定オフセットの FTimerHandle を安全に解除してゼロクリアする。
+     * @param {NativePointer} actorPtr - 対象 AActor ポインタ。
+     * @param {number} handleOffset - FTimerHandle フィールドのオフセット。
+     */
     function clearActorTimer(actorPtr, handleOffset) {
         if (!actorPtr || actorPtr.isNull() || isPendingKill(actorPtr)) {
             return;
@@ -531,9 +623,10 @@
         } catch (e) {}
     }
 
-    // ========================================================================
-    // 2B: 軍艦リアルタイム座標 / OBB / 舷梯・子アクタ識別 / レイキャスト
-    // ========================================================================
+    /**
+     * GameState から軍艦（ADH_Warship）の最新ワールド変換（クォータニオン・位置・スケール）をキャッシュする。
+     * @param {NativePointer} gsPtr - ADH_GameState ポインタ。
+     */
     function updateWarshipCache(gsPtr) {
         shipCache.valid = false;
         shipCache.warship = ptr(0);
@@ -574,6 +667,11 @@
         } catch (e) {}
     }
 
+    /**
+     * 指定座標が軍艦の広域バウンディング（XY 平面）内にあるか簡易判定する。
+     * @param {{x: number, y: number, z: number}|null} loc - 判定座標。
+     * @returns {boolean} 軍艦の広域判定半径内であれば true。
+     */
     function isNearShipBroadphase(loc) {
         if (!shipCache.valid || !loc) {
             return false;
@@ -583,6 +681,11 @@
         return Math.abs(dx) <= CONFIG.shipBroadphaseRadiusUU && Math.abs(dy) <= CONFIG.shipBroadphaseRadiusUU;
     }
 
+    /**
+     * ワールド座標を軍艦のローカル座標系へ逆変換する。
+     * @param {{x: number, y: number, z: number}} loc - ワールド座標。
+     * @returns {{x: number, y: number, z: number}} 軍艦ローカル座標。
+     */
     function worldToShipLocal(loc) {
         var dx = loc.x - shipCache.tx;
         var dy = loc.y - shipCache.ty;
@@ -601,6 +704,13 @@
         };
     }
 
+    /**
+     * 指定座標がマージン付き軍艦 OBB 内に含まれるか判定する。
+     * @param {{x: number, y: number, z: number}|null} loc - ワールド座標。
+     * @param {number} padXY - 水平方向パディング（UU）。
+     * @param {number} padZ - 垂直方向パディング（UU）。
+     * @returns {boolean} OBB 内であれば true。
+     */
     function isPointInShipOBB(loc, padXY, padZ) {
         if (!shipCache.valid || !loc || !isNearShipBroadphase(loc)) {
             return false;
@@ -611,12 +721,18 @@
                lp.z >= (CONFIG.shipObbMinZ - padZ) && lp.z <= (CONFIG.shipObbMaxZ + padZ);
     }
 
+    /**
+     * アクターまたはコンポーネントが舷梯（Gangway）関連オブジェクトかをキャッシュ付きで判定する。
+     * @param {NativePointer} objPtr - 検査対象の UObject ポインタ。
+     * @param {boolean} isComp - コンポーネント検査の場合は true。
+     * @returns {boolean} 舷梯関連オブジェクトであれば true。
+     */
     function isGangwayObjectCached(objPtr, isComp) {
         if (!objPtr || objPtr.isNull()) {
             return false;
         }
         var key = (isComp ? 'c:' : 'a:') + objPtr.toString();
-        var cached = gangwayCache[key];
+        var cached = gangwayCache.get(key);
         if (cached !== undefined) {
             return cached;
         }
@@ -638,15 +754,19 @@
                 }
             }
         } catch (e) {}
-        if (gangwayCacheCount > 2048) {
-            gangwayCache = {};
-            gangwayCacheCount = 0;
+        if (gangwayCache.size > MAX_GANGWAY_CACHE) {
+            gangwayCache.clear();
         }
-        gangwayCache[key] = result;
-        gangwayCacheCount++;
+        gangwayCache.set(key, result);
         return result;
     }
 
+    /**
+     * ヒットしたアクター・コンポーネント（およびアタッチ親チェーン）が軍艦本体または舷梯に属するか判定する。
+     * @param {NativePointer} actorPtr - 対象 AActor ポインタ。
+     * @param {NativePointer} compPtr - 対象 UPrimitiveComponent ポインタ。
+     * @returns {boolean} 軍艦または舷梯に該当すれば true。
+     */
     function isWarshipOrGangwayActor(actorPtr, compPtr) {
         var shipCls = getWarshipClass();
         var cur = actorPtr;
@@ -662,9 +782,13 @@
             }
             try {
                 var root = cur.add(OFFSETS.AActor_RootComponent).readPointer();
-                if (root.isNull()) { break; }
+                if (root.isNull()) {
+                    break;
+                }
                 var attachParent = root.add(OFFSETS.USceneComponent_AttachParent).readPointer();
-                if (attachParent.isNull()) { break; }
+                if (attachParent.isNull()) {
+                    break;
+                }
                 cur = attachParent.add(OFFSETS.UActorComponent_OwnerPrivate).readPointer();
             } catch (e) {
                 break;
@@ -686,6 +810,11 @@
         return false;
     }
 
+    /**
+     * キャラクターの足場（BasedMovement）が軍艦または舷梯上にあるか判定する。
+     * @param {NativePointer} charPtr - ACharacter ポインタ。
+     * @returns {boolean} 軍艦・舷梯を足場としていれば true。
+     */
     function isCharacterBasedOnShip(charPtr) {
         if (!charPtr || charPtr.isNull() || isPendingKill(charPtr)) {
             return false;
@@ -702,6 +831,12 @@
         return false;
     }
 
+    /**
+     * 追跡ターゲットが現在軍艦上にいるか（ShipBase・BasedMovement・OBB の 3 基準で）判定する。
+     * @param {NativePointer} targetPtr - ターゲット ACharacter ポインタ。
+     * @param {{x: number, y: number, z: number}|null} targetLoc - ターゲットのワールド座標。
+     * @returns {boolean} 船上にいれば true。
+     */
     function isTargetOnShip(targetPtr, targetLoc) {
         if (!targetPtr || targetPtr.isNull() || isPendingKill(targetPtr)) {
             return false;
@@ -720,6 +855,12 @@
         return isPointInShipOBB(targetLoc, 50.0, 20.0);
     }
 
+    /**
+     * AI 個体が軍艦上に存在するか判定する。
+     * @param {NativePointer} pawnPtr - AI ポーンポインタ。
+     * @param {{x: number, y: number, z: number}|null} aiLoc - AI のワールド座標。
+     * @returns {boolean} 船上にいれば true。
+     */
     function isAiOnShip(pawnPtr, aiLoc) {
         if (isCharacterBasedOnShip(pawnPtr)) {
             return true;
@@ -727,6 +868,19 @@
         return isPointInShipOBB(aiLoc, -25.0, 0.0);
     }
 
+    /**
+     * ECC_Pawn チャンネルで単一レイキャストを実行し、衝突有無・軍艦判定・距離・法線 Z を返す。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {NativePointer} ignoreA - 除外アクター 1。
+     * @param {NativePointer} ignoreB - 除外アクター 2。
+     * @param {number} sx - 始点 X。
+     * @param {number} sy - 始点 Y。
+     * @param {number} sz - 始点 Z。
+     * @param {number} ex - 終点 X。
+     * @param {number} ey - 終点 Y。
+     * @param {number} ez - 終点 Z。
+     * @returns {{hit: boolean, isShip: boolean, dist: number, normZ: number}} レイキャスト結果。
+     */
     function traceSinglePawnRay(worldPtr, ignoreA, ignoreB, sx, sy, sz, ex, ey, ez) {
         traceStartBuf.writeFloat(sx);
         traceStartBuf.add(4).writeFloat(sy);
@@ -745,9 +899,9 @@
             traceHitBuf,
             traceStartBuf,
             traceEndBuf,
-            2, // ECC_Pawn
+            2, // ポーン衝突チャンネル（ECC_Pawn）
             queryParamsBuf,
-            DefaultResponseParam_ptr
+            defaultResponseParamPtr
         );
         if ((ok & 1) === 0 || (traceHitBuf.readU8() & 1) === 0) {
             return { hit: false, isShip: false, dist: 99999.0, normZ: 1.0 };
@@ -764,6 +918,17 @@
         };
     }
 
+    /**
+     * 3 段階の高さから前方へレイを飛ばし、軍艦・舷梯または 78 度以上の急壁の有無を調査する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {NativePointer} pawnPtr - 発射元の食人鬼ポインタ。
+     * @param {NativePointer} targetPtr - 除外するターゲットポインタ。
+     * @param {{x: number, y: number, z: number}|null} fromLoc - 基準座標。
+     * @param {number} ux - 前方単位ベクトル X。
+     * @param {number} uy - 前方単位ベクトル Y。
+     * @param {number} maxDist - 探索距離（UU）。
+     * @returns {{hitAny: boolean, hitShip: boolean, hitSteepWall: boolean}} 前方探査結果。
+     */
     function probeForwardWall(worldPtr, pawnPtr, targetPtr, fromLoc, ux, uy, maxDist) {
         var res = { hitAny: false, hitShip: false, hitSteepWall: false };
         if (!worldPtr || worldPtr.isNull() || !fromLoc) {
@@ -790,6 +955,15 @@
         return res;
     }
 
+    /**
+     * 軍艦・舷梯に対する跳躍・登攀を遮断すべきか（ターゲット乗船・OBB・前方レイの 2 層で）判定する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} entry - 追跡中の食人鬼エントリ。
+     * @param {NativePointer} targetPtr - ターゲットアクター。
+     * @param {{x: number, y: number, z: number}} cLoc - 食人鬼の座標。
+     * @param {{x: number, y: number, z: number}} tLoc - ターゲットの座標。
+     * @returns {boolean} 軍艦・舷梯ガードにより遮断すべきなら true。
+     */
     function isShipClimbBlocked(worldPtr, entry, targetPtr, cLoc, tLoc) {
         if (isTargetOnShip(targetPtr, tLoc)) {
             return true;
@@ -811,12 +985,30 @@
         return false;
     }
 
+    /**
+     * 食人鬼エントリに紐づく CharacterMovementComponent の逆引き登録を解除する。
+     * @param {Object|null} entry - 追跡中の食人鬼エントリ。
+     */
+    function cleanupMoveCompTracking(entry) {
+        if (!entry) {
+            return;
+        }
+        if (entry.moveCompKey) {
+            trackedMoveComps.delete(entry.moveCompKey);
+        }
+    }
+
+    /**
+     * ポインタ・InternalIndex・FName の一致検証付きで追跡中の食人鬼エントリを取得する。
+     * @param {NativePointer} pawnPtr - 確認対象ポーンポインタ。
+     * @returns {Object|null} 一致した追跡エントリ（未追跡または別個体時は null）。
+     */
     function getTrackedCannibal(pawnPtr) {
         if (!pawnPtr || pawnPtr.isNull() || isPendingKill(pawnPtr)) {
             return null;
         }
         var key = pawnPtr.toString();
-        var entry = trackedCannibals[key];
+        var entry = trackedCannibals.get(key);
         if (!entry) {
             return null;
         }
@@ -825,26 +1017,22 @@
             var curNameRaw = pawnPtr.add(OFFSETS.UObject_NamePrivate).readU64();
             if (curIdx !== entry.internalIndex || !curNameRaw.equals(entry.nameRaw)) {
                 cleanupMoveCompTracking(entry);
-                delete trackedCannibals[key];
+                trackedCannibals.delete(key);
                 return null;
             }
         } catch (e) {
             cleanupMoveCompTracking(entry);
-            delete trackedCannibals[key];
+            trackedCannibals.delete(key);
             return null;
         }
         return entry;
     }
 
-    function cleanupMoveCompTracking(entry) {
-        if (!entry) {
-            return;
-        }
-        if (entry.moveCompKey) {
-            delete trackedMoveComps[entry.moveCompKey];
-        }
-    }
-
+    /**
+     * 食人鬼の CharacterMovementComponent へ 78 度斜面踏破・段差・水辺這い上がり・飛行能力を設定する。
+     * @param {NativePointer} pawnPtr - 対象 ADH_CannibalCharacter ポインタ。
+     * @returns {NativePointer} 設定した CharacterMovementComponent ポインタ（失敗時は NULL）。
+     */
     function configureCannibalMovement(pawnPtr) {
         if (!pawnPtr || pawnPtr.isNull() || isPendingKill(pawnPtr)) {
             return ptr(0);
@@ -860,13 +1048,13 @@
             moveComp.add(OFFSETS.UCharacterMovementComponent_WalkableFloorZ).writeFloat(WALKABLE_SLOPE_COS_78);
         }
 
-        // 原版 BP_Cannibal の MaxStepHeight=128.0 は維持し、75 UU 未満の個体のみ引き上げる
+        // バニラ BP_Cannibal の MaxStepHeight=128.0 は維持し、75 UU 未満の個体のみ引き上げる
         var curStep = moveComp.add(OFFSETS.UCharacterMovementComponent_MaxStepHeight).readFloat();
         if (!Number.isFinite(curStep) || curStep < CONFIG.minMaxStepHeightUU) {
             moveComp.add(OFFSETS.UCharacterMovementComponent_MaxStepHeight).writeFloat(CONFIG.minMaxStepHeightUU);
         }
 
-        // bCanJump(0x02) + bCanWalk(0x04) + bCanSwim(0x08) + bCanFly(0x10)
+        // ナビゲーション移動能力フラグを有効化（ジャンプ 0x02 / 歩行 0x04 / 遊泳 0x08 / 飛行 0x10）
         var navAgentFlags = moveComp.add(OFFSETS.UNavMovementComponent_NavAgentProps_Flags).readU8();
         moveComp.add(OFFSETS.UNavMovementComponent_NavAgentProps_Flags).writeU8(navAgentFlags | 0x1E);
         var moveStateFlags = moveComp.add(OFFSETS.UNavMovementComponent_MovementState).readU8();
@@ -882,6 +1070,12 @@
         return moveComp;
     }
 
+    /**
+     * 食人鬼の垂直登攀状態を終了し、退避していた追跡フラグと移動パラメータを無条件復元する。
+     * @param {Object} entry - 追跡中の食人鬼エントリ。
+     * @param {NativePointer} ctrlHint - 優先参照する AIController ポインタ（省略可）。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     */
     function exitCannibalWallClimb(entry, ctrlHint, nowTimeSec) {
         if (!entry) {
             return;
@@ -926,7 +1120,8 @@
                             moveComp.add(OFFSETS.UMovementComponent_Velocity + 8).writeFloat(-20.0);
                         }
                         if (moveComp.add(OFFSETS.UCharacterMovementComponent_MovementMode).readU8() === 5) {
-                            UCharacterMovementComponent_SetMovementMode(moveComp, 3, 0); // MOVE_Falling -> 自動接地
+                            // 落下状態へ遷移し、UE4 の着地判定で通常歩行へ自動接地させる
+                            UCharacterMovementComponent_SetMovementMode(moveComp, 3, 0);
                         }
                     }
                     var curLoc = getActorLocation(entry.pawn);
@@ -940,28 +1135,33 @@
         entry.nextStuckCheckAt = nowTimeSec + CONFIG.stuckCheckIntervalSec;
     }
 
+    /**
+     * ワールド遷移を検知した際に全追跡食人鬼およびキャッシュを初期化する。
+     * @param {NativePointer} worldPtr - 現在の UWorld ポインタ。
+     */
     function resetAllTrackedCannibals(worldPtr) {
         var wKey = (worldPtr && !worldPtr.isNull()) ? worldPtr.toString() : '';
         if (wKey === trackedWorldKey) {
             return;
         }
         trackedWorldKey = wKey;
-        var keys = Object.keys(trackedCannibals);
-        for (var i = 0; i < keys.length; i++) {
-            var e = trackedCannibals[keys[i]];
-            if (e && e.climbPhase !== 0) {
-                exitCannibalWallClimb(e, ptr(0), 0.0);
+        trackedCannibals.forEach(function (entry) {
+            if (entry && entry.climbPhase !== 0) {
+                exitCannibalWallClimb(entry, ptr(0), 0.0);
             }
-        }
-        trackedCannibals = {};
-        trackedMoveComps = {};
+        });
+        trackedCannibals.clear();
+        trackedMoveComps.clear();
         nextActorDiscoveryAt = 0.0;
-        gangwayCache = {};
-        gangwayCacheCount = 0;
+        gangwayCache.clear();
         shipCache.valid = false;
         shipCache.warship = ptr(0);
     }
 
+    /**
+     * 未登録の生存食人鬼を検出し、移動設定適用と追跡テーブル登録を行う。
+     * @param {NativePointer} pawnPtr - 検査対象のポーンポインタ。
+     */
     function registerCannibalIfNeeded(pawnPtr) {
         if (!pawnPtr || pawnPtr.isNull() || isPendingKill(pawnPtr)) {
             return;
@@ -1018,27 +1218,41 @@
             savedBrakingFly: 0.0,
             savedMaxFlySpeed: 600.0
         };
-        trackedCannibals[key] = entry;
+        trackedCannibals.set(key, entry);
         if (moveCompKey) {
-            trackedMoveComps[moveCompKey] = entry;
+            trackedMoveComps.set(moveCompKey, entry);
         }
     }
 
+    /**
+     * 死亡または破棄された食人鬼の登攀状態を復元し、追跡テーブルから即時解除する。
+     * @param {NativePointer} pawnPtr - 解除対象のポーンポインタ。
+     */
     function untrackCannibal(pawnPtr) {
         if (!pawnPtr || pawnPtr.isNull()) {
             return;
         }
         var key = pawnPtr.toString();
-        var entry = trackedCannibals[key];
+        var entry = trackedCannibals.get(key);
         if (entry) {
             if (entry.climbPhase !== 0) {
                 exitCannibalWallClimb(entry, ptr(0), 0.0);
             }
             cleanupMoveCompTracking(entry);
-            delete trackedCannibals[key];
+            trackedCannibals.delete(key);
         }
     }
 
+    /**
+     * 小障害物・段差突破のため、通常歩行中の食人鬼を目標方向へ短距離跳躍させる（軍艦周辺は遮断）。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} entry - 追跡中の食人鬼エントリ。
+     * @param {NativePointer} targetPtr - ターゲットアクター。
+     * @param {{x: number, y: number, z: number}} cLoc - 食人鬼の座標。
+     * @param {{x: number, y: number, z: number}} tLoc - ターゲットの座標。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @returns {boolean} 跳躍を発動した場合は true。
+     */
     function triggerCannibalVault(worldPtr, entry, targetPtr, cLoc, tLoc, nowTimeSec) {
         if (nowTimeSec < entry.nextVaultAt) {
             return false;
@@ -1050,7 +1264,7 @@
         if (moveComp.isNull() || isPendingKill(moveComp)) {
             return false;
         }
-        // MOVE_Walking(1) のときのみ短距離跳躍（段差の小障害物用）
+        // MOVE_Walking(1) のときのみ短距離跳躍を発動（空中連打・水中誤発火防止）
         if (moveComp.add(OFFSETS.UCharacterMovementComponent_MovementMode).readU8() !== 1) {
             return false;
         }
@@ -1069,11 +1283,22 @@
         moveComp.add(OFFSETS.UMovementComponent_Velocity).writeFloat((dx / horiz) * CONFIG.vaultVelXY);
         moveComp.add(OFFSETS.UMovementComponent_Velocity + 4).writeFloat((dy / horiz) * CONFIG.vaultVelXY);
         moveComp.add(OFFSETS.UMovementComponent_Velocity + 8).writeFloat(nextVelZ);
-        UCharacterMovementComponent_SetMovementMode(moveComp, 3, 0); // MOVE_Falling
+        UCharacterMovementComponent_SetMovementMode(moveComp, 3, 0); // 落下状態へ遷移（MOVE_Falling）
         entry.nextVaultAt = nowTimeSec + CONFIG.vaultCooldownSec;
         return true;
     }
 
+    /**
+     * 食人鬼を 2 段階垂直登攀ステートマシン（Phase 1: 垂直上昇）へ移行する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} entry - 追跡中の食人鬼エントリ。
+     * @param {NativePointer} ctrl - ADH_AIController ポインタ。
+     * @param {NativePointer} targetPtr - ターゲットアクター。
+     * @param {{x: number, y: number, z: number}} cLoc - 食人鬼の座標。
+     * @param {{x: number, y: number, z: number}} tLoc - ターゲットの座標。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @returns {boolean} 登攀開始に成功した場合は true。
+     */
     function enterCannibalWallClimb(worldPtr, entry, ctrl, targetPtr, cLoc, tLoc, nowTimeSec) {
         if (isShipClimbBlocked(worldPtr, entry, targetPtr, cLoc, tLoc)) {
             return false;
@@ -1086,11 +1311,11 @@
         if (mcKey !== entry.moveCompKey) {
             cleanupMoveCompTracking(entry);
             entry.moveCompKey = mcKey;
-            trackedMoveComps[mcKey] = entry;
+            trackedMoveComps.set(mcKey, entry);
         }
 
-        // 原版 ADH_AIController::Tick が StopMovement 直後に MoveToActor(bUsePathfinding=false) を再発行して
-        // Velocity を上書きしないよう、登攀中のみ bChaseTargetCharacter (+0x3AD) を一時停止（終了時必ず復元）
+        // バニラ ADH_AIController::Tick が StopMovement 直後に MoveToActor を再発行して
+        // Velocity を上書きしないよう、登攀中のみ bChaseTargetCharacter（+0x3AD）を一時停止する
         if (entry.savedChaseTarget === null) {
             entry.savedChaseTarget = ctrl.add(OFFSETS.ADH_AIController_bChaseTargetCharacter).readU8();
         }
@@ -1112,9 +1337,9 @@
         moveComp.add(OFFSETS.UCharacterMovementComponent_MaxFlySpeed).writeFloat(CONFIG.climbFlySpeed);
         moveComp.add(OFFSETS.UCharacterMovementComponent_BrakingDecelerationFlying).writeFloat(0.0);
         entry.pawn.add(OFFSETS.ADH_AnimalCharacter_StuckTimer).writeFloat(0.0);
-        UCharacterMovementComponent_SetMovementMode(moveComp, 5, 0); // MOVE_Flying
+        UCharacterMovementComponent_SetMovementMode(moveComp, 5, 0); // 飛行状態へ遷移（MOVE_Flying）
 
-        entry.climbPhase = 1; // CLIMB_UP
+        entry.climbPhase = 1; // フェーズ 1: 垂直上昇（CLIMB_UP）
         entry.climbStartAt = nowTimeSec;
         entry.climbStartZ = cLoc.z;
         entry.climbMinGoalZ = Math.max(tLoc.z + CONFIG.climbTopMarginUU, cLoc.z + CONFIG.climbMinClearanceUU);
@@ -1130,13 +1355,24 @@
         return true;
     }
 
+    /**
+     * 登攀中の食人鬼のフレーム更新を行う（垂直上昇・オーバーハング回避・78 度未満傾角復帰・天面踏み込み）。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} entry - 追跡中の食人鬼エントリ。
+     * @param {NativePointer} ctrl - ADH_AIController ポインタ。
+     * @param {NativePointer} targetPtr - ターゲットアクター。
+     * @param {{x: number, y: number, z: number}} cLoc - 食人鬼の座標。
+     * @param {{x: number, y: number, z: number}} tLoc - ターゲットの座標。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @returns {boolean} 登攀継続中は true、終了した場合は false。
+     */
     function tickCannibalWallClimb(worldPtr, entry, ctrl, targetPtr, cLoc, tLoc, nowTimeSec) {
         var moveComp = entry.pawn.add(OFFSETS.ACharacter_CharacterMovement).readPointer();
         if (moveComp.isNull() || isPendingKill(moveComp) || !cLoc || !tLoc) {
             exitCannibalWallClimb(entry, ctrl, nowTimeSec);
             return false;
         }
-        // 2B 登攀中の船体接近・目標乗船ガード（即座に中断）
+        // 登攀中の船体接近・目標乗船を検知した場合は即座に中断する
         if (isTargetOnShip(targetPtr, tLoc) || isPointInShipOBB(cLoc, 40.0, 15.0)) {
             exitCannibalWallClimb(entry, ctrl, nowTimeSec);
             return false;
@@ -1159,7 +1395,7 @@
         var ux = (Number.isFinite(distXY) && distXY > 1.0) ? (dx / distXY) : 0.0;
         var uy = (Number.isFinite(distXY) && distXY > 1.0) ? (dy / distXY) : 0.0;
 
-        // 2B 登攀中 0.15s ごとの船殻・舷梯レイ再検査
+        // 登攀中は 0.15 秒ごとに船殻・舷梯レイを再検査する
         if (nowTimeSec >= entry.climbNextShipTraceAt) {
             entry.climbNextShipTraceAt = nowTimeSec + CONFIG.shipMidClimbTraceIntervalSec;
             if (isNearShipBroadphase(cLoc) && distXY > 1.0) {
@@ -1186,7 +1422,7 @@
         setActorYawUpright(entry.pawn, dx, dy);
 
         if (entry.climbPhase === 1) {
-            // < 78° 傾角復帰判定（MOVE_Flying 中は CurrentFloor が空のため K2_FindFloor + 前方レイで判定）
+            // 78 度未満の傾角復帰判定（MOVE_Flying 中は CurrentFloor が空のため K2_FindFloor + 前方レイで判定）
             if (elapsed >= CONFIG.slopeRecoverGraceSec && zGained >= CONFIG.slopeRecoverMinZGainUU &&
                 nowTimeSec >= entry.climbNextFloorCheckAt) {
                 entry.climbNextFloorCheckAt = nowTimeSec + CONFIG.slopeCheckIntervalSec;
@@ -1217,7 +1453,7 @@
                             !isWarshipOrGangwayActor(flActor, flComp)) {
                             entry.walkableSlopeHits++;
                             if (entry.walkableSlopeHits >= CONFIG.slopeRecoverHitsNeeded) {
-                                // < 78° の歩行可能斜面／崖天面に復帰 -> 登攀終了して通常歩行へ
+                                // 78 度未満の歩行可能斜面・崖天面を検知したため通常歩行へ復帰
                                 exitCannibalWallClimb(entry, ctrl, nowTimeSec);
                                 return false;
                             }
@@ -1261,7 +1497,7 @@
             }
         }
 
-        // Phase 2: CREST（崖天面へ水平に押し込んで確実に接地）
+        // フェーズ 2: 天面踏み込み（崖天面へ水平に押し込んで確実に接地）
         if (nowTimeSec >= entry.climbCrestUntil || distXY <= 95.0) {
             exitCannibalWallClimb(entry, ctrl, nowTimeSec);
             return false;
@@ -1272,6 +1508,10 @@
         return true;
     }
 
+    /**
+     * ワールド内の全レベルアクターを定期走査し、未追跡の食人鬼を補完登録する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     */
     function discoverUntrackedCannibals(worldPtr) {
         if (!worldPtr || worldPtr.isNull() || isPendingKill(worldPtr)) {
             return;
@@ -1285,14 +1525,22 @@
             var canCls = getCannibalClass();
             for (var li = 0; li < levelCount; li++) {
                 var lvl = levelsPtr.add(li * 8).readPointer();
-                if (lvl.isNull() || isPendingKill(lvl)) { continue; }
+                if (lvl.isNull() || isPendingKill(lvl)) {
+                    continue;
+                }
                 var actorsPtr = lvl.add(OFFSETS.ULevel_Actors).readPointer();
                 var actorCount = lvl.add(OFFSETS.ULevel_Actors + 8).readS32();
-                if (actorsPtr.isNull() || actorCount <= 0 || actorCount > 16384) { continue; }
+                if (actorsPtr.isNull() || actorCount <= 0 || actorCount > 16384) {
+                    continue;
+                }
                 for (var ai = 0; ai < actorCount; ai++) {
                     var act = actorsPtr.add(ai * 8).readPointer();
-                    if (act.isNull()) { continue; }
-                    if (trackedCannibals[act.toString()]) { continue; }
+                    if (act.isNull()) {
+                        continue;
+                    }
+                    if (trackedCannibals.has(act.toString())) {
+                        continue;
+                    }
                     if (!isPendingKill(act) && isA(act, canCls)) {
                         registerCannibalIfNeeded(act);
                     }
@@ -1301,20 +1549,24 @@
         } catch (e) {}
     }
 
+    /**
+     * 追跡中の全食人鬼をゲーム内時刻基準で更新し、スタック検知・跳躍・垂直登攀を駆動する。
+     * @param {{world: NativePointer, timeSeconds: number}} wt - 現在のワールドと経過秒。
+     */
     function tickTrackedCannibals(wt) {
         updateWarshipCache(currentGameState);
         if (wt.timeSeconds >= nextActorDiscoveryAt) {
             nextActorDiscoveryAt = wt.timeSeconds + 1.5;
             discoverUntrackedCannibals(wt.world);
         }
-        var keys = Object.keys(trackedCannibals);
-        if (keys.length === 0) {
+        if (trackedCannibals.size === 0) {
             return;
         }
         var dhAiCls = getDhAiControllerClass();
-        for (var i = 0; i < keys.length; i++) {
-            var k = keys[i];
-            var raw = trackedCannibals[k];
+        var entries = Array.from(trackedCannibals.entries());
+        for (var i = 0; i < entries.length; i++) {
+            var k = entries[i][0];
+            var raw = entries[i][1];
             if (!raw) {
                 continue;
             }
@@ -1327,7 +1579,7 @@
                     exitCannibalWallClimb(entry, ptr(0), wt.timeSeconds);
                 }
                 cleanupMoveCompTracking(entry);
-                delete trackedCannibals[k];
+                trackedCannibals.delete(k);
                 continue;
             }
 
@@ -1341,7 +1593,7 @@
                 continue;
             }
 
-            // 原版 ThreatTable が選択した TargetCharacter (+0x378) のみを読み取り（仇恨表は一切改変しない）
+            // バニラ ThreatTable が選択した TargetCharacter（+0x378）のみを参照（ヘイトテーブルは改変しない）
             var ctrl = entry.pawn.add(OFFSETS.APawn_Controller).readPointer();
             if (ctrl.isNull() || isPendingKill(ctrl) || !isA(ctrl, dhAiCls)) {
                 if (entry.climbPhase !== 0) {
@@ -1388,7 +1640,7 @@
             }
 
             var dist3D = distance3D(cLoc, tLoc);
-            // 近接攻撃圏内 (<= 220 UU) では近接戦闘を妨げないようスキップ
+            // 近接攻撃圏内（<= 220 UU）では近接戦闘を妨げないようスキップ
             if (dist3D <= CONFIG.meleeExemptDistUU) {
                 entry.stuckCount = 0;
                 entry.lastProgressLoc = { x: cLoc.x, y: cLoc.y, z: cLoc.z };
@@ -1419,7 +1671,7 @@
                     try { moveStatus = AAIController_GetMoveStatus(ctrl); } catch (eMs) {}
                     try { partialPath = (AAIController_HasPartialPath(ctrl) & 1) !== 0; } catch (ePp) {}
 
-                    // 条件A: ターゲットが高所(dz >= 95 UU)で崖下ウロウロ/部分経路停滞 -> 垂直氷壁登攀へ即移行（2B 船体は遮断）
+                    // 条件 A: ターゲットが高所（dz >= 95 UU）で崖下停滞・部分経路停止 -> 垂直氷壁登攀へ即移行（船体は遮断）
                     var elevatedStalled = (dz >= CONFIG.elevatedDzUU && distXY <= CONFIG.elevatedMaxXyUU &&
                         ((closedDist < CONFIG.minCloseProgressUU && zGainWin < CONFIG.minZProgressUU) ||
                          (distXY <= CONFIG.closeWallXyUU && (moveStatus !== 3 || partialPath))));
@@ -1430,7 +1682,7 @@
                         }
                     }
 
-                    // 条件B: 障害物・壁に引っかかり実移動 < 70 UU（2B 船体・舷梯は跳躍・登攀ともに遮断）
+                    // 条件 B: 障害物・壁に引っかかり実移動 < 70 UU（船体・舷梯は跳躍・登攀ともに遮断）
                     if (moved >= CONFIG.stuckMinProgressUU) {
                         entry.stuckCount = 0;
                     } else {
@@ -1448,8 +1700,12 @@
         }
     }
 
-    // 1. ADH_AIControllerMonster::CharacterStuck (replaceFast: 登攀中の追跡食人鬼のみ自爆抑止・他は完全素通し)
-    var characterStuckCb = new NativeCallback(function (ctrlPtr) {
+    /**
+     * ADH_AIControllerMonster::CharacterStuck の置換ハンドラ。
+     * 登攀中または登攀直後猶予中の追跡食人鬼のみスタック自爆を抑止し、他はそのまま実行する。
+     * @param {NativePointer} ctrlPtr - ADH_AIControllerMonster ポインタ。
+     */
+    function handleMonsterCharacterStuck(ctrlPtr) {
         try {
             if (ctrlPtr && !ctrlPtr.isNull() && !isPendingKill(ctrlPtr)) {
                 var controlled = ctrlPtr.add(OFFSETS.ADH_AIController_ControlledCharacter).readPointer();
@@ -1465,99 +1721,136 @@
         if (origMonsterCharacterStuck) {
             origMonsterCharacterStuck(ctrlPtr);
         }
-    }, 'void', ['pointer'], 'win64');
-    pinnedCallbacks.push(characterStuckCb);
+    }
+
+    /**
+     * UCharacterMovementComponent::IsWalkable 入口フック（受動物理による登船防止ガード）。
+     * 追跡中の食人鬼が軍艦・舷梯へ接地しようとした場合のみ遮断フラグを立てる。
+     * @param {NativePointer[]} args - フック引数配列（args[0]: MoveComp*, args[1]: FHitResult*）。
+     */
+    function onIsWalkableEnter(args) {
+        this.blockShipWalk = false;
+        try {
+            var mc = args[0];
+            if (!mc || mc.isNull()) {
+                return;
+            }
+            var entry = trackedMoveComps.get(mc.toString());
+            if (!entry) {
+                return; // プレイヤー・通常野生動物は O(1) で即時素通し
+            }
+            var hitPtr = args[1];
+            if (!hitPtr || hitPtr.isNull() || (hitPtr.readU8() & 1) === 0) {
+                return;
+            }
+            var hitActor = resolveWeakObject(hitPtr.add(OFFSETS.FHitResult_Actor));
+            var hitComp = resolveWeakObject(hitPtr.add(OFFSETS.FHitResult_Component));
+            if (isWarshipOrGangwayActor(hitActor, hitComp)) {
+                if (!entry.startedOnShip) {
+                    // 船外スポーンの食人鬼は船殻・舷梯・甲板縁を一切歩行不可とする
+                    this.blockShipWalk = true;
+                } else if (hitPtr.add(OFFSETS.FHitResult_ImpactNormal + 8).readFloat() < 0.71) {
+                    // 船内スポーン個体でも船縁・柱・マスト等の急傾斜は登らせない
+                    this.blockShipWalk = true;
+                }
+            }
+        } catch (e) {}
+    }
+
+    /**
+     * UCharacterMovementComponent::IsWalkable 出口フック。遮断フラグ成立時に戻り値を false（0）へ置換する。
+     * @param {InvocationReturnValue} retval - 戻り値ラッパー。
+     */
+    function onIsWalkableLeave(retval) {
+        if (this.blockShipWalk) {
+            retval.replace(ptr(0));
+        }
+    }
+
+    /**
+     * ADH_AIController::OnPossess 入口フック。憑依対象が食人鬼であれば追跡登録する。
+     * @param {NativePointer[]} args - フック引数配列（args[1]: APawn*）。
+     */
+    function onAiControllerPossessEnter(args) {
+        try {
+            registerCannibalIfNeeded(args[1]);
+        } catch (e) {}
+    }
+
+    /**
+     * ADH_AnimalCharacter::BeginPlay 入口フック。ワールド配置済み食人鬼を補完登録する。
+     * @param {NativePointer[]} args - フック引数配列（args[0]: ADH_AnimalCharacter*）。
+     */
+    function onAnimalBeginPlayEnter(args) {
+        try {
+            registerCannibalIfNeeded(args[0]);
+        } catch (e) {}
+    }
+
+    /**
+     * ADH_AnimalCharacter::Destroyed / ADH_Character::OnDied 入口フック。追跡を即時解除する。
+     * @param {NativePointer[]} args - フック引数配列（args[0]: ACharacter*）。
+     */
+    function onAnimalDestroyedOrDiedEnter(args) {
+        try {
+            untrackCannibal(args[0]);
+        } catch (e) {}
+    }
+
+    /**
+     * ADH_GameState::Tick 入口フック。ゲーム内時刻基準で全追跡食人鬼の登攀制御を更新する。
+     * @param {NativePointer[]} args - フック引数配列（args[0]: ADH_GameState*）。
+     */
+    function onGameStateTickEnter(args) {
+        try {
+            currentGameState = args[0];
+            var wt = getWorldAndTime();
+            if (wt.world.isNull()) {
+                return;
+            }
+            resetAllTrackedCannibals(wt.world);
+            tickTrackedCannibals(wt);
+        } catch (e) {}
+    }
+
+    // ========================================================================
+    // 3. フック登録・初期化処理
+    // ========================================================================
+
+    // 1. ADH_AIControllerMonster::CharacterStuck（replaceFast: 登攀中の自爆抑止）
     origMonsterCharacterStuck = new NativeFunction(
-        Interceptor.replaceFast(moduleBase.add(RVA.ADH_AIControllerMonster_CharacterStuck), characterStuckCb),
+        Interceptor.replaceFast(monsterCharacterStuckAddr, characterStuckCb),
         'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' }
     );
 
-    // 2. UCharacterMovementComponent::IsWalkable (2B 受動物理防爬ガード: Interceptor.attach でカスタムスペル.js と安全共存、0x241D1E0 上の onLeave 総数 <= 2)
-    Interceptor.attach(moduleBase.add(RVA.UCharacterMovementComponent_IsWalkable), {
-        onEnter: function (args) {
-            this.blockShipWalk = false;
-            try {
-                var mc = args[0];
-                if (!mc || mc.isNull()) {
-                    return;
-                }
-                var entry = trackedMoveComps[mc.toString()];
-                if (!entry) {
-                    return; // プレイヤー・通常野生動物は O(1) 即時素通し
-                }
-                var hitPtr = args[1];
-                if (!hitPtr || hitPtr.isNull() || (hitPtr.readU8() & 1) === 0) {
-                    return;
-                }
-                var hitActor = resolveWeakObject(hitPtr.add(OFFSETS.FHitResult_Actor));
-                var hitComp = resolveWeakObject(hitPtr.add(OFFSETS.FHitResult_Component));
-                if (isWarshipOrGangwayActor(hitActor, hitComp)) {
-                    if (!entry.startedOnShip) {
-                        // 2B: 船外スポーンの食人鬼は船殻・舷梯・甲板縁を一切歩行不可（78°斜面・段差128・水辺這い上がり・舷梯登船を全面封鎖）
-                        this.blockShipWalk = true;
-                    } else if (hitPtr.add(OFFSETS.FHitResult_ImpactNormal + 8).readFloat() < 0.71) {
-                        // 万一船内スポーンされた個体でも急傾斜(船縁・柱・マスト)は登らせない
-                        this.blockShipWalk = true;
-                    }
-                }
-            } catch (e) {}
-        },
-        onLeave: function (retval) {
-            if (this.blockShipWalk) {
-                retval.replace(ptr(0));
-            }
-        }
+    // 2. UCharacterMovementComponent::IsWalkable（受動物理による登船防止ガード: onLeave 計 1 件）
+    Interceptor.attach(isWalkableAddr, {
+        onEnter: onIsWalkableEnter,
+        onLeave: onIsWalkableLeave
     });
 
-    // 3. ADH_AIController::OnPossess (onEnter のみ・onLeave 消費 0)
-    Interceptor.attach(moduleBase.add(RVA.ADH_AIController_OnPossess), {
-        onEnter: function (args) {
-            try {
-                registerCannibalIfNeeded(args[1]);
-            } catch (e) {}
-        }
+    // 3. ADH_AIController::OnPossess（onEnter のみ）
+    Interceptor.attach(aiControllerPossessAddr, {
+        onEnter: onAiControllerPossessEnter
     });
 
-    // 4. ADH_AnimalCharacter::BeginPlay (ワールド配置済み食人鬼の補完登録・onEnter のみ)
-    Interceptor.attach(moduleBase.add(RVA.ADH_AnimalCharacter_BeginPlay), {
-        onEnter: function (args) {
-            try {
-                registerCannibalIfNeeded(args[0]);
-            } catch (e) {}
-        }
+    // 4. ADH_AnimalCharacter::BeginPlay（onEnter のみ）
+    Interceptor.attach(animalBeginPlayAddr, {
+        onEnter: onAnimalBeginPlayEnter
     });
 
-    // 5. ADH_AnimalCharacter::Destroyed / ADH_Character::OnDied (登攀状態復元＋即時追跡解除・onEnter のみ)
-    Interceptor.attach(moduleBase.add(RVA.ADH_AnimalCharacter_Destroyed), {
-        onEnter: function (args) {
-            try {
-                untrackCannibal(args[0]);
-            } catch (e) {}
-        }
+    // 5. ADH_AnimalCharacter::Destroyed / ADH_Character::OnDied（onEnter のみ）
+    Interceptor.attach(animalDestroyedAddr, {
+        onEnter: onAnimalDestroyedOrDiedEnter
+    });
+    Interceptor.attach(characterOnDiedAddr, {
+        onEnter: onAnimalDestroyedOrDiedEnter
     });
 
-    Interceptor.attach(moduleBase.add(RVA.ADH_Character_OnDied), {
-        onEnter: function (args) {
-            try {
-                untrackCannibal(args[0]);
-            } catch (e) {}
-        }
+    // 6. ADH_GameState::Tick（onEnter のみ）
+    Interceptor.attach(gameStateTickAddr, {
+        onEnter: onGameStateTickEnter
     });
 
-    // 6. ADH_GameState::Tick (GameThread 監視・UWorld::TimeSeconds 駆動・onEnter のみ)
-    Interceptor.attach(moduleBase.add(RVA.ADH_GameState_Tick), {
-        onEnter: function (args) {
-            try {
-                currentGameState = args[0];
-                var wt = getWorldAndTime();
-                if (wt.world.isNull()) {
-                    return;
-                }
-                resetAllTrackedCannibals(wt.world);
-                tickTrackedCannibals(wt);
-            } catch (e) {}
-        }
-    });
-
-    log('初期化完了（食人鬼 垂直壁登攀+<78度傾角復帰 + 2B軍艦・舷梯3層防爬ガード + 原版ThreatTable互換）');
+    log('初期化完了（食人鬼 垂直壁登攀+<78度傾角復帰 + 2B軍艦・舷梯3層登船防止ガード + バニラThreatTable互換）');
 })();

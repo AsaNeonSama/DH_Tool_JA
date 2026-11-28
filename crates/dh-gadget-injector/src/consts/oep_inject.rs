@@ -6,6 +6,15 @@ use crate::structs::oep_inject::{MultiDllStubHeader, RemoteStubData};
 pub const OEP_PATCH_LEN: usize = 14;
 pub(crate) const OEP_PATCH_LEN_U32: u32 = 14;
 
+/// x64 opcode prefix for `jmp qword ptr [rip + 0]` (`FF 25 00 00 00 00`), followed by a 64-bit target.
+pub(crate) const X64_JMP_ABS_RIP0_PREFIX: [u8; 6] = [0xFF, 0x25, 0x00, 0x00, 0x00, 0x00];
+/// Bitmask aligning RSP downward to a 16-byte boundary per Win64 ABI.
+pub(crate) const X64_STACK_ALIGN_MASK: i32 = -16;
+/// Mandatory 32-byte Win64 home/shadow space reserved before calling Win32 APIs.
+pub(crate) const WIN64_SHADOW_SPACE_SIZE: i32 = 0x20;
+/// Stack frame byte offset from RBP to the last saved register in the single-DLL OEP stub.
+pub(crate) const SINGLE_STUB_SAVED_REGS_FRAME_OFFSET: i32 = 0x40;
+
 /// Remote allocation granularity for separated Data (`RW`) and Code (`RX`) pages.
 pub const REMOTE_PAGE_SIZE: usize = 4096;
 
@@ -73,6 +82,7 @@ pub(crate) const OFFSET_MULTI_LOADED_HANDLES_I32: i32 = 0xC0;
 pub(crate) const MULTI_STUB_SAVED_REGS_FRAME_OFFSET: i32 = 0x50;
 
 const _: () = assert!(OEP_PATCH_LEN == 14);
+const _: () = assert!(X64_JMP_ABS_RIP0_PREFIX.len() + 8 == OEP_PATCH_LEN);
 const _: () = assert!(OFFSET_OEP == 0x00);
 const _: () = assert!(OFFSET_LOAD_LIBRARY_W == 0x08);
 const _: () = assert!(OFFSET_VIRTUAL_PROTECT == 0x10);

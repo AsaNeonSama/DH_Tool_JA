@@ -11,7 +11,8 @@ use dh_voice_server::consts::patch::{
 };
 use dh_voice_server::{
     align_down, align_up, encode_detour_site_patch, encode_jmp_abs_indirect, encode_jmp_rel32,
-    encode_original_trampoline, is_target_process_path, DetourError,
+    encode_original_trampoline, is_plausible_user_ptr, is_target_process_path,
+    is_valid_image_rva_range, parse_pe_size_of_image, DetourError,
 };
 
 #[test]
@@ -87,6 +88,51 @@ fn alignment_and_x64_branch_encoders() {
     assert_eq!(tramp.len(), EXPECTED_RECV_FROM_PROLOGUE.len() + 14);
     assert_eq!(&tramp[..5], &EXPECTED_RECV_FROM_PROLOGUE);
     assert_eq!(&tramp[5..11], &X64_JMP_ABS_INDIRECT_PREFIX);
+
+    // Empty stolen prologue and undersized site patch must be rejected.
+    assert_eq!(
+        encode_original_trampoline(&[], 0x1_4158_A1F5),
+        Err(DetourError::OutOfBounds)
+    );
+    assert_eq!(
+        encode_detour_site_patch(0x1_4000_1000, 0x1_4000_2000, 4),
+        Err(DetourError::OutOfBounds)
+    );
+}
+
+#[test]
+fn user_pointer_rva_and_pe_header_crash_hardening_guards() {
+    // Plausible canonical Windows x64 user-mode pointers.
+    assert!(is_plausible_user_ptr(0x0001_0000, 8, 8));
+    assert!(is_plausible_user_ptr(0x7FF6_1234_5678, 8, 128));
+    assert!(is_plausible_user_ptr(0x7FF6_1234_5679, 1, 64));
+
+    // Reject NULL, low-page offsets, kernel addresses, misaligned pointers, zero/overflow spans.
+    assert!(!is_plausible_user_ptr(0, 8, 8));
+    assert!(!is_plausible_user_ptr(0x0000_FFFF, 1, 1));
+    assert!(!is_plausible_user_ptr(0x0000_8000_0000_0000, 8, 8));
+    assert!(!is_plausible_user_ptr(0xFFFF_8000_0000_0000, 8, 8));
+    assert!(!is_plausible_user_ptr(0x7FF6_1234_5674, 8, 8));
+    assert!(!is_plausible_user_ptr(0x7FF6_1234_5678, 0, 8));
+    assert!(!is_plausible_user_ptr(0x7FF6_1234_5678, 3, 8));
+    assert!(!is_plausible_user_ptr(0x7FF6_1234_5678, 8, 0));
+    assert!(!is_plausible_user_ptr(0x0000_7FFF_FFFF_FFF8, 8, 16));
+
+    // RVA range checks reject zero length, overflow, and out-of-bounds.
+    assert!(is_valid_image_rva_range(0x1000, 6, 0x2000));
+    assert!(is_valid_image_rva_range(0x1FFA, 6, 0x2000));
+    assert!(!is_valid_image_rva_range(0x1000, 0, 0x2000));
+    assert!(!is_valid_image_rva_range(0x1FFB, 6, 0x2000));
+    assert!(!is_valid_image_rva_range(usize::MAX - 2, 6, usize::MAX));
+
+    // Malformed/truncated PE headers return None without panicking.
+    assert_eq!(parse_pe_size_of_image(&[]), None);
+    assert_eq!(parse_pe_size_of_image(&[0u8; 0x100]), None);
+    let mut bad_lfanew: Vec<u8> = vec![0u8; 0x100];
+    bad_lfanew[0] = b'M';
+    bad_lfanew[1] = b'Z';
+    bad_lfanew[0x3C..0x40].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+    assert_eq!(parse_pe_size_of_image(&bad_lfanew), None);
 }
 
 fn rva_to_file_offset(pe: &[u8], rva: usize) -> Option<usize> {

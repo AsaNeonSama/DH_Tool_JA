@@ -9,6 +9,7 @@ pub use crate::consts::server::{
 pub use crate::structs::server::{LaunchPlan, MapOption, MatchConfig, ServerSettings};
 
 impl Default for ServerSettings {
+    /// Returns the vanilla Dread Hunger match rule defaults.
     fn default() -> Self {
         Self {
             max_players: DEFAULT_MAX_PLAYERS,
@@ -24,6 +25,7 @@ impl Default for ServerSettings {
 }
 
 impl LaunchPlan {
+    /// Assembles a complete `LaunchPlan` from runtime port settings and a validated `MatchConfig`.
     #[must_use]
     pub fn from_parts(
         console_patch_port: u16,
@@ -47,6 +49,7 @@ impl LaunchPlan {
     }
 }
 
+/// Builds the UE4 map-plus-query launch argument string from `map_id` and `settings`.
 #[must_use]
 pub fn build_ue_map_argument(map_id: &str, settings: &ServerSettings) -> String {
     format!(
@@ -62,6 +65,7 @@ pub fn build_ue_map_argument(map_id: &str, settings: &ServerSettings) -> String 
     )
 }
 
+/// Returns the alternate UDP port from the two-port pair `ports`.
 #[must_use]
 pub fn alternate_port(ports: [u16; 2], current: u16) -> u16 {
     if current == ports[0] {
@@ -71,6 +75,7 @@ pub fn alternate_port(ports: [u16; 2], current: u16) -> u16 {
     }
 }
 
+/// Selects the next round's UDP port, switching only when `switch_port_on_restart` is enabled.
 #[must_use]
 pub fn next_server_port(ports: [u16; 2], current: u16, switch_port_on_restart: bool) -> u16 {
     if switch_port_on_restart {

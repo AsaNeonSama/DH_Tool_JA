@@ -2,6 +2,7 @@ use crate::structs::languages::{
     ApiCode, BroadcastEvent, ConsoleLogDetailCode, LogCategoryCode, ResultBadgeCode,
 };
 
+/// Maps an internal English player role key to its Japanese display label.
 #[must_use]
 pub fn player_role_name(role: &str) -> Option<&'static str> {
     match role {
@@ -17,6 +18,7 @@ pub fn player_role_name(role: &str) -> Option<&'static str> {
     }
 }
 
+/// Maps a UE4 summon actor class or inventory item Blueprint path to its Japanese name.
 #[must_use]
 pub fn actor_display_name(key: &str) -> Option<&'static str> {
     match key {
@@ -157,6 +159,7 @@ pub fn actor_display_name(key: &str) -> Option<&'static str> {
     }
 }
 
+/// Returns the Japanese toast notification text for an Admin Console `ApiCode`.
 #[must_use]
 pub fn api_text(code: ApiCode) -> &'static str {
     match code {
@@ -173,6 +176,7 @@ pub fn api_text(code: ApiCode) -> &'static str {
     }
 }
 
+/// Returns the Japanese category badge text for an Admin Console log entry.
 #[must_use]
 pub fn log_category_text(code: LogCategoryCode) -> &'static str {
     match code {
@@ -186,6 +190,7 @@ pub fn log_category_text(code: LogCategoryCode) -> &'static str {
     }
 }
 
+/// Renders a Japanese result status badge with optional error `suffix`.
 #[must_use]
 pub fn render_result_badge(code: ResultBadgeCode, suffix: &str) -> String {
     match code {
@@ -196,6 +201,7 @@ pub fn render_result_badge(code: ResultBadgeCode, suffix: &str) -> String {
     }
 }
 
+/// Returns static Japanese detail fragments used in Admin Console log records.
 #[must_use]
 pub fn detail_text(code: ConsoleLogDetailCode) -> &'static str {
     match code {
@@ -212,11 +218,13 @@ pub fn detail_text(code: ConsoleLogDetailCode) -> &'static str {
     }
 }
 
+/// Wraps `message` in Japanese corner brackets (`「...」`).
 #[must_use]
 pub fn quote_message(message: &str) -> String {
     format!("「{message}」")
 }
 
+/// Renders a Japanese in-game broadcast notice string for `event`.
 #[must_use]
 pub fn render_broadcast(event: &BroadcastEvent<'_>) -> String {
     match event {

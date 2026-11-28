@@ -1,11 +1,14 @@
 use std::sync::{Arc, Mutex};
 
-use dh_server_launcher::console::bridge::{build_console_broadcast_message, encode_utf16le_nul};
+use dh_server_launcher::console::bridge::{
+    build_console_broadcast_message, encode_utf16le_nul, send_utf16_tcp_packet,
+};
 use dh_server_launcher::console::dispatch::{
     format_console_command_preview, handle_add_item, handle_broadcast, handle_console_command,
     handle_kick_player, handle_send_thrall_msg, handle_set_human, handle_set_storage,
     render_console_log_record, status_code,
 };
+use dh_server_launcher::consts::console::MAX_CONSOLE_PACKET_UTF16_BYTES;
 use dh_server_launcher::structs::console::{
     ConsoleBridge, ConsoleDispatchContext, ConsoleLogRecord, ConsoleLogSink,
 };
@@ -303,4 +306,19 @@ async fn normalizes_multiline_chat_and_strips_embedded_nul_without_breaking_fram
     assert_eq!(recorded.len(), 2);
     assert!(!recorded[0].detail.contains('\n'));
     assert!(!recorded[1].detail.contains('\n'));
+}
+
+#[tokio::test]
+async fn rejects_port_zero_and_oversized_tcp_packets_and_strips_raw_nuls() {
+    // Embedded NULs are stripped while preserving the single trailing UTF-16LE terminator.
+    let encoded = encode_utf16le_nul("A\0船\0");
+    assert_eq!(encoded, vec![0x41, 0x00, 0x39, 0x82, 0x00, 0x00]);
+
+    let zero_port = send_utf16_tcp_packet(0, "{}", std::time::Duration::from_millis(50)).await;
+    assert!(zero_port.is_err());
+
+    let oversized = "あ".repeat(MAX_CONSOLE_PACKET_UTF16_BYTES);
+    let too_big =
+        send_utf16_tcp_packet(7893, &oversized, std::time::Duration::from_millis(50)).await;
+    assert!(too_big.is_err());
 }

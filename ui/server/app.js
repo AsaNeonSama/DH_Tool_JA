@@ -1,3 +1,8 @@
+/**
+ * @file DH_ServerLauncher_JA デスクトップ GUI フロントエンド制御スクリプト。
+ * 管理者コンソール送信、試合・MOD 設定、サーバー監視、基本設定の各タブと
+ * Tauri v2 IPC およびリアルタイムイベント購読を管理する。
+ */
 "use strict";
 
 (function () {
@@ -16,6 +21,12 @@
     endMatch: "endmatch",
   };
 
+  const STORAGE_PRESET_SHORT_LABELS = {
+    "10": "10 (通常)",
+    "20": "20 (2倍)",
+    "30": "30 (3倍)",
+  };
+
   const state = {
     activeTab: "console",
     config: null,
@@ -31,6 +42,9 @@
     practicalMods: [],
     funMods: [],
     conflictPairs: [],
+    serverModById: new Map(),
+    serverModByNumber: new Map(),
+    statusSpecByValue: new Map(),
     selectedMapId: "Departure_Persistent",
     selectedContentNumbers: new Set(),
     selectedOptionNumbers: new Set(),
@@ -43,7 +57,7 @@
     licenseText: null,
   };
 
-  // ==================== Reload, Context-Menu & Header Dblclick Hardening ====================
+  // ==================== リロード・コンテキストメニュー・ヘッダー最大化抑止 ====================
   document.addEventListener(
     "contextmenu",
     function (event) {
@@ -52,7 +66,7 @@
     { capture: true }
   );
 
-  // Block double-click maximize on custom titlebar/header while keeping single-click drag intact
+  // カスタムヘッダー上のダブルクリック最大化を抑止し、単一ドラッグ移動のみ維持する
   window.addEventListener(
     "dblclick",
     function (event) {
@@ -103,10 +117,20 @@
     { capture: true }
   );
 
+  /**
+   * 指定 ID の DOM 要素を取得する。
+   * @param {string} id 要素 ID
+   * @returns {HTMLElement | null}
+   */
   function byId(id) {
     return document.getElementById(id);
   }
 
+  /**
+   * 右下にネオブルータリスト形式のトースト通知を表示する。
+   * @param {string} message 表示メッセージ
+   * @param {"success" | "warn" | "error"} [type] 通知種別
+   */
   function showToast(message, type) {
     const container = byId("toastContainer");
     if (!container) return;
@@ -116,6 +140,7 @@
     let autoDismissTimer = null;
     let fallbackTimer = null;
 
+    /** トーストを退場アニメーション付きで破棄する。 */
     function dismissToast() {
       if (toast.dataset.closing === "1") return;
       toast.dataset.closing = "1";
@@ -156,6 +181,12 @@
     autoDismissTimer = window.setTimeout(dismissToast, 4200);
   }
 
+  /**
+   * Tauri バックエンドの IPC コマンドを呼び出す。
+   * @param {string} cmd コマンド名
+   * @param {Record<string, unknown>} [args] 引数オブジェクト
+   * @returns {Promise<any>}
+   */
   async function callBackend(cmd, args) {
     if (!invoke) {
       throw new Error("Tauri IPC が初期化されていません");
@@ -163,13 +194,18 @@
     return await invoke(cmd, args || {});
   }
 
+  /**
+   * ファイルパス文字列から末尾のファイル名のみを取り出す。
+   * @param {string} pathStr パス文字列
+   * @returns {string}
+   */
   function extractFileName(pathStr) {
     if (!pathStr) return "";
     const parts = pathStr.replace(/\\/g, "/").split("/");
     return parts[parts.length - 1] || "";
   }
 
-  // ==================== Custom Angular Neo-Brutalist Dropdown Portal ====================
+  // ==================== カスタムドロップダウンポータル (nbSelect) ====================
   const nbSelect = (function () {
     const widgetMap = new WeakMap();
     const allSelects = [];
@@ -184,6 +220,7 @@
     let portalClear = null;
     let portalList = null;
 
+    /** ドロップダウンポータル用の共有 DOM とグローバルイベントを初回のみ構築する。 */
     function ensurePortalDom() {
       if (portalReady) return;
       portalReady = true;
@@ -323,6 +360,11 @@
       );
     }
 
+    /**
+     * ネイティブ select 要素で現在選択されている表示ラベルを返す。
+     * @param {HTMLSelectElement} select 対象 select 要素
+     * @returns {string}
+     */
     function getSelectedText(select) {
       const idx = select.selectedIndex;
       if (idx >= 0 && select.options[idx]) {
@@ -331,6 +373,10 @@
       return select.options[0] ? select.options[0].textContent || "" : "";
     }
 
+    /**
+     * 単一 select に対応するカスタムトリガーの表示と無効状態を同期する。
+     * @param {HTMLSelectElement | null} select 対象 select 要素
+     */
     function refresh(select) {
       if (!select) return;
       const entry = widgetMap.get(select);
@@ -339,10 +385,16 @@
       entry.trigger.disabled = Boolean(select.disabled);
     }
 
+    /** 登録済みすべてのカスタムセレクトの表示を同期する。 */
     function refreshAll() {
       allSelects.forEach(refresh);
     }
 
+    /**
+     * カスタムセレクトの表示状態を切り替える。
+     * @param {HTMLSelectElement | null} select 対象 select 要素
+     * @param {boolean} visible 表示するかどうか
+     */
     function setVisible(select, visible) {
       if (!select) return;
       const entry = widgetMap.get(select);
@@ -353,6 +405,10 @@
       }
     }
 
+    /**
+     * 表示中の候補リスト内でキーボードフォーカス位置を更新する。
+     * @param {number} visIdx 表示インデックス
+     */
     function setActiveVisible(visIdx) {
       const items = portalList.querySelectorAll(".nb-portal-option");
       if (items.length === 0) {
@@ -371,6 +427,10 @@
       });
     }
 
+    /**
+     * フォーカス中の候補インデックスを循環移動させる。
+     * @param {number} delta 移動量
+     */
     function moveActive(delta) {
       const count = visibleOptionIndices.length;
       if (count === 0) return;
@@ -378,6 +438,10 @@
       setActiveVisible(next);
     }
 
+    /**
+     * 指定オプションを選択確定し、必要に応じて change イベントを発火する。
+     * @param {number} optionIdx ネイティブ select のオプション番号
+     */
     function commitOptionIndex(optionIdx) {
       if (!activeSelect) return;
       const target = activeSelect;
@@ -394,6 +458,7 @@
       }
     }
 
+    /** 現在ハイライト中の候補を確定してポータルを閉じる。 */
     function commitActive() {
       if (activeVisibleIdx >= 0 && activeVisibleIdx < visibleOptionIndices.length) {
         commitOptionIndex(visibleOptionIndices[activeVisibleIdx]);
@@ -402,6 +467,11 @@
       }
     }
 
+    /**
+     * 検索クエリで絞り込んだ候補一覧をポータルへ描画する。
+     * @param {HTMLSelectElement} select 対象 select 要素
+     * @param {string} rawQuery 検索文字列
+     */
     function renderPortalOptions(select, rawQuery) {
       const query = (rawQuery || "").trim().toLowerCase();
       const total = select.options.length;
@@ -470,6 +540,10 @@
       }
     }
 
+    /**
+     * トリガー要素の画面座標に合わせてドロップダウンポータルの位置と高さを計算する。
+     * @param {HTMLSelectElement} select 対象 select 要素
+     */
     function positionPortal(select) {
       const entry = widgetMap.get(select);
       if (!entry) return;
@@ -506,6 +580,10 @@
       }
     }
 
+    /**
+     * 指定 select のドロップダウンポータルを開く。
+     * @param {HTMLSelectElement} select 対象 select 要素
+     */
     function open(select) {
       ensurePortalDom();
       const entry = widgetMap.get(select);
@@ -543,6 +621,10 @@
       }
     }
 
+    /**
+     * 開いているドロップダウンポータルを閉じ、必要に応じトリガーへフォーカスを戻す。
+     * @param {boolean} restoreFocus トリガーへフォーカスを戻すか
+     */
     function close(restoreFocus) {
       if (!activeSelect) return;
       const prev = activeSelect;
@@ -563,6 +645,10 @@
       }
     }
 
+    /**
+     * 単一のネイティブ select 要素をカスタムドロップダウンウィジェットで装飾する。
+     * @param {HTMLSelectElement} select 対象 select 要素
+     */
     function enhanceOne(select) {
       if (!select || widgetMap.has(select)) {
         refresh(select);
@@ -649,6 +735,7 @@
       });
     }
 
+    /** ページ内の全 `.nb-select-native` 要素をカスタムドロップダウンへ変換し、label 連携を登録する。 */
     function enhanceAll() {
       document.querySelectorAll("select.nb-select-native").forEach(enhanceOne);
       document.addEventListener("click", function (event) {
@@ -679,6 +766,12 @@
     };
   })();
 
+  /**
+   * select 要素の選択肢を再構築し、初期選択値とカスタム表示を同期する。
+   * @param {HTMLSelectElement | null} selectEl 対象 select 要素
+   * @param {Array<{value: string, label: string}>} items 選択肢一覧
+   * @param {string | null | undefined} selectedValue 選択値
+   */
   function populateSelect(selectEl, items, selectedValue) {
     if (!selectEl) return;
     selectEl.textContent = "";
@@ -699,6 +792,10 @@
     nbSelect.refresh(selectEl);
   }
 
+  /**
+   * 現在の全タブのフォーム入力状態からバックエンド同期用ドラフトを構築する。
+   * @returns {Record<string, unknown>}
+   */
   function buildUiDraftPayload() {
     const cfg = buildConfigFromForm();
     return {
@@ -715,14 +812,22 @@
     };
   }
 
+  /**
+   * UI ドラフトを localStorage へベストエフォート保存する。
+   * @param {Record<string, unknown>} draft ドラフトデータ
+   */
   function persistLocalDraft(draft) {
     try {
       window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
     } catch (_) {
-      // Ignore storage quota / restriction errors
+      // ストレージ容量超過やアクセス制限時は無視する
     }
   }
 
+  /**
+   * UI ドラフトのローカル保存およびバックエンド IPC 同期を予約する。
+   * @param {boolean} immediate 即時送信する場合は true、120ms デバウンスする場合は false
+   */
   function scheduleDraftSync(immediate) {
     const draft = buildUiDraftPayload();
     state.consoleDraft = draft.consoleDraft;
@@ -747,6 +852,7 @@
     }
   }
 
+  /** サーバー稼働中にマップ・ルール・MOD の変更を次回ラウンド設定へ自動反映する。 */
   function scheduleNextRoundAutoSync() {
     if (!invoke) return;
     const phase = state.serverStatus ? state.serverStatus.phase : "stopped";
@@ -765,6 +871,11 @@
     }, 300);
   }
 
+  /**
+   * 表示中のメインタブを切り替える。
+   * @param {string} tabName タブ識別子
+   * @param {boolean} skipSync ドラフト同期を抑止する場合 true
+   */
   function switchTab(tabName, skipSync) {
     nbSelect.close(false);
     const validTabs = ["console", "mods", "monitor", "settings"];
@@ -784,6 +895,7 @@
     }
   }
 
+  /** チャット送信テキストエリアの高さを 3 行〜送信ボタン直前までの範囲で動的調整する。 */
   function syncChatTextareaHeight() {
     const textarea = byId("conChatMessage");
     const chatPanel = byId("conPanelChat");
@@ -806,7 +918,7 @@
     let maxBottom = taRect.top + minHeight;
     if (fields) {
       const fieldsRect = fields.getBoundingClientRect();
-      // Keep bottom clearance inside .console-form-fields so the textarea shadow never clips or triggers card scroll
+      // テキストエリアの影切れやカード内スクロール発生を防ぐため下端余白を確保する
       maxBottom = fieldsRect.bottom - 6;
     }
     if (footer) {
@@ -833,7 +945,21 @@
     }
   }
 
-  // ==================== Tab 01: In-App Admin Console ====================
+  // ==================== タブ 01: アプリ内管理者コンソール ====================
+
+  /**
+   * ステータス属性キーに対応する仕様定義を O(1) で取得する。
+   * @param {string} propValue ステータス属性キー
+   * @returns {{value: string, label: string, isToggle: boolean} | null}
+   */
+  function findStatusSpec(propValue) {
+    return state.statusSpecByValue.get(propValue) || null;
+  }
+
+  /**
+   * 管理者コンソールフォームの現在の入力値をドラフトオブジェクトとして読み取る。
+   * @returns {Record<string, unknown>}
+   */
   function readConsoleDraftFromForm() {
     const cur = state.consoleDraft || {};
     return {
@@ -863,6 +989,7 @@
     };
   }
 
+  /** 管理者コンソールの各セレクト候補と初期ドラフト値をフォームへ反映する。 */
   function hydrateConsoleCatalogAndDraft() {
     const cat = state.consoleCatalog;
     const draft = state.consoleDraft;
@@ -901,6 +1028,7 @@
     renderConsoleVisibility();
   }
 
+  /** アイテム付与個数のクイックプリセットボタン群を描画する。 */
   function renderItemCountPresets() {
     const cat = state.consoleCatalog;
     const box = byId("conItemCountPresets");
@@ -921,12 +1049,7 @@
     });
   }
 
-  const STORAGE_PRESET_SHORT_LABELS = {
-    "10": "10 (通常)",
-    "20": "20 (2倍)",
-    "30": "30 (3倍)",
-  };
-
+  /** ストレージ容量のクイックプリセットボタン群を描画する。 */
   function renderStoragePresets() {
     const cat = state.consoleCatalog;
     const box = byId("conStoragePresets");
@@ -948,6 +1071,7 @@
     });
   }
 
+  /** 選択中の管理者操作・コマンド種別・ステータス種別に応じてサブフォーム表示を切り替える。 */
   function renderConsoleVisibility() {
     nbSelect.close(false);
     const draft = state.consoleDraft;
@@ -978,7 +1102,7 @@
       window.requestAnimationFrame(syncChatTextareaHeight);
     }
 
-    // Command sub-fields
+    // コマンド種別ごとのサブ入力欄を切り替える
     const cmdType = byId("conCommandType").value || "summon";
     byId("conSubSummon").style.display = cmdType === "summon" ? "flex" : "none";
     byId("conSubThrall").style.display = cmdType === "isThrall" ? "flex" : "none";
@@ -989,17 +1113,18 @@
     byId("conSubEndMatch").style.display = cmdType === "endMatch" ? "flex" : "none";
     byId("conSubRaw").style.display = cmdType === "raw" ? "flex" : "none";
 
-    // Status toggle vs number
+    // ステータス項目のトグル入力と数値入力を切り替える
     const statusProp = byId("conStatusProp").value || "bSpiritWalking";
-    const statusMeta =
-      state.consoleCatalog && state.consoleCatalog.statuses
-        ? state.consoleCatalog.statuses.find(function (s) { return s.value === statusProp; })
-        : null;
+    const statusMeta = findStatusSpec(statusProp);
     const isToggle = statusMeta ? Boolean(statusMeta.isToggle) : false;
     byId("conStatusToggleWrap").style.display = isToggle ? "flex" : "none";
     byId("conStatusNumWrap").style.display = isToggle ? "none" : "flex";
   }
 
+  /**
+   * 管理者コンソールの現在の入力内容からバックエンド送信用アクション要求を生成する。
+   * @returns {Record<string, unknown> | null}
+   */
   function buildConsoleActionRequest() {
     const draft = readConsoleDraftFromForm();
     const targetPlayer =
@@ -1030,10 +1155,7 @@
         };
       }
       case "set_human": {
-        const statusMeta =
-          state.consoleCatalog && state.consoleCatalog.statuses
-            ? state.consoleCatalog.statuses.find(function (s) { return s.value === draft.statusProp; })
-            : null;
+        const statusMeta = findStatusSpec(draft.statusProp);
         const isToggle = statusMeta ? Boolean(statusMeta.isToggle) : false;
         return {
           action: "set_human",
@@ -1076,35 +1198,92 @@
     }
   }
 
-  // ==================== Tab 02: Match & MOD Setup ====================
-  function allServerOnlyMods() {
-    return state.practicalMods.concat(state.funMods);
+  // ==================== タブ 02: 試合・MOD 設定 ====================
+
+  /** MOD カタログおよびステータス定義の O(1) 参照用 Map インデックスを再構築する。 */
+  function rebuildLookupIndices() {
+    state.serverModById.clear();
+    state.serverModByNumber.clear();
+    state.practicalMods.forEach(function (mod) {
+      state.serverModById.set(mod.id, mod);
+      state.serverModByNumber.set(mod.number, mod);
+    });
+    state.funMods.forEach(function (mod) {
+      state.serverModById.set(mod.id, mod);
+      state.serverModByNumber.set(mod.number, mod);
+    });
+
+    state.statusSpecByValue.clear();
+    if (state.consoleCatalog && Array.isArray(state.consoleCatalog.statuses)) {
+      state.consoleCatalog.statuses.forEach(function (spec) {
+        state.statusSpecByValue.set(spec.value, spec);
+      });
+    }
   }
 
+  /**
+   * サーバー単体 MOD を ID から O(1) で検索する。
+   * @param {string} modId MOD 識別子
+   * @returns {Record<string, any> | null}
+   */
   function findServerModById(modId) {
-    return allServerOnlyMods().find(function (m) { return m.id === modId; }) || null;
+    return state.serverModById.get(modId) || null;
   }
 
+  /**
+   * サーバー単体 MOD をメニュー番号から O(1) で検索する。
+   * @param {number} num メニュー番号
+   * @returns {Record<string, any> | null}
+   */
   function findServerModByNumber(num) {
-    return allServerOnlyMods().find(function (m) { return m.number === num; }) || null;
+    return state.serverModByNumber.get(num) || null;
   }
 
+  /**
+   * 選択中 MOD から排他対象 MOD ID ごとの競合リストを O(選択数) で一括構築する。
+   * @returns {Map<string, Array<Record<string, any>>>}
+   */
+  function buildActiveConflictsMap() {
+    const conflictsByModId = new Map();
+    state.selectedOptionNumbers.forEach(function (selNum) {
+      const selectedMod = findServerModByNumber(selNum);
+      if (!selectedMod || !selectedMod.conflictsWith || selectedMod.conflictsWith.length === 0) {
+        return;
+      }
+      selectedMod.conflictsWith.forEach(function (conflictId) {
+        if (conflictId === selectedMod.id) return;
+        let list = conflictsByModId.get(conflictId);
+        if (!list) {
+          list = [];
+          conflictsByModId.set(conflictId, list);
+        }
+        list.push(selectedMod);
+      });
+    });
+    return conflictsByModId;
+  }
+
+  /**
+   * 指定 MOD と現在競合している選択済み MOD 一覧を O(排他エッジ数) で取得する。
+   * @param {Record<string, any>} mod 対象 MOD
+   * @returns {Array<Record<string, any>>}
+   */
   function getActiveConflictsForMod(mod) {
     if (!mod.conflictsWith || mod.conflictsWith.length === 0) return [];
     const conflicting = [];
-    state.selectedOptionNumbers.forEach(function (selNum) {
-      const other = findServerModByNumber(selNum);
-      if (other && other.id !== mod.id) {
-        const forward = mod.conflictsWith.indexOf(other.id) !== -1;
-        const reverse = other.conflictsWith && other.conflictsWith.indexOf(mod.id) !== -1;
-        if (forward || reverse) {
-          conflicting.push(other);
-        }
+    mod.conflictsWith.forEach(function (conflictId) {
+      const other = findServerModById(conflictId);
+      if (other && other.id !== mod.id && state.selectedOptionNumbers.has(other.number)) {
+        conflicting.push(other);
       }
     });
     return conflicting;
   }
 
+  /**
+   * 試合ルール入力フォームから現在の数値設定を読み取る。
+   * @returns {Record<string, number>}
+   */
   function readMatchSettingsFromForm() {
     return {
       maxPlayers: parseInt(byId("ruleMaxPlayers").value, 10) || 8,
@@ -1118,6 +1297,10 @@
     };
   }
 
+  /**
+   * 試合ルールオブジェクトをフォーム入力欄へ反映し、UE 起動引数プレビューを更新する。
+   * @param {Record<string, number> | null | undefined} settings 試合ルール設定
+   */
   function applyMatchSettingsToForm(settings) {
     if (!settings) return;
     byId("ruleMaxPlayers").value = String(settings.maxPlayers);
@@ -1131,6 +1314,7 @@
     renderUeArgPreview();
   }
 
+  /** 現在選択中のマップと試合ルールから UE4 起動引数プレビューを更新する。 */
   function renderUeArgPreview() {
     const s = readMatchSettingsFromForm();
     const preview =
@@ -1146,6 +1330,7 @@
     byId("ueArgPreview").textContent = "UE起動引数: " + preview;
   }
 
+  /** 選択可能なマップタイル一覧を描画する。 */
   function renderMaps() {
     const grid = byId("mapGrid");
     grid.textContent = "";
@@ -1180,6 +1365,7 @@
     });
   }
 
+  /** 自動注入される標準パッチのチップ帯を描画する。 */
   function renderDefaultMods() {
     const strip = byId("defaultModsStrip");
     strip.textContent = "";
@@ -1191,13 +1377,23 @@
     });
   }
 
+  /**
+   * 1 件の MOD 選択カード DOM を構築する。
+   * @param {Record<string, any>} mod MOD 定義 DTO
+   * @param {{isClientReq: boolean, isFun: boolean, activeConflictsMap?: Map<string, Array<Record<string, any>>>}} options 表示オプション
+   * @returns {HTMLDivElement}
+   */
   function buildModCard(mod, options) {
     const isClientReq = Boolean(options.isClientReq);
     const isFun = Boolean(options.isFun);
     const isSelected = isClientReq
       ? state.selectedContentNumbers.has(mod.number)
       : state.selectedOptionNumbers.has(mod.number);
-    const activeConflicts = isClientReq ? [] : getActiveConflictsForMod(mod);
+    const activeConflicts = isClientReq
+      ? []
+      : (options.activeConflictsMap
+          ? (options.activeConflictsMap.get(mod.id) || [])
+          : getActiveConflictsForMod(mod));
 
     const isConflicted = activeConflicts.length > 0 && !isSelected;
     let stateCls = isClientReq ? " is-client-req" : " is-server-only";
@@ -1234,7 +1430,7 @@
     check.textContent = isSelected ? "✓" : "";
 
     if (!isClientReq) {
-      // Compact uniform-height single-row server-only MOD card
+      // 均一高さの 1 行コンパクト表示 (サーバーのみ MOD カード)
       const rightWrap = document.createElement("div");
       rightWrap.className = "mod-card-right";
 
@@ -1334,7 +1530,10 @@
     return wrap;
   }
 
+  /** クライアント必須・実用系・バラエティ系の全 MOD グリッドと選択件数サマリーを描画する。 */
   function renderModGrids() {
+    const activeConflictsMap = buildActiveConflictsMap();
+
     const clientGrid = byId("clientRequiredModGrid");
     clientGrid.textContent = "";
     state.clientRequiredMods.forEach(function (mod) {
@@ -1346,7 +1545,13 @@
     let practicalSelected = 0;
     state.practicalMods.forEach(function (mod) {
       if (state.selectedOptionNumbers.has(mod.number)) practicalSelected += 1;
-      practicalGrid.appendChild(buildModCard(mod, { isClientReq: false, isFun: false }));
+      practicalGrid.appendChild(
+        buildModCard(mod, {
+          isClientReq: false,
+          isFun: false,
+          activeConflictsMap: activeConflictsMap,
+        })
+      );
     });
 
     const funGrid = byId("funModGrid");
@@ -1354,7 +1559,13 @@
     let funSelected = 0;
     state.funMods.forEach(function (mod) {
       if (state.selectedOptionNumbers.has(mod.number)) funSelected += 1;
-      funGrid.appendChild(buildModCard(mod, { isClientReq: false, isFun: true }));
+      funGrid.appendChild(
+        buildModCard(mod, {
+          isClientReq: false,
+          isFun: true,
+          activeConflictsMap: activeConflictsMap,
+        })
+      );
     });
 
     const clientCount = state.selectedContentNumbers.size;
@@ -1379,7 +1590,13 @@
     });
   }
 
-  // ==================== Tab 03: Server Monitor ====================
+  // ==================== タブ 03: サーバー稼働モニター ====================
+
+  /**
+   * サーバー稼働フェーズ識別子を日本語表示ラベルへ変換する。
+   * @param {string} phase フェーズ識別子
+   * @returns {string}
+   */
   function phaseLabel(phase) {
     switch (phase) {
       case "launching": return "起動・注入中";
@@ -1391,6 +1608,11 @@
     }
   }
 
+  /**
+   * サーバー稼働フェーズに対応するヘッダーステータスピルの CSS クラス名を返す。
+   * @param {string} phase フェーズ識別子
+   * @returns {string}
+   */
   function phasePillClass(phase) {
     switch (phase) {
       case "launching": return "is-launching";
@@ -1402,6 +1624,7 @@
     }
   }
 
+  /** サーバー監視タブのテレメトリ、ヘッダーピル、操作ボタンおよびカウントダウン表示を更新する。 */
   function renderServerMonitor() {
     const st = state.serverStatus;
     if (!st) return;
@@ -1470,7 +1693,9 @@
     }
   }
 
-  // ==================== Tab 04: Basic Settings ====================
+  // ==================== タブ 04: 基本設定 ====================
+
+  /** 現在の設定ドラフトを基本設定フォームの各入力欄へ反映する。 */
   function renderConfigForm() {
     const cfg = state.configDraft || state.config;
     if (!cfg) return;
@@ -1488,12 +1713,14 @@
     renderExeStatus();
   }
 
+  /** ループバック TCP 連携ポートの表示ラベルをタブバッジおよびログ見出しへ同期する。 */
   function renderBridgeLabels() {
     const activePort = state.config ? state.config.consolePatchPort : 7893;
     byId("conLoopbackPortLabel").textContent = "127.0.0.1:" + activePort;
     byId("tabConsoleBadge").textContent = "127.0.0.1:" + activePort;
   }
 
+  /** サーバー実行ファイルの検出状態および旧 `frida.dll` 警告帯を更新する。 */
   function renderExeStatus() {
     const exeChip = byId("exeExistsChip");
     const legacyChip = byId("legacyFridaChip");
@@ -1526,6 +1753,10 @@
     window.requestAnimationFrame(syncChatTextareaHeight);
   }
 
+  /**
+   * 基本設定フォームの入力値からバックエンド保存用の `AppConfig` オブジェクトを構築する。
+   * @returns {Record<string, unknown>}
+   */
   function buildConfigFromForm() {
     const base = state.config || {};
     const shippingExe = byId("cfgShippingExe").value.trim();
@@ -1547,6 +1778,10 @@
     };
   }
 
+  /**
+   * 選択中のマップ・試合ルール・MOD・ウォッチドッグ設定からサーバー起動要求を構築する。
+   * @returns {Record<string, unknown>}
+   */
   function buildLaunchRequest() {
     return {
       mapId: state.selectedMapId,
@@ -1557,6 +1792,13 @@
     };
   }
 
+  /**
+   * コンソールログまたはサーバーログの配列を単一行ログボックスへ描画し末尾へスクロールする。
+   * @param {string} containerId ログコンテナ要素 ID
+   * @param {Array<Record<string, any>>} entries ログエントリ一覧
+   * @param {string} emptyText 空時のプレースホルダー文言
+   * @param {boolean} isConsole 管理者コンソールログの場合 true
+   */
   function renderLogEntries(containerId, entries, emptyText, isConsole) {
     const box = byId(containerId);
     if (!box) return;
@@ -1595,9 +1837,11 @@
     box.scrollTop = box.scrollHeight;
   }
 
-  // ==================== Event Bindings ====================
+  // ==================== イベントバインド ====================
+
+  /** 画面上の全ボタン・フォーム入力・モーダルの DOM イベントリスナーを登録する。 */
   function bindEvents() {
-    // Custom frameless window controls
+    // カスタムフレームレスウィンドウ操作ボタン
     byId("btnWinMin").addEventListener("click", function () {
       callBackend("window_minimize").catch(function () {});
     });
@@ -1606,7 +1850,7 @@
       callBackend("window_close").catch(function () {});
     });
 
-    // Tabs
+    // タブ切替
     document.querySelectorAll(".nav-tab").forEach(function (btn) {
       btn.addEventListener("click", function () {
         switchTab(btn.getAttribute("data-tab"), false);
@@ -1618,7 +1862,7 @@
       byId("cfgShippingExe").focus();
     });
 
-    // Console operation tiles
+    // 管理者コンソール操作種別タイル
     document.querySelectorAll("[data-op]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         if (!state.consoleDraft) return;
@@ -1642,7 +1886,7 @@
       scheduleDraftSync(true);
     });
 
-    // Console dynamic form changes -> immediate sync
+    // 管理者コンソール選択系フォーム変更時の即時同期
     [
       "conTargetRole",
       "conCommandType",
@@ -1694,7 +1938,7 @@
       scheduleDraftSync(false);
     });
 
-    // Console submit
+    // 管理者コンソール送信ボタン
     byId("btnConsoleSubmit").addEventListener("click", async function () {
       if (state.submittingConsole) return;
       const req = buildConsoleActionRequest();
@@ -1735,7 +1979,7 @@
       }
     });
 
-    // Settings form inputs -> live draft sync
+    // 基本設定フォーム入力時のドラフト自動同期
     [
       "cfgShippingExe",
       "cfgPort1",
@@ -1814,7 +2058,7 @@
       }
     });
 
-    // Match rules
+    // 試合ルール入力
     [
       "ruleMaxPlayers",
       "ruleDaysBlizzard",
@@ -1857,7 +2101,9 @@
       showToast("選択中のMODをすべてクリアしました。", "warn");
     });
 
-    // Server Launch / Restart / Stop / Countdown
+    // サーバー起動・即時再起動・停止・カウントダウン制御
+
+    /** サーバー起動およびパッチ注入シーケンスをバックエンドへ要求する。 */
     async function triggerLaunch() {
       try {
         const req = buildLaunchRequest();
@@ -1874,6 +2120,7 @@
     byId("btnLaunchFromSetup").addEventListener("click", triggerLaunch);
     byId("btnMonLaunch").addEventListener("click", triggerLaunch);
 
+    /** 稼働中サーバーの即時再起動をバックエンドへ要求する。 */
     async function triggerRestart() {
       try {
         await callBackend("restart_server_now");
@@ -1883,6 +2130,7 @@
       }
     }
 
+    /** 稼働中サーバーの停止処理をバックエンドへ要求する。 */
     async function triggerStop() {
       try {
         await callBackend("stop_server");
@@ -1928,17 +2176,19 @@
       }
     });
 
-    // In-App License Modal
+    // アプリ内ライセンスモーダル
     const licenseBackdrop = byId("licenseModalBackdrop");
     const licenseTextEl = byId("licenseModalText");
     const closeLicenseBtn = byId("btnCloseLicenseModal");
 
+    /** ライセンス表示モーダルを閉じる。 */
     function closeLicenseModal() {
       if (!licenseBackdrop) return;
       licenseBackdrop.classList.remove("is-open");
       licenseBackdrop.setAttribute("aria-hidden", "true");
     }
 
+    /** ライセンス表示モーダルを開き、初回のみ埋め込みライセンス本文を取得する。 */
     async function openLicenseModal() {
       if (!licenseBackdrop || !licenseTextEl) return;
       licenseBackdrop.classList.add("is-open");
@@ -1972,6 +2222,7 @@
     });
   }
 
+  /** バックエンドから配信されるログおよびサーバー状態の Tauri イベントを購読する。 */
   async function subscribeTauriEvents() {
     if (!listen) return;
     await listen("dh://console-log", function (ev) {
@@ -2005,6 +2256,7 @@
     });
   }
 
+  /** アプリ起動時にドロップダウン初期化、イベント購読、初期スナップショット反映を実行する。 */
   async function init() {
     nbSelect.enhanceAll();
     bindEvents();
@@ -2021,6 +2273,7 @@
       state.practicalMods = snap.practicalMods || [];
       state.funMods = snap.funMods || [];
       state.conflictPairs = snap.conflictPairs || [];
+      rebuildLookupIndices();
       state.serverStatus = snap.serverStatus;
       state.consoleLogs = snap.consoleLogs || [];
       state.serverLogs = snap.serverLogs || [];

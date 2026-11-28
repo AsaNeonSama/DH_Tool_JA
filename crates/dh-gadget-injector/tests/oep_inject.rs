@@ -12,7 +12,8 @@ use dh_gadget_injector::consts::oep_inject::{
 };
 use dh_gadget_injector::oep_inject::{
     assemble_multi_dll_oep_stub, assemble_oep_stub, build_multi_stub_data, build_stub_data,
-    encode_abs_jmp_14, resolve_kernel32_apis, MultiDllStubHeader, RemoteStubData,
+    encode_abs_jmp_14, parse_stub_progress_header, resolve_kernel32_apis, MultiDllStubHeader,
+    RemoteStubData,
 };
 use dh_gadget_injector::InjectorError;
 
@@ -312,4 +313,53 @@ fn assembled_multi_dll_stub_obeys_abi_embeds_addresses_and_ends_with_oep_jmp() {
     let jmp_start = code.len() - OEP_PATCH_LEN;
     assert_eq!(code[jmp_start - 1], 0x5D);
     assert_eq!(&code[jmp_start..], &encode_abs_jmp_14(oep_addr));
+}
+
+#[test]
+fn oep_builders_reject_null_addresses_and_interior_nul_paths() {
+    let orig = [0x90u8; OEP_PATCH_LEN];
+    let ok_path = PathBuf::from(r"C:\test\mod.dll");
+    let nul_path = PathBuf::from("C:\\test\\bad\0.dll");
+
+    assert!(build_stub_data(0, 2, 3, orig, &ok_path).is_err());
+    assert!(build_stub_data(1, 0, 3, orig, &ok_path).is_err());
+    assert!(build_stub_data(1, 2, 0, orig, &ok_path).is_err());
+    assert!(build_stub_data(1, 2, 3, orig, &nul_path).is_err());
+
+    assert!(build_multi_stub_data(0, 2, 3, orig, std::slice::from_ref(&ok_path)).is_err());
+    assert!(build_multi_stub_data(1, 0, 3, orig, std::slice::from_ref(&ok_path)).is_err());
+    assert!(build_multi_stub_data(1, 2, 0, orig, std::slice::from_ref(&ok_path)).is_err());
+    assert!(build_multi_stub_data(1, 2, 3, orig, &[nul_path]).is_err());
+
+    assert!(assemble_oep_stub(0, 0x1000).is_err());
+    assert!(assemble_oep_stub(0x1000, 0).is_err());
+    assert!(assemble_multi_dll_oep_stub(0, 0x1000).is_err());
+    assert!(assemble_multi_dll_oep_stub(0x1000, 0).is_err());
+}
+
+#[test]
+fn parse_stub_progress_header_bounds_checks_and_decodes_slots() {
+    let mut buf: Vec<u8> = vec![0u8; MULTI_STUB_HEADER_SIZE];
+    buf[OFFSET_MULTI_COMPLETED_COUNT..OFFSET_MULTI_COMPLETED_COUNT + 4]
+        .copy_from_slice(&2u32.to_le_bytes());
+    buf[OFFSET_MULTI_STUB_FINISHED..OFFSET_MULTI_STUB_FINISHED + 4]
+        .copy_from_slice(&1u32.to_le_bytes());
+    buf[OFFSET_MULTI_LOADED_HANDLES..OFFSET_MULTI_LOADED_HANDLES + 8]
+        .copy_from_slice(&0x0000_7FF8_1111_0000u64.to_le_bytes());
+    buf[OFFSET_MULTI_LOADED_HANDLES + 8..OFFSET_MULTI_LOADED_HANDLES + 16]
+        .copy_from_slice(&0x0000_7FF8_2222_0000u64.to_le_bytes());
+
+    let parsed = parse_stub_progress_header(&buf, 2).expect("valid progress header");
+    assert_eq!(parsed.completed_count, 2);
+    assert!(parsed.stub_finished);
+    assert_eq!(
+        parsed.loaded_handles,
+        vec![0x0000_7FF8_1111_0000u64, 0x0000_7FF8_2222_0000u64]
+    );
+
+    assert!(parse_stub_progress_header(&buf[..MULTI_STUB_HEADER_SIZE - 1], 2).is_none());
+    assert!(parse_stub_progress_header(&buf, 0).is_none());
+    assert!(
+        parse_stub_progress_header(&buf, u32::try_from(MAX_INJECT_DLLS).unwrap() + 1).is_none()
+    );
 }

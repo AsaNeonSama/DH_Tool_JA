@@ -1,5 +1,6 @@
 use crate::structs::languages::AppMsg;
 
+/// Renders Japanese application-level configuration lifecycle notices.
 #[must_use]
 pub fn render(msg: &AppMsg<'_>) -> String {
     match msg {

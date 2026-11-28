@@ -99,6 +99,10 @@ pub const TRAMPOLINE_MAX_DISTANCE: usize = 0x6000_0000;
 /// Fallback allocation granularity (64 KiB) if `GetSystemInfo` returns zero.
 pub const DEFAULT_ALLOC_GRANULARITY: usize = 0x10000;
 
+/// Bitmask isolating the base Win32 page protection value (excluding modifier flags such as
+/// `PAGE_GUARD`, `PAGE_NOCACHE`, and `PAGE_WRITECOMBINE`).
+pub const PAGE_PROTECTION_BASE_MASK: u32 = 0xFF;
+
 /// x86-64 `call rel32` opcode (`0xE8`).
 pub const X64_CALL_REL32_OPCODE: u8 = 0xE8;
 

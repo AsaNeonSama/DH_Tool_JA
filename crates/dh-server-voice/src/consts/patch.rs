@@ -157,3 +157,16 @@ pub const WIN32_PATH_BUF_CAPACITY: usize = 512;
 
 /// Maximum UTF-16 buffer capacity for `GetModuleFileNameW`.
 pub const WIN32_PATH_BUF_MAX: usize = 32_768;
+
+/// Lowest plausible Windows x64 user-mode pointer address (`64 KiB` null-guard region).
+pub const MIN_USER_SPACE_ADDR: usize = 0x0001_0000;
+
+/// Highest canonical Windows x64 user-mode pointer address (`128 TiB - 1`).
+pub const MAX_USER_SPACE_ADDR: usize = 0x0000_7FFF_FFFF_FFFF;
+
+/// Total size of our trampoline staging payload inside the `4 KiB` `RX` page.
+pub const TRAMPOLINE_PAYLOAD_LEN: usize = 0x100;
+
+/// Number of detours installed on `DreadHungerServer-Win64-Shipping.exe`
+/// (`FSocketBSD::RecvFrom`, `FSocketBSD::Close`, `UNetConnection::ReceivedPacket`).
+pub const SERVER_DETOUR_COUNT: u8 = 3;

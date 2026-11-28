@@ -7,11 +7,13 @@ use crate::structs::languages::{
     LogCategoryCode, ModLabelCode, ResultBadgeCode, ServerMsg, ServerMsgCode,
 };
 
+/// Returns the currently active UI and log locale.
 #[must_use]
 pub fn active_locale() -> Locale {
     Locale::Ja
 }
 
+/// Renders a parameterized application-level message in the active locale.
 #[must_use]
 pub fn render_app(msg: &AppMsg<'_>) -> String {
     match active_locale() {
@@ -19,6 +21,7 @@ pub fn render_app(msg: &AppMsg<'_>) -> String {
     }
 }
 
+/// Returns the localized display label for a MOD or script code.
 #[must_use]
 pub fn mod_label(code: ModLabelCode) -> &'static str {
     match active_locale() {
@@ -26,6 +29,7 @@ pub fn mod_label(code: ModLabelCode) -> &'static str {
     }
 }
 
+/// Returns the optional localized description for a MOD code.
 #[must_use]
 pub fn mod_description(code: ModLabelCode) -> Option<&'static str> {
     match active_locale() {
@@ -33,6 +37,7 @@ pub fn mod_description(code: ModLabelCode) -> Option<&'static str> {
     }
 }
 
+/// Returns a static localized server supervisor or map label string.
 #[must_use]
 pub fn server_text(code: ServerMsgCode) -> &'static str {
     match active_locale() {
@@ -40,6 +45,7 @@ pub fn server_text(code: ServerMsgCode) -> &'static str {
     }
 }
 
+/// Renders a parameterized server supervisor message in the active locale.
 #[must_use]
 pub fn render_server(msg: &ServerMsg<'_>) -> String {
     match active_locale() {
@@ -47,6 +53,7 @@ pub fn render_server(msg: &ServerMsg<'_>) -> String {
     }
 }
 
+/// Returns the localized toast message for an Admin Console `ApiCode`.
 #[must_use]
 pub fn api_text(code: ApiCode) -> &'static str {
     match active_locale() {
@@ -54,6 +61,7 @@ pub fn api_text(code: ApiCode) -> &'static str {
     }
 }
 
+/// Returns the localized Admin Console log category badge label.
 #[must_use]
 pub fn log_category_text(code: LogCategoryCode) -> &'static str {
     match active_locale() {
@@ -61,6 +69,7 @@ pub fn log_category_text(code: LogCategoryCode) -> &'static str {
     }
 }
 
+/// Renders a localized Admin Console result status badge with optional error `suffix`.
 #[must_use]
 pub fn render_result_badge(code: ResultBadgeCode, suffix: &str) -> String {
     match active_locale() {
@@ -68,6 +77,7 @@ pub fn render_result_badge(code: ResultBadgeCode, suffix: &str) -> String {
     }
 }
 
+/// Returns a static localized Admin Console log detail phrase.
 #[must_use]
 pub fn console_detail_text(code: ConsoleLogDetailCode) -> &'static str {
     match active_locale() {
@@ -75,6 +85,7 @@ pub fn console_detail_text(code: ConsoleLogDetailCode) -> &'static str {
     }
 }
 
+/// Maps an internal English player role key to its localized display name.
 #[must_use]
 pub fn player_role_name(role_key: &str) -> Option<&'static str> {
     match active_locale() {
@@ -82,6 +93,7 @@ pub fn player_role_name(role_key: &str) -> Option<&'static str> {
     }
 }
 
+/// Maps a UE4 Blueprint class or inventory item path to its localized display name.
 #[must_use]
 pub fn actor_display_name(key: &str) -> Option<&'static str> {
     match active_locale() {
@@ -89,6 +101,7 @@ pub fn actor_display_name(key: &str) -> Option<&'static str> {
     }
 }
 
+/// Renders a structured in-game broadcast notice event in the active locale.
 #[must_use]
 pub fn render_broadcast(event: &BroadcastEvent<'_>) -> String {
     match active_locale() {
@@ -96,6 +109,7 @@ pub fn render_broadcast(event: &BroadcastEvent<'_>) -> String {
     }
 }
 
+/// Wraps `message` in locale-appropriate quotation marks for log output.
 #[must_use]
 pub fn quote_message(message: &str) -> String {
     match active_locale() {
@@ -103,6 +117,7 @@ pub fn quote_message(message: &str) -> String {
     }
 }
 
+/// Returns a static localized desktop GUI status or error message.
 #[must_use]
 pub fn gui_text(code: GuiMsgCode) -> &'static str {
     match active_locale() {
@@ -110,6 +125,7 @@ pub fn gui_text(code: GuiMsgCode) -> &'static str {
     }
 }
 
+/// Renders a parameterized desktop GUI message in the active locale.
 #[must_use]
 pub fn render_gui(msg: &GuiMsg<'_>) -> String {
     match active_locale() {

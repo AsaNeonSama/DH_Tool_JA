@@ -5,14 +5,18 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{mpsc, oneshot, MutexGuard as AsyncMutexGuard};
-use tokio::task::JoinHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::{save_config as persist_config_file, validate_app_config, AppConfig};
-use crate::consts::gui::{EMBEDDED_LICENSE_TEXT, EVENT_CONSOLE_LOG, EVENT_SERVER_STATE};
+use crate::consts::gui::{
+    EMBEDDED_LICENSE_TEXT, EVENT_CONSOLE_LOG, EVENT_SERVER_STATE, SUPERVISOR_EXIT_TIMEOUT_SECS,
+    SUPERVISOR_STOP_TIMEOUT_SECS,
+};
 use crate::gui::console::dispatch_admin_console_action;
 use crate::gui::state::{
-    build_validated_match_config, check_server_exe_status, normalize_picked_exe_path,
+    build_validated_match_config, check_server_exe_status, idle_server_monitor_state,
+    normalize_picked_exe_path,
 };
 use crate::gui::supervisor::run_gui_server_supervisor;
 use crate::languages;
@@ -29,6 +33,7 @@ use crate::structs::gui::{
 use crate::structs::languages::{GuiMsg, GuiMsgCode};
 use crate::structs::server::{LaunchPlan, MatchConfig};
 
+/// Creates a console log sink that persists records in shared state and emits `dh://console-log` events.
 fn build_gui_console_log_sink(app: AppHandle, state: GuiAppState) -> ConsoleLogSink {
     Arc::new(move |record: ConsoleLogRecord| {
         let entry: ConsoleLogEntryDto = state.push_console_log(record);
@@ -36,6 +41,7 @@ fn build_gui_console_log_sink(app: AppHandle, state: GuiAppState) -> ConsoleLogS
     })
 }
 
+/// Validates a launch request against the active `AppConfig` and constructs a `LaunchPlan`.
 fn build_launch_plan_from_state(
     state: &GuiAppState,
     request: &LaunchServerRequestDto,
@@ -59,11 +65,13 @@ fn build_launch_plan_from_state(
     Ok((config, plan))
 }
 
+/// Returns the complete initial GUI state snapshot for hydrating the frontend on startup.
 #[tauri::command]
 pub async fn get_initial_state(state: State<'_, GuiAppState>) -> Result<GuiSnapshot, String> {
     Ok(state.build_snapshot())
 }
 
+/// Persists the in-memory UI form draft received from the frontend.
 #[tauri::command]
 pub async fn sync_ui_draft(
     draft: UiSessionDraftDto,
@@ -74,6 +82,7 @@ pub async fn sync_ui_draft(
     Ok(())
 }
 
+/// Validates and saves `config` to `./launcher_config.json`, returning updated executable status.
 #[tauri::command]
 pub async fn save_config(
     config: AppConfig,
@@ -102,11 +111,13 @@ pub async fn save_config(
     })
 }
 
+/// Returns default `AppConfig` values without overwriting `./launcher_config.json`.
 #[tauri::command]
 pub async fn reset_default_config() -> Result<AppConfig, String> {
     Ok(AppConfig::default())
 }
 
+/// Opens a native Windows file picker for selecting the dedicated server `.exe`.
 #[tauri::command]
 pub async fn pick_server_executable(app: AppHandle) -> Result<Option<PickedFileDto>, String> {
     let (tx, rx): (
@@ -143,6 +154,7 @@ pub async fn pick_server_executable(app: AppHandle) -> Result<Option<PickedFileD
     }))
 }
 
+/// Executes an in-app Admin Console action over the loopback TCP bridge and emits its log entry.
 #[tauri::command]
 pub async fn execute_admin_console_action(
     request: AdminConsoleActionRequestDto,
@@ -155,6 +167,7 @@ pub async fn execute_admin_console_action(
     Ok(dispatch_admin_console_action(&bridge, &sink, &request).await)
 }
 
+/// Opens the current working directory containing runtime patch logs in the OS file explorer.
 #[tauri::command]
 pub async fn open_logs_folder(app: AppHandle) -> Result<(), String> {
     let cwd: PathBuf = std::env::current_dir()
@@ -168,18 +181,21 @@ pub async fn open_logs_folder(app: AppHandle) -> Result<(), String> {
         })
 }
 
+/// Clears all buffered in-app Admin Console log records.
 #[tauri::command]
 pub async fn clear_console_logs(state: State<'_, GuiAppState>) -> Result<(), String> {
     state.lock_shared().console_logs.clear();
     Ok(())
 }
 
+/// Clears all buffered server supervisor log records.
 #[tauri::command]
 pub async fn clear_server_logs(state: State<'_, GuiAppState>) -> Result<(), String> {
     state.lock_shared().server_logs.clear();
     Ok(())
 }
 
+/// Validates match settings, prepares JS/DLL injection plans, and spawns the server supervisor task.
 #[tauri::command]
 pub async fn launch_server(
     request: LaunchServerRequestDto,
@@ -260,6 +276,7 @@ pub async fn launch_server(
     Ok(snapshot)
 }
 
+/// Queues updated map, rule, and MOD selections for the active supervisor's next round.
 #[tauri::command]
 pub async fn update_next_round_plan(
     request: LaunchServerRequestDto,
@@ -289,6 +306,7 @@ pub async fn update_next_round_plan(
     Ok(languages::gui_text(GuiMsgCode::NextRoundPlanUpdated).to_string())
 }
 
+/// Signals the active supervisor to restart the dedicated server immediately.
 #[tauri::command]
 pub async fn restart_server_now(state: State<'_, GuiAppState>) -> Result<(), String> {
     let sup_slot: AsyncMutexGuard<'_, Option<ActiveSupervisorHandle>> =
@@ -302,6 +320,7 @@ pub async fn restart_server_now(state: State<'_, GuiAppState>) -> Result<(), Str
         .map_err(|_| languages::gui_text(GuiMsgCode::ServerNotRunning).to_string())
 }
 
+/// Cancels the post-match auto-restart countdown so the user can edit setup options.
 #[tauri::command]
 pub async fn cancel_countdown_for_reconfigure(state: State<'_, GuiAppState>) -> Result<(), String> {
     let sup_slot: AsyncMutexGuard<'_, Option<ActiveSupervisorHandle>> =
@@ -315,6 +334,7 @@ pub async fn cancel_countdown_for_reconfigure(state: State<'_, GuiAppState>) -> 
         .map_err(|_| languages::gui_text(GuiMsgCode::ServerNotRunning).to_string())
 }
 
+/// Stops the active server supervisor gracefully, aborting on timeout to prevent leaked tasks.
 #[tauri::command]
 pub async fn stop_server(app: AppHandle, state: State<'_, GuiAppState>) -> Result<(), String> {
     let existing: Option<ActiveSupervisorHandle> = {
@@ -334,16 +354,35 @@ pub async fn stop_server(app: AppHandle, state: State<'_, GuiAppState>) -> Resul
     let _: Result<(), tauri::Error> = app.emit(EVENT_SERVER_STATE, &snapshot);
 
     handle.cancel.cancel();
-    let _: Result<Result<(), tokio::task::JoinError>, tokio::time::error::Elapsed> =
-        tokio::time::timeout(std::time::Duration::from_secs(5), handle.task).await;
+    let abort_handle: AbortHandle = handle.task.abort_handle();
+    let wait_res: Result<Result<(), tokio::task::JoinError>, tokio::time::error::Elapsed> =
+        tokio::time::timeout(
+            std::time::Duration::from_secs(SUPERVISOR_STOP_TIMEOUT_SECS),
+            handle.task,
+        )
+        .await;
+    if wait_res.is_err() {
+        abort_handle.abort();
+        let stopped_snapshot: ServerMonitorStateDto = {
+            let mut guard: MutexGuard<'_, GuiSharedData> = state.lock_shared();
+            let last_log_file: Option<String> = guard.server_status.current_patch_log_file.clone();
+            let mut stopped: ServerMonitorStateDto = idle_server_monitor_state(&guard.config);
+            stopped.current_patch_log_file = last_log_file;
+            guard.server_status = stopped.clone();
+            stopped
+        };
+        let _: Result<(), tauri::Error> = app.emit(EVENT_SERVER_STATE, &stopped_snapshot);
+    }
     Ok(())
 }
 
+/// Returns the compile-time embedded repository `LICENSE` text for the offline modal.
 #[tauri::command]
 pub async fn get_license_text() -> Result<String, String> {
     Ok(EMBEDDED_LICENSE_TEXT.to_string())
 }
 
+/// Minimizes the frameless main Tauri window.
 #[tauri::command]
 pub async fn window_minimize(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
@@ -352,6 +391,7 @@ pub async fn window_minimize(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Shuts down active supervisor tasks and closes the frameless main window.
 #[tauri::command]
 pub async fn window_close(app: AppHandle, state: State<'_, GuiAppState>) -> Result<(), String> {
     shutdown_all_services(state.inner()).await;
@@ -361,7 +401,8 @@ pub async fn window_close(app: AppHandle, state: State<'_, GuiAppState>) -> Resu
     Ok(())
 }
 
-/// Gracefully shuts down any active game server supervisor on app exit.
+/// Gracefully shuts down any active game server supervisor on app exit, aborting if timed out so
+/// zero background tasks leak past process exit.
 pub async fn shutdown_all_services(state: &GuiAppState) {
     let existing_sup: Option<ActiveSupervisorHandle> = {
         let mut sup_slot: AsyncMutexGuard<'_, Option<ActiveSupervisorHandle>> =
@@ -370,7 +411,15 @@ pub async fn shutdown_all_services(state: &GuiAppState) {
     };
     if let Some(handle) = existing_sup {
         handle.cancel.cancel();
-        let _: Result<Result<(), tokio::task::JoinError>, tokio::time::error::Elapsed> =
-            tokio::time::timeout(std::time::Duration::from_secs(4), handle.task).await;
+        let abort_handle: AbortHandle = handle.task.abort_handle();
+        let wait_res: Result<Result<(), tokio::task::JoinError>, tokio::time::error::Elapsed> =
+            tokio::time::timeout(
+                std::time::Duration::from_secs(SUPERVISOR_EXIT_TIMEOUT_SECS),
+                handle.task,
+            )
+            .await;
+        if wait_res.is_err() {
+            abort_handle.abort();
+        }
     }
 }

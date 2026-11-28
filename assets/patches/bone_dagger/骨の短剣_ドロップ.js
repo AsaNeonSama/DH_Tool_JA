@@ -1,81 +1,44 @@
-// 骨の短剣モード (カスタムドロップテーブル)
-var base = Module.findBaseAddress('DreadHungerServer-Win64-Shipping.exe');
-var UDH_DropTable_GetGuaranteedDrops_addr = base.add(0xDC9010);
-var UDH_DropTable_GetRandomDrops_addr = base.add(0xDC9260);
-var FName_GetPlainNameString = new NativeFunction(base.add(0x11604F0), 'void', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var FMemory_Realloc = new NativeFunction(base.add(0x106C3D0), 'pointer', ['pointer', 'int64', 'int32'], { abi: 'win64', exceptions: 'propagate' });
-var UClass_GetPrivateStaticClass = new NativeFunction(base.add(0x11F02E0), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
-var StaticLoadObject = new NativeFunction(base.add(0x137B290), 'pointer', ['pointer', 'pointer', 'pointer', 'pointer', 'int32', 'pointer', 'int8', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var StaticFindObject = new NativeFunction(base.add(0x137AAA0), 'pointer', ['pointer', 'pointer', 'pointer', 'int8'], { abi: 'win64', exceptions: 'propagate' });
-function logInfo(Info) {
-    try {
-        var f = new File('output.log', 'a');
-        f.write('[Patches] ' + Info + '\n');
-        f.close();
-    } catch (e) {}
-}
+/**
+ * 骨の短剣モード（カスタムドロップテーブル）
+ * 人骨・死体・船長宝箱・金庫・武器庫クレート等のドロップテーブルを書き換え、
+ * 骨の短剣や武器の出現確率を調整する。
+ */
 
-function newFString(Length) {
-    var FString = Memory.alloc(16 + Length * 2);
-    FString.writePointer(FString.add(16));
-    FString.add(8).writeU32(0);
-    FString.add(12).writeU32(Length);
-    return FString;
-}
+// ============================================================================
+// 1. 定数・アドレス・オフセット・ネイティブ関数・状態変数
+// ============================================================================
 
-function getObjectName(UObject) {
-    if (UObject.isNull()) {
-        return '';
-    }
-    var NamePrivate = UObject.add(0x18);
-    var NameBuffer = newFString(100);
-    FName_GetPlainNameString(NamePrivate, NameBuffer);
-    var DataPtr = NameBuffer.readPointer();
-    if (DataPtr.isNull()) {
-        return '';
-    }
-    var text = DataPtr.readUtf16String();
-    return text ? text : '';
-}
+var MODULE_NAME = 'DreadHungerServer-Win64-Shipping.exe';
+var ANY_PACKAGE = ptr(0xFFFFFFFFFFFFFFFF);
 
-function arrayResize(Array, ElementSize, Num) {
-    var Allocator = Array.readPointer();
-    var NewOne = FMemory_Realloc(Allocator, Num * ElementSize, 0);
-    if (Num > 0 && NewOne.isNull()) {
-        return false;
-    }
-    Array.writePointer(NewOne);
-    Array.add(12).writeU32(Num);
-    return true;
-}
+var RVA_DROP_TABLE_GET_GUARANTEED_DROPS = 0xDC9010;
+var RVA_DROP_TABLE_GET_RANDOM_DROPS = 0xDC9260;
+var RVA_FNAME_GET_PLAIN_NAME_STRING = 0x11604F0;
+var RVA_FMEMORY_REALLOC = 0x106C3D0;
+var RVA_UCLASS_GET_PRIVATE_STATIC_CLASS = 0x11F02E0;
+var RVA_STATIC_LOAD_OBJECT = 0x137B290;
+var RVA_STATIC_FIND_OBJECT = 0x137AAA0;
 
-function arrayInit(Array, ElementSize, InitSize, MaxSize) {
-    Array.writePointer(ptr(0));
-    Array.add(8).writeU32(0);
-    Array.add(12).writeU32(0);
-    if (MaxSize > 0 && !arrayResize(Array, ElementSize, MaxSize)) {
-        return false;
-    }
-    Array.add(8).writeU32(InitSize);
-    return true;
-}
+var OFF_TARRAY_NUM = 0x8;
+var OFF_TARRAY_MAX = 0xC;
+var OFF_UOBJECT_NAME_PRIVATE = 0x18;
+var OFF_DROP_TABLE_ENTRIES = 0x40;
+var SIZEOF_DROP_TABLE_ENTRY = 40;
 
-function getArraySize(TArray) {
-    if (TArray.isNull()) {
-        return 0;
-    }
-    return TArray.add(8).readU32();
-}
-function getArrayItemAddr(TArray, size, index) {
-    var ArrNum = getArraySize(TArray);
-    if (index < 0 || index >= ArrNum)
-        return null;
-    var DataPtr = TArray.readPointer();
-    if (DataPtr.isNull())
-        return null;
-    return DataPtr.add(index * size);
-}
-var ItemTable = new Map([
+/*
+ * アイテム ID 一覧:
+ * 0: 拳
+ * 遠距離武器: 1: 拳銃 / 2: マスケット / 3: 弓 / 4: 銃パーツ
+ * 弾薬: 5: 弾丸 / 6: 矢
+ * 近接武器: 7: サーベル / 8: 斧 / 9: ピッケル / 10: 包丁 / 11: シャベル
+ * 素材: 12: 木材 / 13: 石 / 14: 鉄インゴット / 15: 釘 / 16: 鉛インゴット / 17: 石炭 / 18: 火薬 / 19: 腱 / 20: 毛皮 / 21: 薬草
+ * 回復: 22: 注射器 / 23: 解毒剤 / 24: アヘンチンキ
+ * 食料: 25: 生肉 / 26: 焼いた肉 / 27: 人肉 / 28: 骨の棍棒 / 29: 脂肪 / 30: シチュー / 31: お茶
+ * 道具: 32: 砥石 / 33: トラバサミ / 34: 望遠鏡 / 35: ランタン / 36: 石炭樽 / 37: 火薬樽 / 38: 毒薬 / 39: ニトログリセリン
+ * 鍵: 40: 骨の鍵 / 41: 船長の鍵
+ * その他: 42: 武器庫の暗証番号 / 43: 骨の短剣 / 44: クエスト
+ */
+var ITEM_TABLE = new Map([
     [0, '/Game/Blueprints/Inventory/Fists/BP_Fists_Inventory.BP_Fists_Inventory_C'],
     [1, '/Game/Blueprints/Inventory/Flintlock/BP_Flintlock_Inventory.BP_Flintlock_Inventory_C'],
     [2, '/Game/Blueprints/Inventory/Musket/BP_Musket_Inventory.BP_Musket_Inventory_C'],
@@ -120,22 +83,126 @@ var ItemTable = new Map([
     [41, '/Game/Blueprints/Inventory/LockPick/BP_CaptainsKey_Inventory.BP_CaptainsKey_Inventory_C'],
     [42, '/Game/Blueprints/Inventory/Armory/BP_Code_Inventory.BP_Code_Inventory_C'],
     [43, '/Game/Blueprints/Inventory/Totem/BP_BoneDagger_Inventory.BP_BoneDagger_Inventory_C'],
-    [44, '/Game/Blueprints/Inventory/Quest/BP_Quest_Inventory.BP_Quest_Inventory_C']
-/*
-アイテムID一覧:
-0: 拳
-遠距離武器: 1: 拳銃 / 2: マスケット / 3: 弓 / 4: 銃パーツ
-弾薬: 5: 弾丸 / 6: 矢
-近接武器: 7: サーベル / 8: 斧 / 9: ピッケル / 10: 包丁 / 11: シャベル
-素材: 12: 木材 / 13: 石 / 14: 鉄インゴット / 15: 釘 / 16: 鉛インゴット / 17: 石炭 / 18: 火薬 / 19: 腱 / 20: 毛皮 / 21: 薬草
-回復: 22: 注射器 / 23: 解毒剤 / 24: アヘンチンキ
-食料: 25: 生肉 / 26: 焼いた肉 / 27: 人肉 / 28: 骨の棍棒 / 29: 脂肪 / 30: シチュー / 31: お茶
-道具: 32: 砥石 / 33: トラバサミ / 34: 望遠鏡 / 35: ランタン / 36: 石炭樽 / 37: 火薬樽 / 38: 毒薬 / 39: ニトログリセリン
-鍵: 40: 骨の鍵 / 41: 船長の鍵
-その他: 42: 武器庫の暗証番号 / 43: 骨の短剣 / 44: クエスト
-*/
+    [44, '/Game/Blueprints/Inventory/Quest/BP_Quest_Inventory.BP_Quest_Inventory_C'],
 ]);
 
+/*
+ * 参照用ドロップテーブル名一覧:
+ * - DT_HumanSkeleton (人骨), DT_OfficerSkeleton (士官の人骨), DT_HumanCorpse (死体)
+ * - DT_CaptainsTrunk (船長宝箱), DT_StorageTrunk_Supplies (大物資箱), DT_StorageTrunk_Supplies_Low (小物資箱)
+ * - DT_ArmoryBox_Musket (武器庫クレート), DT_CoalSled (石炭ソリ), DT_CoalSled_High (大石炭ソリ)
+ * - DT_StorageTrunk_Ammo (弾薬箱), DT_StorageTrunk_Nitro (ニトロ箱), DT_StrongBox (金庫), DT_StrongBoxThrall (傀儡金庫)
+ * - DT_ShipCoalStorage (ボイラー室収納箱), DT_ShipStorage (船内収納箱), DT_Stove (ストーブ), DT_ShipBoiler (ボイラー), DT_MedicalSupplies (医療箱)
+ * - 死体剥ぎ取り系（Items の肉 ID は取得不可防止のため変更不可）:
+ *   DT_Cannibal (人肉=27), DT_Bear (生肉=25 x6), DT_Wolf (生肉=25 x3), DT_SealPrey (生肉=25 x1), DT_SmallPrey (ウサギ/ネズミ 生肉=25 x1)
+ */
+var CUSTOM_DROP_TABLES = new Map([
+    ['DT_HumanSkeleton', [ // 人骨
+        { Items: [], Weight: 30, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [], Weight: 10, GuaranteedSpawns: 0, MaximumSpawns: 3, StackSizeToSpawn: 1 },
+        { Items: [19], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [28], Weight: 20, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [24], Weight: 2, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        // 骨の短剣（重み 5 -> 5.6、約 +11%）
+        { Items: [43], Weight: 5.6, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+    ]],
+    ['DT_OfficerSkeleton', [ // 士官の人骨
+        { Items: [], Weight: 30, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [19], Weight: 8, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [28], Weight: 30, GuaranteedSpawns: 0, MaximumSpawns: 2, StackSizeToSpawn: 1 },
+        { Items: [7], Weight: 15, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        // 骨の短剣（重み 2 -> 2.2、約 +10%）
+        { Items: [43], Weight: 2.2, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [5], Weight: 8, GuaranteedSpawns: 0, MaximumSpawns: 3, StackSizeToSpawn: 1 },
+        { Items: [], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+    ]],
+    ['DT_HumanCorpse', [ // 死体
+        { Items: [27], Weight: 30, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [], Weight: 10, GuaranteedSpawns: 0, MaximumSpawns: 3, StackSizeToSpawn: 1 },
+        { Items: [], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 3, StackSizeToSpawn: 1 },
+        // 骨の短剣（重み 5 -> 5.6、約 +11%）
+        { Items: [43], Weight: 5.6, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [19], Weight: 4, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [28], Weight: 20, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [24], Weight: 2, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+    ]],
+    ['DT_CaptainsTrunk', [ // 船長宝箱
+        // 骨の短剣確率 25.0% -> 28.0%（約 +12%）
+        { Items: weightedItems([43], 7, [36, 22, 23], 6), Weight: 1, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [31], Weight: 1, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [33, 24, 20], Weight: 1, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [17, 35], Weight: 1, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+    ]],
+    ['DT_StrongBox', [ // 金庫
+        { Items: [4, 32, 22, 34, 9, 23], Weight: 30, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        // 骨の短剣確率 14.3% -> 16.3%（約 +14%）
+        { Items: weightedItems([43], 7, [17, 33, 20, 36, 24, 35], 6), Weight: 10, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [15, 18, 5], Weight: 3, GuaranteedSpawns: 0, MaximumSpawns: 5, StackSizeToSpawn: 1 },
+        { Items: [31, 26], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+    ]],
+    ['DT_StrongBoxThrall', [ // 金庫（傀儡）
+        // 骨の短剣確率 16.7% -> 18.9%（約 +13%）
+        { Items: weightedItems([43], 7, [4, 32, 22, 9, 23], 6), Weight: 30, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [17, 33, 20, 36, 24, 35, 34], Weight: 10, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+        { Items: [38, 37], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 5, StackSizeToSpawn: 1 },
+        { Items: [15, 18, 5], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 5, StackSizeToSpawn: 1 },
+        { Items: [31, 26], Weight: 5, GuaranteedSpawns: 0, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+    ]],
+    ['DT_ArmoryBox_Musket', [ // 武器庫クレート
+        { Items: [1, 2, 2, 3], Weight: 30, GuaranteedSpawns: 1, MaximumSpawns: 1, StackSizeToSpawn: 1 },
+    ]],
+]);
+
+var base = Module.findBaseAddress(MODULE_NAME);
+var UDH_DropTable_GetGuaranteedDrops_addr = base.add(RVA_DROP_TABLE_GET_GUARANTEED_DROPS);
+var UDH_DropTable_GetRandomDrops_addr = base.add(RVA_DROP_TABLE_GET_RANDOM_DROPS);
+
+var FName_GetPlainNameString = new NativeFunction(
+    base.add(RVA_FNAME_GET_PLAIN_NAME_STRING),
+    'void',
+    ['pointer', 'pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var FMemory_Realloc = new NativeFunction(
+    base.add(RVA_FMEMORY_REALLOC),
+    'pointer',
+    ['pointer', 'int64', 'int32'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var UClass_GetPrivateStaticClass = new NativeFunction(
+    base.add(RVA_UCLASS_GET_PRIVATE_STATIC_CLASS),
+    'pointer',
+    [],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var StaticLoadObject = new NativeFunction(
+    base.add(RVA_STATIC_LOAD_OBJECT),
+    'pointer',
+    ['pointer', 'pointer', 'pointer', 'pointer', 'int32', 'pointer', 'int8', 'pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var StaticFindObject = new NativeFunction(
+    base.add(RVA_STATIC_FIND_OBJECT),
+    'pointer',
+    ['pointer', 'pointer', 'pointer', 'int8'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+
+var patchedDropTables = new Map();
+
+// ============================================================================
+// 2. ヘルパー関数・フックハンドラ定義
+// ============================================================================
+
+/**
+ * 強化対象アイテムと通常アイテムを指定比率で展開した重み付きアイテム ID 配列を生成する。
+ * @param {number[]} boostedIds - 確率を引き上げるアイテム ID 配列
+ * @param {number} boostedWeight - 強化対象の繰り返し回数
+ * @param {number[]} baseIds - その他の候補アイテム ID 配列
+ * @param {number} baseWeight - 通常候補の繰り返し回数
+ * @returns {number[]} 展開済みアイテム ID 配列
+ */
 function weightedItems(boostedIds, boostedWeight, baseIds, baseWeight) {
     var list = [];
     for (var i = 0; i < boostedIds.length; i++) {
@@ -151,396 +218,248 @@ function weightedItems(boostedIds, boostedWeight, baseIds, baseWeight) {
     return list;
 }
 
-var CustomDropTables = {
-    "DT_HumanSkeleton" : [ // 人骨
-        {
-            "Items": [],
-            "Weight": 30, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [],
-            "Weight": 10, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 3, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [19],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [28],
-            "Weight": 20, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [24],
-            "Weight": 2, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [43], // 骨の短剣 (重み 5 -> 5.6、約+11%)
-            "Weight": 5.6, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-    ],
-    "DT_OfficerSkeleton" : [ // 士官の人骨
-        {
-            "Items": [],
-            "Weight": 30, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [19],
-            "Weight": 8, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [28],
-            "Weight": 30, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 2, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [7],
-            "Weight": 15, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [43], // 骨の短剣 (重み 2 -> 2.2、約+10%)
-            "Weight": 2.2, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [5],
-            "Weight": 8, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 3, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-    ],
-    "DT_HumanCorpse" : [ // 死体
-        {
-            "Items": [27],
-            "Weight": 30, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [],
-            "Weight": 10, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 3, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 3, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [43], // 骨の短剣 (重み 5 -> 5.6、約+11%)
-            "Weight": 5.6, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [19],
-            "Weight": 4, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [28],
-            "Weight": 20, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [24],
-            "Weight": 2, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-    ],
-    "DT_CaptainsTrunk" : [ // 船長宝箱
-        {
-            "Items": weightedItems([43], 7, [36, 22, 23], 6), // 骨の短剣確率 25.0% -> 28.0% (約+12%)
-            "Weight": 1, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [31],
-            "Weight": 1, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [33, 24, 20],
-            "Weight": 1, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [17, 35],
-            "Weight": 1, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-    ],
-    "DT_StrongBox" : [ // 金庫
-        {
-            "Items": [4, 32, 22, 34, 9, 23],
-            "Weight": 30, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": weightedItems([43], 7, [17, 33, 20, 36, 24, 35], 6), // 骨の短剣確率 14.3% -> 16.3% (約+14%)
-            "Weight": 10, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [15, 18, 5],
-            "Weight": 3, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 5, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [31, 26],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-    ],
-    "DT_StrongBoxThrall" : [ // 金庫(傀儡)
-        {
-            "Items": weightedItems([43], 7, [4, 32, 22, 9, 23], 6), // 骨の短剣確率 16.7% -> 18.9% (約+13%)
-            "Weight": 30, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [17, 33, 20, 36, 24, 35, 34],
-            "Weight": 10, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [38, 37],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 5, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [15, 18, 5],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 5, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-        {
-            "Items": [31, 26],
-            "Weight": 5, // 重み
-            "GuaranteedSpawns": 0, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-    ],
-    "DT_ArmoryBox_Musket" : [ // 武器庫クレート
-        {
-            "Items": [1, 2, 2, 3],
-            "Weight": 30, // 重み
-            "GuaranteedSpawns": 1, // 最小生成数
-            "MaximumSpawns": 1, // 最大生成数
-            "StackSizeToSpawn": 1 // スタック数
-        },
-    ],
-};
-/*
-参照用ドロップテーブル名一覧:
-- DT_HumanSkeleton (人骨), DT_OfficerSkeleton (士官の人骨), DT_HumanCorpse (死体)
-- DT_CaptainsTrunk (船長宝箱), DT_StorageTrunk_Supplies (大物資箱), DT_StorageTrunk_Supplies_Low (小物資箱)
-- DT_ArmoryBox_Musket (武器庫クレート), DT_CoalSled (石炭ソリ), DT_CoalSled_High (大石炭ソリ)
-- DT_StorageTrunk_Ammo (弾薬箱), DT_StorageTrunk_Nitro (ニトロ箱), DT_StrongBox (金庫), DT_StrongBoxThrall (傀儡金庫)
-- DT_ShipCoalStorage (ボイラー室収納箱), DT_ShipStorage (船内収納箱), DT_Stove (ストーブ), DT_ShipBoiler (ボイラー), DT_MedicalSupplies (医療箱)
-- 死体剥ぎ取り系 (Items の肉IDは取得不可防止のため変更不可):
-  DT_Cannibal (人肉=27), DT_Bear (生肉=25 x6), DT_Wolf (生肉=25 x3), DT_SealPrey (生肉=25 x1), DT_SmallPrey (ウサギ/ネズミ 生肉=25 x1)
-*/
-function loadClassByName(ClassName) {
-    return loadObjectByName(ClassName, UClass_GetPrivateStaticClass());
-}
-function findClassByName(ClassName) {
-    return findObjectByName(ClassName, UClass_GetPrivateStaticClass());
+/**
+ * 指定文字数分のバッファを持つ一時 FString を確保する。
+ * @param {number} length - 確保する UTF-16 文字数
+ * @returns {NativePointer} FString ポインタ
+ */
+function newFString(length) {
+    var fString = Memory.alloc(16 + length * 2);
+    fString.writePointer(fString.add(16));
+    fString.add(OFF_TARRAY_NUM).writeU32(0);
+    fString.add(OFF_TARRAY_MAX).writeU32(length);
+    return fString;
 }
 
-function loadObjectByName(ObjectName, Clazz) {
-    var Buffer = Memory.alloc((ObjectName.length + 1) * 2);
-    Buffer.writeUtf16String(ObjectName);
-    return StaticLoadObject(Clazz, ptr(0), Buffer, ptr(0), 0, ptr(0), 1, ptr(0));
-}
-
-function findObjectByName(ObjectName, Clazz) {
-    var Buffer = Memory.alloc((ObjectName.length + 1) * 2);
-    Buffer.writeUtf16String(ObjectName);
-    return StaticFindObject(Clazz, ptr(0xFFFFFFFFFFFFFFFF), Buffer, 0);
-}
-
-
-function getItemClass(ClassName) {
-    var Clazz = findClassByName(ClassName);
-    if (Clazz.isNull()) {
-        Clazz = loadClassByName(ClassName);
+/**
+ * UObject のプレーンなオブジェクト名を取得する。
+ * @param {NativePointer} uObject - 対象 UObject ポインタ
+ * @returns {string} オブジェクト名（取得不可時は空文字）
+ */
+function getObjectName(uObject) {
+    if (uObject.isNull()) {
+        return '';
     }
-    return Clazz;
+    var namePrivate = uObject.add(OFF_UOBJECT_NAME_PRIVATE);
+    var nameBuffer = newFString(100);
+    FName_GetPlainNameString(namePrivate, nameBuffer);
+    var dataPtr = nameBuffer.readPointer();
+    if (dataPtr.isNull()) {
+        return '';
+    }
+    var text = dataPtr.readUtf16String();
+    return text ? text : '';
 }
-var patchedDropTables = {};
 
-function applyCustomDropTable(DropTable) {
-    if (DropTable.isNull()) {
+/**
+ * TArray の確保容量を指定要素数へリサイズする。
+ * @param {NativePointer} arrayPtr - TArray ポインタ
+ * @param {number} elementSize - 1要素あたりのバイト数
+ * @param {number} num - 確保する要素数
+ * @returns {boolean} 成功した場合 true
+ */
+function arrayResize(arrayPtr, elementSize, num) {
+    var allocator = arrayPtr.readPointer();
+    var newBuf = FMemory_Realloc(allocator, num * elementSize, 0);
+    if (num > 0 && newBuf.isNull()) {
+        return false;
+    }
+    arrayPtr.writePointer(newBuf);
+    arrayPtr.add(OFF_TARRAY_MAX).writeU32(num);
+    return true;
+}
+
+/**
+ * 未初期化の TArray 構造体を指定サイズで初期化する。
+ * @param {NativePointer} arrayPtr - TArray ポインタ
+ * @param {number} elementSize - 1要素あたりのバイト数
+ * @param {number} initSize - 初期要素数
+ * @param {number} maxSize - 確保容量
+ * @returns {boolean} 成功した場合 true
+ */
+function arrayInit(arrayPtr, elementSize, initSize, maxSize) {
+    arrayPtr.writePointer(ptr(0));
+    arrayPtr.add(OFF_TARRAY_NUM).writeU32(0);
+    arrayPtr.add(OFF_TARRAY_MAX).writeU32(0);
+    if (maxSize > 0 && !arrayResize(arrayPtr, elementSize, maxSize)) {
+        return false;
+    }
+    arrayPtr.add(OFF_TARRAY_NUM).writeU32(initSize);
+    return true;
+}
+
+/**
+ * TArray の要素数を取得する。
+ * @param {NativePointer} tArray - TArray ポインタ
+ * @returns {number} 要素数
+ */
+function getArraySize(tArray) {
+    if (tArray.isNull()) {
+        return 0;
+    }
+    return tArray.add(OFF_TARRAY_NUM).readU32();
+}
+
+/**
+ * TArray 内の指定インデックス要素のアドレスを取得する。
+ * @param {NativePointer} tArray - TArray ポインタ
+ * @param {number} size - 1要素あたりのバイト数
+ * @param {number} index - 要素インデックス
+ * @returns {NativePointer|null} 要素アドレス（範囲外時は null）
+ */
+function getArrayItemAddr(tArray, size, index) {
+    var arrNum = getArraySize(tArray);
+    if (index < 0 || index >= arrNum) {
+        return null;
+    }
+    var dataPtr = tArray.readPointer();
+    if (dataPtr.isNull()) {
+        return null;
+    }
+    return dataPtr.add(index * size);
+}
+
+/**
+ * 指定クラスに属する UObject をパス名から動的ロードする。
+ * @param {string} objectName - オブジェクトパス
+ * @param {NativePointer} clazz - 対象 UClass ポインタ
+ * @returns {NativePointer} ロードされた UObject（失敗時は NULL）
+ */
+function loadObjectByName(objectName, clazz) {
+    var buffer = Memory.alloc((objectName.length + 1) * 2);
+    buffer.writeUtf16String(objectName);
+    return StaticLoadObject(clazz, ptr(0), buffer, ptr(0), 0, ptr(0), 1, ptr(0));
+}
+
+/**
+ * 指定クラスに属する既存 UObject をパス名で検索する。
+ * @param {string} objectName - オブジェクトパス
+ * @param {NativePointer} clazz - 対象 UClass ポインタ
+ * @returns {NativePointer} 見つかった UObject（未発見時は NULL）
+ */
+function findObjectByName(objectName, clazz) {
+    var buffer = Memory.alloc((objectName.length + 1) * 2);
+    buffer.writeUtf16String(objectName);
+    return StaticFindObject(clazz, ANY_PACKAGE, buffer, 0);
+}
+
+/**
+ * アイテムクラスパスから UClass ポインタを取得する（未ロード時は動的ロード）。
+ * @param {string} className - ブループリントクラスパス
+ * @returns {NativePointer} UClass ポインタ（失敗時は NULL）
+ */
+function getItemClass(className) {
+    var staticClass = UClass_GetPrivateStaticClass();
+    if (staticClass.isNull()) {
+        return ptr(0);
+    }
+    var clazz = findObjectByName(className, staticClass);
+    if (clazz.isNull()) {
+        clazz = loadObjectByName(className, staticClass);
+    }
+    return clazz;
+}
+
+/**
+ * 対象 UDH_DropTable がカスタム定義に一致する場合、ドロップエントリ配列を上書きする。
+ * @param {NativePointer} dropTable - 対象 UDH_DropTable ポインタ
+ */
+function applyCustomDropTable(dropTable) {
+    if (dropTable.isNull()) {
         return;
     }
-    var ObjectName = getObjectName(DropTable);
-    if (!CustomDropTables.hasOwnProperty(ObjectName)) {
+    var objectName = getObjectName(dropTable);
+    var customDropTable = CUSTOM_DROP_TABLES.get(objectName);
+    if (!customDropTable) {
         return;
     }
-    var Table = DropTable.add(0x40);
-    var CustomDropTable = CustomDropTables[ObjectName];
-    var Length = CustomDropTable.length;
-    var TableKey = DropTable.toString();
-    var CurrentDataKey = Table.readPointer().toString();
-    if (patchedDropTables[TableKey] === CurrentDataKey && Table.add(8).readU32() === Length) {
+    var table = dropTable.add(OFF_DROP_TABLE_ENTRIES);
+    var length = customDropTable.length;
+    var tableKey = dropTable.toString();
+    var currentDataKey = table.readPointer().toString();
+    if (patchedDropTables.get(tableKey) === currentDataKey && table.add(OFF_TARRAY_NUM).readU32() === length) {
         return;
     }
 
-    // TArray変更前に全アイテムの UClass* を事前解決
-    var ResolvedEntries = [];
-    for (var i = 0; i < Length; i++) {
-        var InventoryInfo = CustomDropTable[i];
-        var ResolvedItems = [];
-        for (var j = 0; j < InventoryInfo.Items.length; j++) {
-            var ItemName = ItemTable.get(InventoryInfo.Items[j]);
-            if (!ItemName) {
-                continue;
+    // TArray 変更前に全アイテムの UClass* を事前解決する（重複 ID は同一呼び出し内でキャッシュ）
+    var localClassCache = new Map();
+    var resolvedEntries = [];
+    for (var i = 0; i < length; i++) {
+        var inventoryInfo = customDropTable[i];
+        var resolvedItems = [];
+        for (var j = 0; j < inventoryInfo.Items.length; j++) {
+            var itemId = inventoryInfo.Items[j];
+            var itemClass = localClassCache.get(itemId);
+            if (!itemClass) {
+                var itemName = ITEM_TABLE.get(itemId);
+                if (!itemName) {
+                    continue;
+                }
+                itemClass = getItemClass(itemName);
+                localClassCache.set(itemId, itemClass);
             }
-            var ItemClass = getItemClass(ItemName);
-            if (!ItemClass.isNull()) {
-                ResolvedItems.push(ItemClass);
+            if (!itemClass.isNull()) {
+                resolvedItems.push(itemClass);
             }
         }
-        ResolvedEntries.push({
-            Info: InventoryInfo,
-            Items: ResolvedItems,
+        resolvedEntries.push({
+            Info: inventoryInfo,
+            Items: resolvedItems,
         });
     }
 
-    if (!arrayResize(Table, 40, Length)) {
+    if (!arrayResize(table, SIZEOF_DROP_TABLE_ENTRY, length)) {
         return;
     }
-    Table.add(8).writeU32(Length);
-    for (var k = 0; k < Length; k++) {
-        var InventoryList = getArrayItemAddr(Table, 40, k);
-        if (InventoryList === null) {
+    table.add(OFF_TARRAY_NUM).writeU32(length);
+    for (var k = 0; k < length; k++) {
+        var inventoryList = getArrayItemAddr(table, SIZEOF_DROP_TABLE_ENTRY, k);
+        if (inventoryList === null) {
             continue;
         }
-        var Entry = ResolvedEntries[k];
-        var EntryInfo = Entry.Info;
-        var EntryItems = Entry.Items;
+        var entry = resolvedEntries[k];
+        var entryInfo = entry.Info;
+        var entryItems = entry.Items;
 
-        var List = InventoryList;
-        var Weight = InventoryList.add(0x10);
-        var GuaranteedSpawns = InventoryList.add(0x14);
-        var MaximumSpawns = InventoryList.add(0x18);
-        var StackSizeToSpawn = InventoryList.add(0x1C);
+        inventoryList.add(0x10).writeFloat(entryInfo.Weight);
+        inventoryList.add(0x14).writeU32(entryInfo.GuaranteedSpawns);
+        inventoryList.add(0x18).writeU32(entryInfo.MaximumSpawns);
+        inventoryList.add(0x1C).writeU32(entryInfo.StackSizeToSpawn);
+        inventoryList.add(0x20).writeU64(0); // CurrentSpawns / パディング
 
-        Weight.writeFloat(EntryInfo.Weight);
-        MaximumSpawns.writeU32(EntryInfo.MaximumSpawns);
-        StackSizeToSpawn.writeU32(EntryInfo.StackSizeToSpawn);
-        GuaranteedSpawns.writeU32(EntryInfo.GuaranteedSpawns);
-        InventoryList.add(0x20).writeU64(0); // CurrentSpawns / パディング
-
-        var ItemNum = EntryItems.length;
-        if (!arrayInit(List, 8, ItemNum, ItemNum)) {
+        var itemNum = entryItems.length;
+        if (!arrayInit(inventoryList, 8, itemNum, itemNum)) {
             continue;
         }
-        for (var m = 0; m < ItemNum; m++) {
-            var itemSlot = getArrayItemAddr(List, 8, m);
+        for (var m = 0; m < itemNum; m++) {
+            var itemSlot = getArrayItemAddr(inventoryList, 8, m);
             if (itemSlot !== null) {
-                itemSlot.writePointer(EntryItems[m]);
+                itemSlot.writePointer(entryItems[m]);
             }
         }
     }
 
-    patchedDropTables[TableKey] = Table.readPointer().toString();
+    patchedDropTables.set(tableKey, table.readPointer().toString());
 }
 
+/**
+ * ドロップテーブル参照前にカスタムドロップ定義を適用する。
+ * @param {InvocationArguments} args - 関数引数（args[0]: UDH_DropTable）
+ */
+function onDropTableAccessEnter(args) {
+    try {
+        applyCustomDropTable(args[0]);
+    } catch (e) {}
+}
+
+// ============================================================================
+// 3. フック適用
+// ============================================================================
+
 Interceptor.attach(UDH_DropTable_GetGuaranteedDrops_addr, {
-    onEnter: function (args) {
-        try {
-            applyCustomDropTable(args[0]);
-        } catch (e) {}
-    },
+    onEnter: onDropTableAccessEnter,
 });
 
 Interceptor.attach(UDH_DropTable_GetRandomDrops_addr, {
-    onEnter: function (args) {
-        try {
-            applyCustomDropTable(args[0]);
-        } catch (e) {}
-    },
+    onEnter: onDropTableAccessEnter,
 });

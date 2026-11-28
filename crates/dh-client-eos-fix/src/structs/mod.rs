@@ -7,4 +7,6 @@ pub use patch::{
     PostUpdateUriResetSpec, SetLobbyAttributesMaxLenSpec, SetUriStartTimeTrampolineSpec,
     TrampolineError,
 };
+#[cfg(windows)]
+pub use patch::{OwnedVirtualPage, VirtualProtectGuard};
 pub use proxy::ProxyExportSpec;
