@@ -1,12 +1,16 @@
 <div align="center">
 
-<a id="dh-tool-ja"></a>
+<a id="top"></a>
 
-<img alt="DH_Tool_JA バナー" src="./public/readme_pic.avif" width="100%">
+<img alt="バナー" src="./public/readme_pic.avif" width="100%">
 
-<h1>DH_Tool_JA</h1>
-
-<p><b>アサネオン</b> / <b>Build With Antigravity</b></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/author_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./public/author_light.svg">
+    <img alt="アサネオン / Build With Antigravity" src="./public/author_light.svg" width="420">
+  </picture>
+</p>
 
 <p align="center">
   <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases"><img src="https://img.shields.io/badge/Releases-dist.zip-1e6bff?style=flat-square" alt="Releases"></a>
@@ -42,11 +46,17 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><img src="./public/icons/author.svg" width="16" height="16" alt=""> <b>作者</b></nobr></td>
-    <td><b>アサネオン</b> / <b>Build With Antigravity</b></td>
+    <td><img src="./public/icons/author.svg" width="16" height="16" alt=""> <b>作者</b></td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./public/author_dark.svg">
+        <source media="(prefers-color-scheme: light)" srcset="./public/author_light.svg">
+        <img alt="アサネオン / Build With Antigravity" src="./public/author_light.svg" width="280">
+      </picture>
+    </td>
   </tr>
   <tr>
-    <td><nobr><img src="./public/icons/license.svg" width="16" height="16" alt=""> <b>ライセンス</b></nobr></td>
+    <td><img src="./public/icons/license.svg" width="16" height="16" alt=""> <b>ライセンス</b></td>
     <td><a href="./LICENSE"><b>DH_Tool_JA Custom Source-Available Non-Commercial License</b></a></td>
   </tr>
 </tbody>
@@ -55,7 +65,7 @@
 > [!IMPORTANT]
 > **注記**：本ソフトウェアのパッケージ内には本ライセンスが含まれています。ソフトウェア本体のみを配布する場合、本ライセンスを別途配布する必要はありません。ダウンロードした時点で、本ライセンスの内容を承知し同意したものとみなされます。
 
-<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="contents"></a>
 
@@ -72,15 +82,15 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><img src="./public/icons/voice.svg" width="16" height="16" alt=""> <b>独自音声クライアント</b></nobr></td>
+    <td><img src="./public/icons/voice.svg" width="16" height="16" alt=""> <b>独自音声クライアント</b></td>
     <td>独自音声サーバー用のクライアント機能。</td>
   </tr>
   <tr>
-    <td><nobr><img src="./public/icons/fix.svg" width="16" height="16" alt=""> <b>再接続・ポート不具合修正</b></nobr></td>
+    <td><img src="./public/icons/fix.svg" width="16" height="16" alt=""> <b>再接続・ポート不具合修正</b></td>
     <td>ゲーム標準の切断後再接続に失敗する不具合の修正、およびサーバー連続開局時にポートを変更して起動し直す必要があった問題の修正。</td>
   </tr>
   <tr>
-    <td><nobr><img src="./public/icons/console.svg" width="16" height="16" alt=""> <b>UE コンソール有効化</b></nobr></td>
+    <td><img src="./public/icons/console.svg" width="16" height="16" alt=""> <b>UE コンソール有効化</b></td>
     <td>UE コンソール有効化プログラム。読み込み後、<kbd>F10</kbd> キーから <code>open &lt;ip&gt;:&lt;port&gt;</code> コマンドで対象サーバーへ素早く接続可能（詳細は <a href="./assets/client_fix/client_console/COMMANDS.md">COMMANDS.md</a> を参照）。</td>
   </tr>
 </tbody>
@@ -97,25 +107,25 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><img src="./public/icons/voice.svg" width="16" height="16" alt=""> <b>独自音声サーバー</b></nobr></td>
+    <td><img src="./public/icons/voice.svg" width="16" height="16" alt=""> <b>独自音声サーバー</b></td>
     <td>独自音声サーバー用のサーバー側機能。</td>
   </tr>
   <tr>
-    <td><nobr><img src="./public/icons/mods.svg" width="16" height="16" alt=""> <b>サーバー単体 MOD 各種</b></nobr></td>
+    <td><img src="./public/icons/mods.svg" width="16" height="16" alt=""> <b>サーバー単体 MOD 各種</b></td>
     <td>サーバー側のみの読み込みで利用できる複数の実用系・バラエティ系 MOD（詳細はソフトウェア内部を参照）。</td>
   </tr>
   <tr>
-    <td><nobr><img src="./public/icons/spell.svg" width="16" height="16" alt=""> <b>新スキルコンテンツ MOD</b></nobr></td>
+    <td><img src="./public/icons/spell.svg" width="16" height="16" alt=""> <b>新スキルコンテンツ MOD</b></td>
     <td>クライアント側の <code>DH_TotemSpells_Client_p.pak</code> および <code>DH_TotemSpells_Client_p.sig</code> と連携して動作する新スキルコンテンツ MOD。</td>
   </tr>
   <tr>
-    <td><nobr><img src="./public/icons/shield.svg" width="16" height="16" alt=""> <b>デフォルト読み込み MOD</b></nobr></td>
+    <td><img src="./public/icons/shield.svg" width="16" height="16" alt=""> <b>デフォルト読み込み MOD</b></td>
     <td>デフォルトで自動読み込みされるゲーム進行補助 MOD（ネットワーク接続強化、スペルチャージ修正、食人鬼の登攀能力強化、プレイヤー切断通知）。</td>
   </tr>
 </tbody>
 </table>
 
-<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="voice-server"></a>
 
@@ -125,11 +135,15 @@
 > 公式の音声サービスは現在 **EOS（Epic Online Services）** を経由していますが、将来的に提供終了となる可能性があります。
 > 本機能はその終了後に備えた代替選択肢であり、公式サービスが停止していない場合は使用しなくても構いません。なお、本機能は現在もさらなる改善およびテストを進めている段階です。
 
-<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="usage"></a>
 
 ## <img src="./public/icons/rocket.svg" width="20" height="20" alt=""> 使い方
+
+> [!WARNING]
+> **注意（旧コミュニティ版 `Patches` 付き MOD サーバーをご利用の場合）**：以前にコミュニティから配布された、`Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` 配下に `Patches` を含む MOD 版を使用している場合は、`Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` 内のファイルをバックアップしたうえで削除し、[公式オリジナルサーバーファイル（Google Drive）](https://drive.google.com/file/d/1Nkk0RSHosRKIn8dsu6OkkjQXerrHHebH/view?usp=sharing) をダウンロード・展開して、中に入っている 3 つのファイルを `Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` に配置してください。
+> この手順を行わずに起動すると、**バージョンの異なる 2 つの Frida が同時にインジェクションを競合し、サーバーがクラッシュする可能性があります**。なお、どうしてもこの手順を行いたくない場合は、[`assets/patches`](./assets/patches) および [`assets/advanced_content/server/totem_spells`](./assets/advanced_content/server/totem_spells) から互換ファイルを見つけることができます。
 
 <table width="100%">
 <thead>
@@ -141,22 +155,22 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><b>1. 配布物の取得</b></nobr></td>
+    <td><b>1. 配布物の取得</b></td>
     <td><code>dist.zip</code></td>
     <td><a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases">Releases</a> から <code>dist.zip</code> をダウンロードして展開します。</td>
   </tr>
   <tr>
-    <td><nobr><b>2. クライアント起動</b></nobr></td>
+    <td><b>2. クライアント起動</b></td>
     <td><code>DH_ClientLauncher_JA.exe</code></td>
     <td><code>Dread Hunger</code> のゲームルートディレクトリに配置して起動します。</td>
   </tr>
   <tr>
-    <td><nobr><b>3. サーバー起動</b></nobr></td>
+    <td><b>3. サーバー起動</b></td>
     <td><code>DH_ServerLauncher_JA.exe</code></td>
     <td><code>Dread Hunger\WindowsServer</code> に配置して起動します。</td>
   </tr>
   <tr>
-    <td><nobr><b>4. 新スキル MOD</b></nobr><br><sub>（使用する場合）</sub></td>
+    <td><b>4. 新スキル MOD</b><br><sub>（使用する場合）</sub></td>
     <td><code>DH_TotemSpells_Client_p.pak</code><br><code>DH_TotemSpells_Client_p.sig</code></td>
     <td>新スキル用のクライアント必須ファイルです。使用する場合は <code>Dread Hunger\DreadHunger\Content\Paks\~mods</code> に配置し、<code>DH_ServerLauncher_JA.exe</code> から対応する MOD を読み込んで使用してください。</td>
   </tr>
@@ -166,7 +180,7 @@
 > [!TIP]
 > **注記（Hamachi を利用する場合）**：[Hamachi](https://www.vpn.net/) を使用してプレイする場合、`DH_ServerLauncher_JA.exe` でサーバーを起動した後、自身に割り当てられた Hamachi のプライベート仮想ネットワーク IP（通常は `25.x.x.x`）と、`DH_ServerLauncher_JA.exe` に表示されたポートを、ゲーム内の出航で組み合わせて入力し、ゲームへ接続してください。
 
-<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="development"></a>
 
@@ -187,12 +201,20 @@ cargo build --release -p dh-server-voice -p dh-client-voice
 cargo build --release -p dh-server-launcher -p dh-client-launcher
 ```
 
-<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 ---
 
 <div align="center">
 
-<sub><b>DH_Tool_JA</b> — アサネオン / Build With Antigravity · <a href="./LICENSE">DH_Tool_JA Custom Source-Available Non-Commercial License</a></sub>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/author_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./public/author_light.svg">
+    <img alt="アサネオン / Build With Antigravity" src="./public/author_light.svg" width="300">
+  </picture>
+</p>
+
+<sub><a href="./LICENSE">DH_Tool_JA Custom Source-Available Non-Commercial License</a></sub>
 
 </div>

@@ -42,48 +42,48 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><code>open &lt;IP:ポート&gt;</code></nobr></td>
-    <td><nobr><code>open 127.0.0.1:7895</code></nobr></td>
+    <td><code>open &lt;IP:ポート&gt;</code></td>
+    <td><code>open 127.0.0.1:7895</code></td>
     <td><b>指定した専用サーバーへ直接接続</b>（IPv4／ドメイン＋ポート対応）</td>
   </tr>
   <tr>
-    <td><nobr><code>open &lt;マップ名&gt;</code></nobr></td>
-    <td><nobr><code>open Expanse_Persistent</code></nobr></td>
+    <td><code>open &lt;マップ名&gt;</code></td>
+    <td><code>open Expanse_Persistent</code></td>
     <td><b>ローカルソロでマップを読み込む</b>（ロビーからそのままソロ探索・検証へ移行）</td>
   </tr>
   <tr>
-    <td><nobr><code>disconnect</code></nobr></td>
-    <td><nobr><code>disconnect</code></nobr></td>
+    <td><code>disconnect</code></td>
+    <td><code>disconnect</code></td>
     <td>現在のサーバー接続を切断し、メインメニュー／ロビーへ戻る</td>
   </tr>
   <tr>
-    <td><nobr><code>reconnect</code></nobr></td>
-    <td><nobr><code>reconnect</code></nobr></td>
+    <td><code>reconnect</code></td>
+    <td><code>reconnect</code></td>
     <td>直前に接続していたサーバーアドレスへ再接続する</td>
   </tr>
   <tr>
-    <td><nobr><code>cancel</code></nobr></td>
-    <td><nobr><code>cancel</code></nobr></td>
+    <td><code>cancel</code></td>
+    <td><code>cancel</code></td>
     <td>現在進行中の接続またはマップ遷移リクエストをキャンセルする</td>
   </tr>
   <tr>
-    <td><nobr><code>RestartLevel</code></nobr></td>
-    <td><nobr><code>RestartLevel</code></nobr></td>
+    <td><code>RestartLevel</code></td>
+    <td><code>RestartLevel</code></td>
     <td>現在のローカルマップをリセットして再読み込みする（ロビー／ソロ時有効）</td>
   </tr>
   <tr>
-    <td><nobr><code>SwitchLevel &lt;URL&gt;</code></nobr></td>
-    <td><nobr><code>SwitchLevel 127.0.0.1:7895</code></nobr></td>
+    <td><code>SwitchLevel &lt;URL&gt;</code></td>
+    <td><code>SwitchLevel 127.0.0.1:7895</code></td>
     <td>指定サーバーまたはローカルマップへ切り替える（<code>open</code> と同等）</td>
   </tr>
   <tr>
-    <td><nobr><code>LocalTravel &lt;マップ名&gt;</code></nobr></td>
-    <td><nobr><code>LocalTravel MenuLobby</code></nobr></td>
+    <td><code>LocalTravel &lt;マップ名&gt;</code></td>
+    <td><code>LocalTravel MenuLobby</code></td>
     <td>ローカル環境でマップを切り替える</td>
   </tr>
   <tr>
-    <td><nobr><code>quit</code> / <code>exit</code></nobr></td>
-    <td><nobr><code>quit</code></nobr></td>
+    <td><code>quit</code> / <code>exit</code></td>
+    <td><code>quit</code></td>
     <td>ゲームクライアントを即時終了する</td>
   </tr>
 </tbody>
@@ -100,23 +100,23 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><code>MenuLobby</code></nobr></td>
+    <td><code>MenuLobby</code></td>
     <td>ロビー埠頭（Dock）</td>
   </tr>
   <tr>
-    <td><nobr><code>Expanse_Persistent</code></nobr></td>
+    <td><code>Expanse_Persistent</code></td>
     <td>広漠（The Expanse）</td>
   </tr>
   <tr>
-    <td><nobr><code>Approach_Persistent</code></nobr></td>
+    <td><code>Approach_Persistent</code></td>
     <td>山頂（The Approach）</td>
   </tr>
   <tr>
-    <td><nobr><code>Departure_Persistent</code></nobr></td>
+    <td><code>Departure_Persistent</code></td>
     <td>出航（Departure）</td>
   </tr>
   <tr>
-    <td><nobr><code>TutorialMission</code></nobr></td>
+    <td><code>TutorialMission</code></td>
     <td>チュートリアル（Tutorial）</td>
   </tr>
 </tbody>
@@ -140,22 +140,22 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><code>ShowDebug</code></nobr></td>
-    <td><nobr><code>ShowDebug</code></nobr></td>
+    <td><code>ShowDebug</code></td>
+    <td><code>ShowDebug</code></td>
     <td><b>左上のリアルタイム HUD デバッグパネルを切替</b>。自身のワールド座標 <code>Location: X=... Y=... Z=...</code>、向き <code>Rotation: P=... Y=... R=...</code>、速度・移動状態を表示。再度 <code>ShowDebug</code> または <b><code>ShowDebug None</code></b> で非表示</td>
   </tr>
   <tr>
-    <td><nobr><code>ShowDebug &lt;カテゴリ&gt;</code></nobr></td>
-    <td><nobr><code>ShowDebug Camera</code></nobr></td>
+    <td><code>ShowDebug &lt;カテゴリ&gt;</code></td>
+    <td><code>ShowDebug Camera</code></td>
     <td>指定デバッグ表示の切替／重ね表示：<code>Camera</code>（カメラ座標・FOV）、<code>Physics</code>（物理・速度）、<code>Input</code>（入力）、<code>Bones</code>（ボーン）、<code>Animation</code>（アニメーション）、<code>Collision</code>（コリジョン）、<code>Reset</code>（リセット）</td>
   </tr>
   <tr>
-    <td><nobr><code>DisplayAllLocation &lt;クラス名&gt;</code></nobr></td>
+    <td><code>DisplayAllLocation &lt;クラス名&gt;</code></td>
     <td><code>DisplayAllLocation DH_HumanCharacter</code></td>
     <td><b>指定クラスの全オブジェクトのワールド XYZ 座標を画面 HUD に常時リアルタイム表示</b>。よく使うクラス：<code>DH_HumanCharacter</code>（人間キャラ）、<code>DH_Warship</code>（戦船）、<code>DH_Character</code>（人間／動物／食人鬼すべて）</td>
   </tr>
   <tr>
-    <td><nobr><code>DisplayAllRotation &lt;クラス名&gt;</code></nobr></td>
+    <td><code>DisplayAllRotation &lt;クラス名&gt;</code></td>
     <td><code>DisplayAllRotation DH_HumanCharacter</code></td>
     <td>指定クラスの全オブジェクトの向き（回転角）を画面 HUD に常時リアルタイム表示</td>
   </tr>
@@ -165,33 +165,33 @@
     <td>指定オブジェクトのプロパティ値を画面 HUD でリアルタイム監視（例：<code>CurrentHealth</code>、<code>Hunger</code>、<code>Warmth</code>）</td>
   </tr>
   <tr>
-    <td><nobr><code>DisplayClear</code></nobr></td>
-    <td><nobr><code>DisplayClear</code></nobr></td>
+    <td><code>DisplayClear</code></td>
+    <td><code>DisplayClear</code></td>
     <td><code>DisplayAll*</code> で有効化した常駐座標／プロパティ表示をすべて消去</td>
   </tr>
   <tr>
-    <td><nobr><code>GetAllLocation &lt;クラス名&gt;</code></nobr></td>
+    <td><code>GetAllLocation &lt;クラス名&gt;</code></td>
     <td><code>GetAllLocation DH_HumanCharacter</code></td>
     <td>指定クラスの全オブジェクトの現在座標をコンソール履歴へ一括出力</td>
   </tr>
   <tr>
-    <td><nobr><code>GetAllRotation &lt;クラス名&gt;</code></nobr></td>
+    <td><code>GetAllRotation &lt;クラス名&gt;</code></td>
     <td><code>GetAllRotation DH_HumanCharacter</code></td>
     <td>指定クラスの全オブジェクトの現在の向きをコンソール履歴へ一括出力</td>
   </tr>
   <tr>
-    <td><nobr><code>ToggleDebugCamera</code></nobr></td>
-    <td><nobr><code>ToggleDebugCamera</code></nobr></td>
+    <td><code>ToggleDebugCamera</code></td>
+    <td><code>ToggleDebugCamera</code></td>
     <td>フリーデバッグカメラを切替（キャラから離れて自由飛行し、カメラ座標および照準先の座標・距離・マテリアルを画面表示）。再入力で復帰</td>
   </tr>
   <tr>
     <td><code>BugItGo &lt;X&gt; &lt;Y&gt; &lt;Z&gt; &lt;Pitch&gt; &lt;Yaw&gt; &lt;Roll&gt;</code></td>
-    <td><nobr><code>BugItGo 0 0 500 0 0 0</code></nobr></td>
+    <td><code>BugItGo 0 0 500 0 0 0</code></td>
     <td>指定したワールド座標・向きへ即座にテレポート（<code>ShowDebug</code>／<code>GetAllLocation</code> で取得した座標と併用）</td>
   </tr>
   <tr>
-    <td><nobr><code>ShowHUD</code></nobr></td>
-    <td><nobr><code>ShowHUD</code></nobr></td>
+    <td><code>ShowHUD</code></td>
+    <td><code>ShowHUD</code></td>
     <td>ゲーム内 HUD の表示／非表示を切替</td>
   </tr>
 </tbody>
@@ -224,17 +224,17 @@
 <tbody>
   <tr>
     <td><code>GiveInventory &lt;アイテム表示名&gt; &lt;数量&gt;</code></td>
-    <td><nobr><code>GiveInventory Coal 5</code></nobr></td>
+    <td><code>GiveInventory Coal 5</code></td>
     <td>指定アイテムをインベントリへ付与（上記の言語仕様を参照）</td>
   </tr>
   <tr>
-    <td><nobr><code>GiveBackpack</code></nobr></td>
-    <td><nobr><code>GiveBackpack</code></nobr></td>
+    <td><code>GiveBackpack</code></td>
+    <td><code>GiveBackpack</code></td>
     <td>バックパックを付与（インベントリ枠を拡張）</td>
   </tr>
   <tr>
     <td><code>AddFuel &lt;数量&gt; &lt;アイテム名&gt;</code></td>
-    <td><nobr><code>AddFuel 5 Coal</code></nobr></td>
+    <td><code>AddFuel 5 Coal</code></td>
     <td>船のボイラーへ燃料を追加</td>
   </tr>
 </tbody>
@@ -252,53 +252,53 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><code>SetIsThrall &lt;0|1&gt;</code></nobr></td>
-    <td><nobr><code>SetIsThrall 1</code></nobr></td>
+    <td><code>SetIsThrall &lt;0|1&gt;</code></td>
+    <td><code>SetIsThrall 1</code></td>
     <td>自身の傀儡（スロール）状態を切替（<code>1</code> 有効／<code>0</code> 解除）</td>
   </tr>
   <tr>
-    <td><nobr><code>ForceThrall</code></nobr><br><nobr><code>ForceSurvivor</code></nobr></td>
-    <td><nobr><code>ForceThrall</code></nobr></td>
+    <td><code>ForceThrall</code><br><code>ForceSurvivor</code></td>
+    <td><code>ForceThrall</code></td>
     <td>自身を強制的に傀儡／生存者へ変更</td>
   </tr>
   <tr>
-    <td><nobr><code>SetHunger &lt;数値&gt;</code></nobr></td>
-    <td><nobr><code>SetHunger 100</code></nobr></td>
+    <td><code>SetHunger &lt;数値&gt;</code></td>
+    <td><code>SetHunger 100</code></td>
     <td>満腹度（空腹値）を設定</td>
   </tr>
   <tr>
-    <td><nobr><code>SetWarmth &lt;数値&gt;</code></nobr></td>
-    <td><nobr><code>SetWarmth 100</code></nobr></td>
+    <td><code>SetWarmth &lt;数値&gt;</code></td>
+    <td><code>SetWarmth 100</code></td>
     <td>体温を設定</td>
   </tr>
   <tr>
-    <td><nobr><code>SetSanity &lt;数値&gt;</code></nobr></td>
-    <td><nobr><code>SetSanity 100</code></nobr></td>
+    <td><code>SetSanity &lt;数値&gt;</code></td>
+    <td><code>SetSanity 100</code></td>
     <td>正気度を設定</td>
   </tr>
   <tr>
-    <td><nobr><code>SetIsCannibal &lt;数値&gt;</code></nobr></td>
-    <td><nobr><code>SetIsCannibal 1.0</code></nobr></td>
+    <td><code>SetIsCannibal &lt;数値&gt;</code></td>
+    <td><code>SetIsCannibal 1.0</code></td>
     <td>食人度を設定（<code>0</code>〜<code>1</code>）</td>
   </tr>
   <tr>
-    <td><nobr><code>SetSpellCharge &lt;数値&gt;</code></nobr></td>
-    <td><nobr><code>SetSpellCharge 100</code></nobr></td>
+    <td><code>SetSpellCharge &lt;数値&gt;</code></td>
+    <td><code>SetSpellCharge 100</code></td>
     <td>トーテム呪文のチャージ量を設定</td>
   </tr>
   <tr>
-    <td><nobr><code>ResetSpellCooldowns</code></nobr></td>
-    <td><nobr><code>ResetSpellCooldowns</code></nobr></td>
+    <td><code>ResetSpellCooldowns</code></td>
+    <td><code>ResetSpellCooldowns</code></td>
     <td>すべての呪文クールダウンを即時リセット</td>
   </tr>
   <tr>
     <td><code>TakeDamage &lt;ダメージ&gt; &lt;遅延秒&gt;</code></td>
-    <td><nobr><code>TakeDamage 25 0</code></nobr></td>
+    <td><code>TakeDamage 25 0</code></td>
     <td>自身に指定ダメージを適用</td>
   </tr>
   <tr>
-    <td><nobr><code>Spectate</code></nobr></td>
-    <td><nobr><code>Spectate</code></nobr></td>
+    <td><code>Spectate</code></td>
+    <td><code>Spectate</code></td>
     <td>観戦モードへ切り替え</td>
   </tr>
 </tbody>
@@ -316,53 +316,53 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr><code>SetTOD &lt;時刻&gt;</code></nobr></td>
-    <td><nobr><code>SetTOD 12</code></nobr></td>
+    <td><code>SetTOD &lt;時刻&gt;</code></td>
+    <td><code>SetTOD 12</code></td>
     <td>現在時刻を設定（<code>0</code>〜<code>24</code>。例：<code>12</code> 正午／<code>0</code> 深夜）</td>
   </tr>
   <tr>
-    <td><nobr><code>AdvanceDate</code></nobr></td>
-    <td><nobr><code>AdvanceDate</code></nobr></td>
+    <td><code>AdvanceDate</code></td>
+    <td><code>AdvanceDate</code></td>
     <td>日数を 1 日進める</td>
   </tr>
   <tr>
-    <td><nobr><code>SetBlizzardIntensity &lt;強度&gt;</code></nobr></td>
-    <td><nobr><code>SetBlizzardIntensity 0.8</code></nobr></td>
+    <td><code>SetBlizzardIntensity &lt;強度&gt;</code></td>
+    <td><code>SetBlizzardIntensity 0.8</code></td>
     <td>暴風雪の強度を設定（<code>0</code> 停止〜<code>1</code> 最大）</td>
   </tr>
   <tr>
-    <td><nobr><code>AIIgnoreMe &lt;0|1&gt;</code></nobr></td>
-    <td><nobr><code>AIIgnoreMe 1</code></nobr></td>
+    <td><code>AIIgnoreMe &lt;0|1&gt;</code></td>
+    <td><code>AIIgnoreMe 1</code></td>
     <td>野生動物と食人鬼が自分を無視するように設定</td>
   </tr>
   <tr>
-    <td><nobr><code>ShipEscaped</code></nobr></td>
-    <td><nobr><code>ShipEscaped</code></nobr></td>
+    <td><code>ShipEscaped</code></td>
+    <td><code>ShipEscaped</code></td>
     <td>船の脱出イベントを発火</td>
   </tr>
   <tr>
-    <td><nobr><code>AllowLobbyStart</code></nobr></td>
-    <td><nobr><code>AllowLobbyStart</code></nobr></td>
+    <td><code>AllowLobbyStart</code></td>
+    <td><code>AllowLobbyStart</code></td>
     <td>ロビーからの直接試合開始を許可</td>
   </tr>
   <tr>
-    <td><nobr><code>SetMaxPlayers &lt;人数&gt;</code></nobr><br><nobr><code>SetNumberOfThralls &lt;人数&gt;</code></nobr></td>
-    <td><nobr><code>SetMaxPlayers 8</code></nobr></td>
+    <td><code>SetMaxPlayers &lt;人数&gt;</code><br><code>SetNumberOfThralls &lt;人数&gt;</code></td>
+    <td><code>SetMaxPlayers 8</code></td>
     <td>最大プレイヤー数／傀儡人数を変更</td>
   </tr>
   <tr>
-    <td><nobr><code>EndMatch &lt;0|1&gt;</code></nobr></td>
-    <td><nobr><code>EndMatch 1</code></nobr></td>
+    <td><code>EndMatch &lt;0|1&gt;</code></td>
+    <td><code>EndMatch 1</code></td>
     <td>試合決着を発火（<code>1</code> 船員勝利／<code>0</code> 傀儡勝利）</td>
   </tr>
   <tr>
-    <td><nobr><code>DisplayMatchEndMessage</code></nobr><br><nobr><code>ShowPreGameInstructions</code></nobr></td>
-    <td><nobr><code>ShowPreGameInstructions</code></nobr></td>
+    <td><code>DisplayMatchEndMessage</code><br><code>ShowPreGameInstructions</code></td>
+    <td><code>ShowPreGameInstructions</code></td>
     <td>決着メッセージ／開始前ガイド画面を表示</td>
   </tr>
   <tr>
-    <td><nobr><code>SetAllowAchievements &lt;0|1&gt;</code></nobr></td>
-    <td><nobr><code>SetAllowAchievements 1</code></nobr></td>
+    <td><code>SetAllowAchievements &lt;0|1&gt;</code></td>
+    <td><code>SetAllowAchievements 1</code></td>
     <td>実績許可フラグを切替</td>
   </tr>
 </tbody>
@@ -396,53 +396,53 @@
     <td>照準の前方に指定 Actor を召喚（下記の召喚全表およびパス解説を参照）</td>
   </tr>
   <tr>
-    <td><nobr><code>Slomo &lt;倍率&gt;</code></nobr></td>
-    <td><nobr><code>Slomo 1.45</code></nobr></td>
+    <td><code>Slomo &lt;倍率&gt;</code></td>
+    <td><code>Slomo 1.45</code></td>
     <td>ワールドの時間速度を変更（<code>1</code> 通常、<code>1.45</code> 加速、<code>0.5</code> スロー）</td>
   </tr>
   <tr>
-    <td><nobr><code>God</code></nobr></td>
-    <td><nobr><code>God</code></nobr></td>
+    <td><code>God</code></td>
+    <td><code>God</code></td>
     <td>無敵モードの切替</td>
   </tr>
   <tr>
-    <td><nobr><code>Fly</code> / <code>Ghost</code> / <code>Walk</code></nobr></td>
-    <td><nobr><code>Fly</code></nobr></td>
+    <td><code>Fly</code> / <code>Ghost</code> / <code>Walk</code></td>
+    <td><code>Fly</code></td>
     <td>飛行／壁抜け飛行／通常歩行へ復帰</td>
   </tr>
   <tr>
-    <td><nobr><code>Teleport</code></nobr></td>
-    <td><nobr><code>Teleport</code></nobr></td>
+    <td><code>Teleport</code></td>
+    <td><code>Teleport</code></td>
     <td>照準先へ瞬時移動</td>
   </tr>
   <tr>
-    <td><nobr><code>ChangeSize &lt;倍率&gt;</code></nobr></td>
-    <td><nobr><code>ChangeSize 2</code></nobr></td>
+    <td><code>ChangeSize &lt;倍率&gt;</code></td>
+    <td><code>ChangeSize 2</code></td>
     <td>キャラクターの体型倍率を変更（<code>ChangeSize 1</code> で復元）</td>
   </tr>
   <tr>
-    <td><nobr><code>DamageTarget &lt;ダメージ&gt;</code></nobr><br><nobr><code>DestroyTarget</code></nobr></td>
-    <td><nobr><code>DestroyTarget</code></nobr></td>
+    <td><code>DamageTarget &lt;ダメージ&gt;</code><br><code>DestroyTarget</code></td>
+    <td><code>DestroyTarget</code></td>
     <td>照準対象へダメージ付与／<b>照準先の召喚オブジェクトを直接削除</b></td>
   </tr>
   <tr>
-    <td><nobr><code>PlayersOnly</code> / <code>Pause</code></nobr></td>
-    <td><nobr><code>PlayersOnly</code></nobr></td>
+    <td><code>PlayersOnly</code> / <code>Pause</code></td>
+    <td><code>PlayersOnly</code></td>
     <td>AI・物理・アニメーションを凍結／ローカルワールドを一時停止</td>
   </tr>
   <tr>
-    <td><nobr><code>SetName &lt;表示名&gt;</code></nobr><br><nobr><code>FOV &lt;角度&gt;</code></nobr></td>
-    <td><nobr><code>SetName Allen Iverson</code></nobr></td>
+    <td><code>SetName &lt;表示名&gt;</code><br><code>FOV &lt;角度&gt;</code></td>
+    <td><code>SetName Allen Iverson</code></td>
     <td>現在のプレイヤー名を変更／視野角（FOV）を変更</td>
   </tr>
   <tr>
-    <td><nobr><code>ViewSelf</code></nobr><br><nobr><code>ViewActor &lt;名称&gt;</code></nobr><br><nobr><code>ViewClass &lt;クラス名&gt;</code></nobr></td>
-    <td><nobr><code>ViewSelf</code></nobr></td>
+    <td><code>ViewSelf</code><br><code>ViewActor &lt;名称&gt;</code><br><code>ViewClass &lt;クラス名&gt;</code></td>
+    <td><code>ViewSelf</code></td>
     <td>自分の視点へ戻す／指定オブジェクトまたはクラスへ視点切替</td>
   </tr>
   <tr>
-    <td><nobr><code>EnableCheats</code></nobr></td>
-    <td><nobr><code>EnableCheats</code></nobr></td>
+    <td><code>EnableCheats</code></td>
+    <td><code>EnableCheats</code></td>
     <td><code>CheatManager</code> を手動生成（通常はロビー入場時に自動有効化済み）</td>
   </tr>
 </tbody>
@@ -456,74 +456,99 @@
 
 ### 4.2 船および船体パーツ
 
+<sub>ロビー未ロード時は各項目下段の「完全パス」を <code>Summon </code> の後にそのまま貼り付けてください。</sub>
+
 <table width="100%">
 <thead>
   <tr>
-    <th width="22%" align="left">説明</th>
-    <th width="28%" align="left">短縮名</th>
-    <th width="50%" align="left">完全パス（ロビー未ロード時は <code>Summon </code> の後にそのまま貼付）</th>
+    <th width="42%" align="left">説明</th>
+    <th width="58%" align="left">短縮名</th>
   </tr>
 </thead>
 <tbody>
   <tr>
-    <td><nobr>航行可能な戦船（完全版）</nobr></td>
+    <td><b>航行可能な戦船（完全版）</b></td>
     <td><code>BP_Warship_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_Warship.BP_Warship_C</code></td>
   </tr>
   <tr>
-    <td><nobr>ロビー停泊版の戦船</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_Warship.BP_Warship_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>ロビー停泊版の戦船</b></td>
     <td><code>BP_Warship_Docked_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_Warship_Docked.BP_Warship_Docked_C</code></td>
   </tr>
   <tr>
-    <td><nobr>船のボイラー</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_Warship_Docked.BP_Warship_Docked_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>船のボイラー</b></td>
     <td><code>BP_WarshipBoiler_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_WarshipBoiler.BP_WarshipBoiler_C</code></td>
   </tr>
   <tr>
-    <td><nobr>舵輪（ヘルム）</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_WarshipBoiler.BP_WarshipBoiler_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>舵輪（ヘルム）</b></td>
     <td><code>BP_WarshipHelm_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_WarshipHelm.BP_WarshipHelm_C</code></td>
   </tr>
   <tr>
-    <td><nobr>船鐘（ベル）</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_WarshipHelm.BP_WarshipHelm_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>船鐘（ベル）</b></td>
     <td><code>BP_Bell_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_Bell.BP_Bell_C</code></td>
   </tr>
   <tr>
-    <td><nobr>ボイラー圧力計</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_Bell.BP_Bell_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>ボイラー圧力計</b></td>
     <td><code>BP_ShipsGauge_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_ShipsGauge.BP_ShipsGauge_C</code></td>
   </tr>
   <tr>
-    <td><nobr>ボイラー排気口</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_ShipsGauge.BP_ShipsGauge_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>ボイラー排気口</b></td>
     <td><code>BP_BoilerVent_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_BoilerVent.BP_BoilerVent_C</code></td>
   </tr>
   <tr>
-    <td><nobr>マスト縄梯子</nobr><br><nobr>見張り台縄梯子</nobr></td>
-    <td><code>BP_Rigging_C</code><br><code>BP_CrowsNestRigging_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_Rigging.BP_Rigging_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_BoilerVent.BP_BoilerVent_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>救命ボート（収納付き）</nobr></td>
+    <td><b>マスト縄梯子／見張り台縄梯子</b></td>
+    <td><code>BP_Rigging_C</code> / <code>BP_CrowsNestRigging_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_Rigging.BP_Rigging_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>救命ボート（収納付き）</b></td>
     <td><code>BP_LifebOat_Storage_Empty_C</code></td>
-    <td><code>/Game/Blueprints/Environment/EnvironmentContianers/BP_LifebOat_Storage_Empty.BP_LifebOat_Storage_Empty_C</code></td>
   </tr>
   <tr>
-    <td><nobr>船体／甲板／隔壁の破損穴</nobr></td>
-    <td><code>BP_HullBreach_C</code><br><code>BP_FloorBreach_C</code><br><code>BP_WallBreach_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_HullBreach.BP_HullBreach_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/EnvironmentContianers/BP_LifebOat_Storage_Empty.BP_LifebOat_Storage_Empty_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>イギリス国旗</nobr><br><nobr>小型国旗</nobr></td>
-    <td><code>BP_BritishFlag_C</code><br><code>BP_BritishFlag_Small_C</code></td>
-    <td><code>/Game/Environment/Blueprints/Flag/BP_BritishFlag.BP_BritishFlag_C</code></td>
+    <td><b>船体／甲板／隔壁の破損穴</b></td>
+    <td><code>BP_HullBreach_C</code> / <code>BP_FloorBreach_C</code> / <code>BP_WallBreach_C</code></td>
   </tr>
   <tr>
-    <td><nobr>船尾旗（01〜08）</nobr></td>
-    <td><code>BP_SternFlag_01_C</code> 〜<br><code>BP_SternFlag_08_C</code></td>
-    <td><code>/Game/Blueprints/Ship/Customization/Flags/BP_SternFlag_01.BP_SternFlag_01_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_HullBreach.BP_HullBreach_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>イギリス国旗／小型国旗</b></td>
+    <td><code>BP_BritishFlag_C</code> / <code>BP_BritishFlag_Small_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Environment/Blueprints/Flag/BP_BritishFlag.BP_BritishFlag_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>船尾旗（01〜08）</b></td>
+    <td><code>BP_SternFlag_01_C</code> 〜 <code>BP_SternFlag_08_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/Customization/Flags/BP_SternFlag_01.BP_SternFlag_01_C</code></sub></td>
   </tr>
 </tbody>
 </table>
@@ -533,66 +558,87 @@
 <table width="100%">
 <thead>
   <tr>
-    <th width="22%" align="left">説明</th>
-    <th width="28%" align="left">短縮名</th>
-    <th width="50%" align="left">完全パス</th>
+    <th width="42%" align="left">説明</th>
+    <th width="58%" align="left">短縮名</th>
   </tr>
 </thead>
 <tbody>
   <tr>
-    <td><nobr>捕鯨基地の廃屋（03〜06）</nobr></td>
-    <td><code>BP_SM_DerelictBuilding_03_C</code><br>〜 <code>06_C</code></td>
-    <td><code>/Game/Environment/Kits/WhalingStation/Blueprints/BP_SM_DerelictBuilding_03.BP_SM_DerelictBuilding_03_C</code></td>
+    <td><b>捕鯨基地の廃屋（03〜06）</b></td>
+    <td><code>BP_SM_DerelictBuilding_03_C</code> 〜 <code>06_C</code></td>
   </tr>
   <tr>
-    <td><nobr>探検家のテント</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Environment/Kits/WhalingStation/Blueprints/BP_SM_DerelictBuilding_03.BP_SM_DerelictBuilding_03_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>探検家のテント</b></td>
     <td><code>BP_ExployersTent_C</code></td>
-    <td><code>/Game/Environment/Placeholders/Structures/BP_ExployersTent.BP_ExployersTent_C</code></td>
   </tr>
   <tr>
-    <td><nobr>作業台</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Environment/Placeholders/Structures/BP_ExployersTent.BP_ExployersTent_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>作業台</b></td>
     <td><code>BP_WorkBench_C</code></td>
-    <td><code>/Game/Blueprints/Game/Crafting/BP_WorkBench.BP_WorkBench_C</code></td>
   </tr>
   <tr>
-    <td><nobr>ストーブ（大／小／暖炉）</nobr></td>
-    <td><code>BP_Stove_C</code><br><code>BP_Stove_Small_C</code><br><code>BP_Stove_Fireplace_C</code></td>
-    <td><code>/Game/Blueprints/Game/Crafting/BP_Stove.BP_Stove_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Game/Crafting/BP_WorkBench.BP_WorkBench_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>焚き火</nobr></td>
+    <td><b>ストーブ（大／小／暖炉）</b></td>
+    <td><code>BP_Stove_C</code> / <code>BP_Stove_Small_C</code> / <code>BP_Stove_Fireplace_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Game/Crafting/BP_Stove.BP_Stove_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>焚き火</b></td>
     <td><code>BP_Campfire_C</code></td>
-    <td><code>/Game/Blueprints/Environment/BP_Campfire.BP_Campfire_C</code></td>
   </tr>
   <tr>
-    <td><nobr>傀儡トーテム</nobr><br><nobr>ウェンディゴトーテム</nobr></td>
-    <td><code>BP_Totem_C</code><br><code>BP_Totem_Wendigo_C</code></td>
-    <td><code>/Game/Blueprints/Game/Totems/BP_Totem.BP_Totem_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/BP_Campfire.BP_Campfire_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>武器庫の扉</nobr><br><nobr>ダイヤル錠</nobr></td>
-    <td><code>BP_ArmoryDoor_C</code><br><code>BP_ArmoryLockWheel_C</code></td>
-    <td><code>/Game/Environment/Blueprints/Doors/BP_ArmoryDoor.BP_ArmoryDoor_C</code></td>
+    <td><b>傀儡トーテム／ウェンディゴトーテム</b></td>
+    <td><code>BP_Totem_C</code> / <code>BP_Totem_Wendigo_C</code></td>
   </tr>
   <tr>
-    <td><nobr>営倉の扉／船員室の扉</nobr><br><nobr>船長室の扉／雪原の木扉</nobr></td>
-    <td><code>BP_BrigDoor_C</code><br><code>BP_CrewDoor_C</code><br><code>BP_FancyDoor_C</code><br><code>BP_Door_Snow_C</code></td>
-    <td><code>/Game/Environment/Blueprints/Doors/BP_BrigDoor.BP_BrigDoor_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Game/Totems/BP_Totem.BP_Totem_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>氷壁（1〜3）</nobr><br><nobr>爆破可能な氷壁</nobr></td>
-    <td><code>BP_IceWall_C</code><br><code>BP_IceWall_2_C</code><br><code>BP_IceWall_3_C</code><br><code>BP_DestructibleIceWall_C</code></td>
-    <td><code>/Game/Environment/Blueprints/IceWall/BP_IceWall.BP_IceWall_C</code></td>
+    <td><b>武器庫の扉／ダイヤル錠</b></td>
+    <td><code>BP_ArmoryDoor_C</code> / <code>BP_ArmoryLockWheel_C</code></td>
   </tr>
   <tr>
-    <td><nobr>流氷（大／中／小）</nobr></td>
-    <td><code>BP_PackIceSheet_Large_C</code><br><code>Medium_C</code> / <code>Small_C</code></td>
-    <td><code>/Game/Environment/Blueprints/PackIce/BP_PackIceSheet_Large.BP_PackIceSheet_Large_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Environment/Blueprints/Doors/BP_ArmoryDoor.BP_ArmoryDoor_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>登攀可能な岩壁</nobr></td>
+    <td><b>営倉の扉／船員室の扉／船長室の扉／雪原の木扉</b></td>
+    <td><code>BP_BrigDoor_C</code> / <code>BP_CrewDoor_C</code><br><code>BP_FancyDoor_C</code> / <code>BP_Door_Snow_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Environment/Blueprints/Doors/BP_BrigDoor.BP_BrigDoor_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>氷壁（1〜3）／爆破可能な氷壁</b></td>
+    <td><code>BP_IceWall_C</code> / <code>BP_IceWall_2_C</code> / <code>BP_IceWall_3_C</code><br><code>BP_DestructibleIceWall_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Environment/Blueprints/IceWall/BP_IceWall.BP_IceWall_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>流氷（大／中／小）</b></td>
+    <td><code>BP_PackIceSheet_Large_C</code> / <code>Medium_C</code> / <code>Small_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Environment/Blueprints/PackIce/BP_PackIceSheet_Large.BP_PackIceSheet_Large_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>登攀可能な岩壁</b></td>
     <td><code>BP_ClimableRockFace_C</code></td>
-    <td><code>/Game/Blueprints/Ship/BP_ClimableRockFace.BP_ClimableRockFace_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/BP_ClimableRockFace.BP_ClimableRockFace_C</code></sub></td>
   </tr>
 </tbody>
 </table>
@@ -602,66 +648,87 @@
 <table width="100%">
 <thead>
   <tr>
-    <th width="22%" align="left">説明</th>
-    <th width="28%" align="left">短縮名</th>
-    <th width="50%" align="left">完全パス</th>
+    <th width="42%" align="left">説明</th>
+    <th width="58%" align="left">短縮名</th>
   </tr>
 </thead>
 <tbody>
   <tr>
-    <td><nobr>石炭ソリ</nobr><br><nobr>船上石炭箱</nobr></td>
-    <td><code>BP_CoalStorage_Sled_C</code><br><code>BP_CoalStorage_Sled_V2_C</code><br><code>BP_CoalStorage_C</code></td>
-    <td><code>/Game/Blueprints/Environment/BP_CoalStorage_Sled.BP_CoalStorage_Sled_C</code></td>
+    <td><b>石炭ソリ／船上石炭箱</b></td>
+    <td><code>BP_CoalStorage_Sled_C</code> / <code>BP_CoalStorage_Sled_V2_C</code><br><code>BP_CoalStorage_C</code></td>
   </tr>
   <tr>
-    <td><nobr>収納トランク</nobr><br><nobr>船長用トランク／弾薬箱</nobr></td>
-    <td><code>BP_StorageTrunk_C</code><br><code>BP_StorageTrunk_Captain_C</code><br><code>BP_StorageTrunk_Ammo_C</code></td>
-    <td><code>/Game/Blueprints/Environment/BP_StorageTrunk.BP_StorageTrunk_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/BP_CoalStorage_Sled.BP_CoalStorage_Sled_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>医療箱／バックパック箱</nobr><br><nobr>高品質補給箱</nobr></td>
-    <td><code>BP_StorageTrunk_Medical_C</code><br><code>BP_StorageTrunk_BackPack_C</code><br><code>BP_StorageTrunk_Supplies_High_C</code></td>
-    <td><code>/Game/Blueprints/Environment/EnvironmentContianers/BP_StorageTrunk_Supplies_High.BP_StorageTrunk_Supplies_High_C</code></td>
+    <td><b>収納トランク／船長用トランク／弾薬箱</b></td>
+    <td><code>BP_StorageTrunk_C</code> / <code>BP_StorageTrunk_Captain_C</code><br><code>BP_StorageTrunk_Ammo_C</code></td>
   </tr>
   <tr>
-    <td><nobr>上級木箱</nobr><br><nobr>ニトログリセリン箱</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/BP_StorageTrunk.BP_StorageTrunk_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>医療箱／バックパック箱／高品質補給箱</b></td>
+    <td><code>BP_StorageTrunk_Medical_C</code> / <code>BP_StorageTrunk_BackPack_C</code><br><code>BP_StorageTrunk_Supplies_High_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/EnvironmentContianers/BP_StorageTrunk_Supplies_High.BP_StorageTrunk_Supplies_High_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>上級木箱／ニトログリセリン箱</b></td>
     <td><code>BP_CoveredCrate_Storage_High_C</code><br><code>BP_CoveredCrate_Storage_Nitro_C</code></td>
-    <td><code>/Game/Blueprints/Environment/EnvironmentContianers/BP_CoveredCrate_Storage_High.BP_CoveredCrate_Storage_High_C</code></td>
   </tr>
   <tr>
-    <td><nobr>破壊可能な木箱</nobr><br><nobr>破壊可能なソリ</nobr></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/EnvironmentContianers/BP_CoveredCrate_Storage_High.BP_CoveredCrate_Storage_High_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>破壊可能な木箱／破壊可能なソリ</b></td>
     <td><code>BP_Destructible_Storage_Crate_01_C</code><br><code>BP_Destructible_Storage_Sledge_01_C</code></td>
-    <td><code>/Game/Blueprints/Environment/BP_Destructible_Storage_Crate_01.BP_Destructible_Storage_Crate_01_C</code></td>
   </tr>
   <tr>
-    <td><nobr>金庫／埋蔵金庫</nobr><br><nobr>埋蔵ニトログリセリン／墓</nobr></td>
-    <td><code>BP_StrongBox_C</code><br><code>BP_BuriedStrongbox_C</code><br><code>BP_BuriedNitro_C</code><br><code>BP_Grave_C</code></td>
-    <td><code>/Game/Blueprints/Environment/StrongBox/BP_StrongBox.BP_StrongBox_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/BP_Destructible_Storage_Crate_01.BP_Destructible_Storage_Crate_01_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>銃器キャビネット</nobr><br><nobr>武器庫ガンロッカー</nobr></td>
-    <td><code>BP_GunCabinet_C</code><br><code>BP_GunLocker_C</code></td>
-    <td><code>/Game/Blueprints/Environment/StrongBox/BP_GunCabinet.BP_GunCabinet_C</code></td>
+    <td><b>金庫／埋蔵金庫／埋蔵ニトログリセリン／墓</b></td>
+    <td><code>BP_StrongBox_C</code> / <code>BP_BuriedStrongbox_C</code><br><code>BP_BuriedNitro_C</code> / <code>BP_Grave_C</code></td>
   </tr>
   <tr>
-    <td><nobr>二段ベッド／船長ベッド</nobr><br><nobr>ハンモック／イグルー復活ベッド</nobr></td>
-    <td><code>BP_Bunkbed_C</code><br><code>BP_ReviveBed_Captain_C</code><br><code>BP_ReviveBed_CrewHammock_C</code><br><code>BP_ReviveBed_Igloo_C</code></td>
-    <td><code>/Game/Blueprints/Environment/BP_ReviveBed_Igloo.BP_ReviveBed_Igloo_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/StrongBox/BP_StrongBox.BP_StrongBox_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>ロビー設備</nobr><br><sub><nobr>ポーカー台／海図台／魔導書</nobr><br><nobr>日誌／蓄音機／役職選択台</nobr></sub></td>
-    <td><code>BP_DealerTable_C</code><br><code>BP_MapTable_C</code><br><code>BP_Grimoire_C</code><br><code>BP_Journal_C</code><br><code>BP_Phonograph_Stationary_C</code><br><code>BP_RoleSelectStation_C</code></td>
-    <td><code>/Game/Blueprints/Game/Lobby/BP_DealerTable.BP_DealerTable_C</code></td>
+    <td><b>銃器キャビネット／武器庫ガンロッカー</b></td>
+    <td><code>BP_GunCabinet_C</code> / <code>BP_GunLocker_C</code></td>
   </tr>
   <tr>
-    <td><nobr>装飾・シーズン小物</nobr><br><sub><nobr>クリスマス装飾／カボチャ</nobr><br><nobr>吊りランタン／ガラス浮き球</nobr></sub></td>
-    <td><code>BP_XMasDeco_C</code><br><code>BP_G_Pumpkins_C</code><br><code>BP_HangingLantern_C</code><br><code>BP_DestructibleGlassBuoy_C</code></td>
-    <td><code>/Game/Blueprints/Ship/Customization/Seasonal/BP_XMasDeco.BP_XMasDeco_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/StrongBox/BP_GunCabinet.BP_GunCabinet_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>爆発エンティティ</nobr><br><sub><nobr>ニトロ／火薬／ボイラー</nobr></sub></td>
-    <td><code>BP_Explosion_Nitro_C</code><br><code>BP_Explosion_Gunpowder_C</code><br><code>BP_Explosion_Boiler_C</code></td>
-    <td><code>/Game/Blueprints/Game/BP_Explosion_Nitro.BP_Explosion_Nitro_C</code></td>
+    <td><b>二段ベッド／船長ベッド／ハンモック／イグルー復活ベッド</b></td>
+    <td><code>BP_Bunkbed_C</code> / <code>BP_ReviveBed_Captain_C</code><br><code>BP_ReviveBed_CrewHammock_C</code> / <code>BP_ReviveBed_Igloo_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Environment/BP_ReviveBed_Igloo.BP_ReviveBed_Igloo_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>ロビー設備</b><br><sub>ポーカー台／海図台／魔導書／日誌／蓄音機／役職選択台</sub></td>
+    <td><code>BP_DealerTable_C</code> / <code>BP_MapTable_C</code> / <code>BP_Grimoire_C</code><br><code>BP_Journal_C</code> / <code>BP_Phonograph_Stationary_C</code> / <code>BP_RoleSelectStation_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Game/Lobby/BP_DealerTable.BP_DealerTable_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>装飾・シーズン小物</b><br><sub>クリスマス装飾／カボチャ／吊りランタン／ガラス浮き球</sub></td>
+    <td><code>BP_XMasDeco_C</code> / <code>BP_G_Pumpkins_C</code><br><code>BP_HangingLantern_C</code> / <code>BP_DestructibleGlassBuoy_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Ship/Customization/Seasonal/BP_XMasDeco.BP_XMasDeco_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>爆発エンティティ（ニトロ／火薬／ボイラー）</b></td>
+    <td><code>BP_Explosion_Nitro_C</code> / <code>BP_Explosion_Gunpowder_C</code><br><code>BP_Explosion_Boiler_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Game/BP_Explosion_Nitro.BP_Explosion_Nitro_C</code></sub></td>
   </tr>
 </tbody>
 </table>
@@ -692,41 +759,52 @@
 <table width="100%">
 <thead>
   <tr>
-    <th width="22%" align="left">説明</th>
-    <th width="28%" align="left">短縮名</th>
-    <th width="50%" align="left">完全パス</th>
+    <th width="42%" align="left">説明</th>
+    <th width="58%" align="left">短縮名</th>
   </tr>
 </thead>
 <tbody>
   <tr>
-    <td><nobr>ホッキョクグマ／オオカミ</nobr></td>
-    <td><code>BP_Predator_Bear_C</code><br><code>BP_Predator_Wolf_C</code></td>
-    <td><code>/Game/Blueprints/AI/Predators/BP_Predator_Bear.BP_Predator_Bear_C</code></td>
+    <td><b>ホッキョクグマ／オオカミ</b></td>
+    <td><code>BP_Predator_Bear_C</code> / <code>BP_Predator_Wolf_C</code></td>
   </tr>
   <tr>
-    <td><nobr>ウサギ／アザラシ</nobr><br><nobr>ネズミ／カモメ</nobr></td>
-    <td><code>BP_Prey_Rabbit_C</code><br><code>BP_Prey_Seal_C</code><br><code>BP_Prey_Rat_C</code><br><code>BP_Prey_Seagull_C</code></td>
-    <td><code>/Game/Blueprints/AI/Prey/BP_Prey_Rat.BP_Prey_Rat_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/AI/Predators/BP_Predator_Bear.BP_Predator_Bear_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>食人鬼</nobr><br><sub><nobr>通常／這いずり／よろめき</nobr></sub></td>
-    <td><code>BP_Cannibal_C</code><br><code>BP_Cannibal_Crawler_C</code><br><code>BP_Cannibal_Shambler_C</code></td>
-    <td><code>/Game/Blueprints/AI/Cannibal/BP_Cannibal.BP_Cannibal_C</code></td>
+    <td><b>ウサギ／アザラシ／ネズミ／カモメ</b></td>
+    <td><code>BP_Prey_Rabbit_C</code> / <code>BP_Prey_Seal_C</code><br><code>BP_Prey_Rat_C</code> / <code>BP_Prey_Seagull_C</code></td>
   </tr>
   <tr>
-    <td><nobr>人間キャラクター／囚人</nobr></td>
-    <td><code>BP_HumanCharacter_C</code><br><code>BP_PrisonerPawn_C</code></td>
-    <td><code>/Game/Blueprints/Player/BP_HumanCharacter.BP_HumanCharacter_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/AI/Prey/BP_Prey_Rat.BP_Prey_Rat_C</code></sub></td>
   </tr>
   <tr>
-    <td><nobr>人間 AI</nobr><br><sub><nobr>船長／ハンター／海兵</nobr></sub></td>
-    <td><code>BP_NPC_Captain_Driver_C</code><br><code>BP_NPC_Hunter_C</code><br><code>BP_NPC_Marine_C</code></td>
-    <td><code>/Game/Blueprints/AI/Human/BP_NPC_Marine.BP_NPC_Marine_C</code></td>
+    <td><b>食人鬼（通常／這いずり／よろめき）</b></td>
+    <td><code>BP_Cannibal_C</code> / <code>BP_Cannibal_Crawler_C</code><br><code>BP_Cannibal_Shambler_C</code></td>
   </tr>
   <tr>
-    <td><nobr>ロビー商人 NPC</nobr><br><sub><nobr>帽子／装飾品／仮面</nobr><br><nobr>パイプ／船／呪文</nobr></sub></td>
-    <td><code>BP_HatMerchant_C</code><br><code>BP_JewelryMerchant_C</code><br><code>BP_MaskMerchant_C</code><br><code>BP_PipeMerchant_C</code><br><code>BP_ShipMerchant_C</code><br><code>BP_SpellMerchant_C</code></td>
-    <td><code>/Game/Blueprints/Game/Lobby/Merchants/BP_ShipMerchant.BP_ShipMerchant_C</code></td>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/AI/Cannibal/BP_Cannibal.BP_Cannibal_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>人間キャラクター／囚人</b></td>
+    <td><code>BP_HumanCharacter_C</code> / <code>BP_PrisonerPawn_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Player/BP_HumanCharacter.BP_HumanCharacter_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>人間 AI（船長／ハンター／海兵）</b></td>
+    <td><code>BP_NPC_Captain_Driver_C</code> / <code>BP_NPC_Hunter_C</code><br><code>BP_NPC_Marine_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/AI/Human/BP_NPC_Marine.BP_NPC_Marine_C</code></sub></td>
+  </tr>
+  <tr>
+    <td><b>ロビー商人 NPC</b><br><sub>帽子／装飾品／仮面／パイプ／船／呪文</sub></td>
+    <td><code>BP_HatMerchant_C</code> / <code>BP_JewelryMerchant_C</code> / <code>BP_MaskMerchant_C</code><br><code>BP_PipeMerchant_C</code> / <code>BP_ShipMerchant_C</code> / <code>BP_SpellMerchant_C</code></td>
+  </tr>
+  <tr>
+    <td colspan="2"><sub>完全パス：<code>/Game/Blueprints/Game/Lobby/Merchants/BP_ShipMerchant.BP_ShipMerchant_C</code></sub></td>
   </tr>
 </tbody>
 </table>

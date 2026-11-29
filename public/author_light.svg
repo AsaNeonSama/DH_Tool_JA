@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="44" viewBox="0 0 560 44" role="img" aria-label="アサネオン / Build With Antigravity">
+  <title>アサネオン / Build With Antigravity</title>
+  <defs>
+    <linearGradient id="googleGradLight" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="34%" stop-color="#DC2626"/>
+      <stop offset="68%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#16A34A"/>
+    </linearGradient>
+  </defs>
+  <style>
+    .t {
+      font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "SFMono-Regular", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", monospace;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+  </style>
+  <text class="t" x="152" y="31" text-anchor="end" fill="#d61f69">アサネオン</text>
+  <text class="t" x="169" y="31" text-anchor="middle" fill="#64748b">/</text>
+  <text class="t" x="186" y="31" text-anchor="start" fill="url(#googleGradLight)">Build With Antigravity</text>
+</svg>
