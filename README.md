@@ -143,7 +143,7 @@
 
 > [!WARNING]
 > **注意（旧コミュニティ版 `Patches` 付き MOD サーバーをご利用の場合）**：以前にコミュニティから配布された、`Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` 配下に `Patches` を含む MOD 版を使用している場合は、`Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` 内のファイルをバックアップしたうえで削除し、[公式オリジナルサーバーファイル（Google Drive）](https://drive.google.com/file/d/1Nkk0RSHosRKIn8dsu6OkkjQXerrHHebH/view?usp=sharing) をダウンロード・展開して、中に入っている 3 つのファイルを `Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` に配置してください。
-> この手順を行わずに起動すると、**バージョンの異なる 2 つの Frida が同時にインジェクションを競合し、サーバーがクラッシュする可能性があります**。なお、どうしてもこの手順を行いたくない場合は、[`assets/patches`](./assets/patches) および [`assets/advanced_content/server/totem_spells`](./assets/advanced_content/server/totem_spells) から互換ファイルを見つけることができます。
+> この手順を行わずに起動すると、**バージョンの異なる 2 つの Frida が同時にインジェクションを競合し、サーバーがクラッシュする可能性があります**。なお、どうしてもこの手順を行いたくない場合は、[`assets/patches`](./assets/patches) および [`assets/advanced_content/server/totem_spells`](./assets/advanced_content/server/totem_spells) から互換ファイルを見つけることができますが、互換性については完全なテストを行っていないため、正常に機能しない場合があります。
 
 <table width="100%">
 <thead>
