@@ -17,7 +17,13 @@
 
 ---
 
-📜 [ご利用上の注意](#notice) • 📦 [主な収録内容](#contents) • 🎙️ [独自音声サーバーについて](#voice-server) • 🚀 [使い方](#usage) • 🛠️ [開発・ビルド](#development)
+<p align="center">
+  <a href="#notice"><img src="./public/icons/notice.svg" width="15" height="15" alt=""> ご利用上の注意</a> •
+  <a href="#contents"><img src="./public/icons/package.svg" width="15" height="15" alt=""> 主な収録内容</a> •
+  <a href="#voice-server"><img src="./public/icons/voice.svg" width="15" height="15" alt=""> 独自音声サーバーについて</a> •
+  <a href="#usage"><img src="./public/icons/rocket.svg" width="15" height="15" alt=""> 使い方</a> •
+  <a href="#development"><img src="./public/icons/build.svg" width="15" height="15" alt=""> 開発・ビルド</a>
+</p>
 
 </div>
 
@@ -25,7 +31,7 @@
 
 <a id="notice"></a>
 
-## 📜 ご利用上の注意
+## <img src="./public/icons/notice.svg" width="20" height="20" alt=""> ご利用上の注意
 
 <table width="100%">
 <thead>
@@ -36,11 +42,11 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr>👤 <b>作者</b></nobr></td>
+    <td><nobr><img src="./public/icons/author.svg" width="16" height="16" alt=""> <b>作者</b></nobr></td>
     <td><b>アサネオン</b> / <b>Build With Antigravity</b></td>
   </tr>
   <tr>
-    <td><nobr>📄 <b>ライセンス</b></nobr></td>
+    <td><nobr><img src="./public/icons/license.svg" width="16" height="16" alt=""> <b>ライセンス</b></nobr></td>
     <td><a href="./LICENSE"><b>DH_Tool_JA Custom Source-Available Non-Commercial License</b></a></td>
   </tr>
 </tbody>
@@ -49,13 +55,13 @@
 > [!IMPORTANT]
 > **注記**：本ソフトウェアのパッケージ内には本ライセンスが含まれています。ソフトウェア本体のみを配布する場合、本ライセンスを別途配布する必要はありません。ダウンロードした時点で、本ライセンスの内容を承知し同意したものとみなされます。
 
-<p align="right"><sub><a href="#dh-tool-ja">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="contents"></a>
 
-## 📦 主な収録内容
+## <img src="./public/icons/package.svg" width="20" height="20" alt=""> 主な収録内容
 
-### 🖥️ `DH_ClientLauncher_JA.exe`
+### <img src="./public/icons/client.svg" width="18" height="18" alt=""> `DH_ClientLauncher_JA.exe`
 
 <table width="100%">
 <thead>
@@ -66,21 +72,21 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr>🎙️ <b>独自音声クライアント</b></nobr></td>
+    <td><nobr><img src="./public/icons/voice.svg" width="16" height="16" alt=""> <b>独自音声クライアント</b></nobr></td>
     <td>独自音声サーバー用のクライアント機能。</td>
   </tr>
   <tr>
-    <td><nobr>🔧 <b>再接続・ポート不具合修正</b></nobr></td>
+    <td><nobr><img src="./public/icons/fix.svg" width="16" height="16" alt=""> <b>再接続・ポート不具合修正</b></nobr></td>
     <td>ゲーム標準の切断後再接続に失敗する不具合の修正、およびサーバー連続開局時にポートを変更して起動し直す必要があった問題の修正。</td>
   </tr>
   <tr>
-    <td><nobr>⌨️ <b>UE コンソール有効化</b></nobr></td>
+    <td><nobr><img src="./public/icons/console.svg" width="16" height="16" alt=""> <b>UE コンソール有効化</b></nobr></td>
     <td>UE コンソール有効化プログラム。読み込み後、<kbd>F10</kbd> キーから <code>open &lt;ip&gt;:&lt;port&gt;</code> コマンドで対象サーバーへ素早く接続可能（詳細は <a href="./assets/client_fix/client_console/COMMANDS.md">COMMANDS.md</a> を参照）。</td>
   </tr>
 </tbody>
 </table>
 
-### 🖧 `DH_ServerLauncher_JA.exe`
+### <img src="./public/icons/server.svg" width="18" height="18" alt=""> `DH_ServerLauncher_JA.exe`
 
 <table width="100%">
 <thead>
@@ -91,39 +97,39 @@
 </thead>
 <tbody>
   <tr>
-    <td><nobr>🎙️ <b>独自音声サーバー</b></nobr></td>
+    <td><nobr><img src="./public/icons/voice.svg" width="16" height="16" alt=""> <b>独自音声サーバー</b></nobr></td>
     <td>独自音声サーバー用のサーバー側機能。</td>
   </tr>
   <tr>
-    <td><nobr>🧩 <b>サーバー単体 MOD 各種</b></nobr></td>
+    <td><nobr><img src="./public/icons/mods.svg" width="16" height="16" alt=""> <b>サーバー単体 MOD 各種</b></nobr></td>
     <td>サーバー側のみの読み込みで利用できる複数の実用系・バラエティ系 MOD（詳細はソフトウェア内部を参照）。</td>
   </tr>
   <tr>
-    <td><nobr>✨ <b>新スキルコンテンツ MOD</b></nobr></td>
+    <td><nobr><img src="./public/icons/spell.svg" width="16" height="16" alt=""> <b>新スキルコンテンツ MOD</b></nobr></td>
     <td>クライアント側の <code>DH_TotemSpells_Client_p.pak</code> および <code>DH_TotemSpells_Client_p.sig</code> と連携して動作する新スキルコンテンツ MOD。</td>
   </tr>
   <tr>
-    <td><nobr>🛡️ <b>デフォルト読み込み MOD</b></nobr></td>
+    <td><nobr><img src="./public/icons/shield.svg" width="16" height="16" alt=""> <b>デフォルト読み込み MOD</b></nobr></td>
     <td>デフォルトで自動読み込みされるゲーム進行補助 MOD（ネットワーク接続強化、スペルチャージ修正、食人鬼の登攀能力強化、プレイヤー切断通知）。</td>
   </tr>
 </tbody>
 </table>
 
-<p align="right"><sub><a href="#dh-tool-ja">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="voice-server"></a>
 
-## 🎙️ 独自音声サーバーについて
+## <img src="./public/icons/voice.svg" width="20" height="20" alt=""> 独自音声サーバーについて
 
 > [!NOTE]
 > 公式の音声サービスは現在 **EOS（Epic Online Services）** を経由していますが、将来的に提供終了となる可能性があります。
 > 本機能はその終了後に備えた代替選択肢であり、公式サービスが停止していない場合は使用しなくても構いません。なお、本機能は現在もさらなる改善およびテストを進めている段階です。
 
-<p align="right"><sub><a href="#dh-tool-ja">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="usage"></a>
 
-## 🚀 使い方
+## <img src="./public/icons/rocket.svg" width="20" height="20" alt=""> 使い方
 
 <table width="100%">
 <thead>
@@ -157,11 +163,14 @@
 </tbody>
 </table>
 
-<p align="right"><sub><a href="#dh-tool-ja">⬆️ トップへ戻る</a></sub></p>
+> [!TIP]
+> **注記（Hamachi を利用する場合）**：[Hamachi](https://www.vpn.net/) を使用してプレイする場合、`DH_ServerLauncher_JA.exe` でサーバーを起動した後、ゲーム内で自身に割り当てられた Hamachi のプライベート仮想ネットワーク IP（通常は `25.x.x.x`）と、`DH_ServerLauncher_JA.exe` に表示されたポートを組み合わせて入力し、ゲームへ接続してください。
+
+<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 <a id="development"></a>
 
-## 🛠️ 開発・ビルド
+## <img src="./public/icons/build.svg" width="20" height="20" alt=""> 開発・ビルド
 
 > [!NOTE]
 > `.cargo/config.toml`（静的 CRT `+crt-static` 設定）を確実に適用するため、すべての `cargo` コマンドは **リポジトリルート（Cargo Workspace ルート）** で実行してください。
@@ -178,7 +187,7 @@ cargo build --release -p dh-server-voice -p dh-client-voice
 cargo build --release -p dh-server-launcher -p dh-client-launcher
 ```
 
-<p align="right"><sub><a href="#dh-tool-ja">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#dh-tool-ja"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 ---
 

@@ -2,13 +2,19 @@
 
 <a id="commands-top"></a>
 
-<h1>⌨️ Dread Hunger クライアントデバッグコンソール コマンド早見表</h1>
+<h1><img src="../../../public/icons/console.svg" width="28" height="28" alt=""> Dread Hunger クライアントデバッグコンソール コマンド早見表</h1>
 
 <p><code>client_console.dll</code> 向けリファレンス · <a href="../../../README.md">← README に戻る</a></p>
 
 ---
 
-🌐 [1. サーバー接続・マップ切替](#section-1) • 📍 [2. 座標表示・リアルタイムデバッグ](#section-2) • ⚓ [3. ゲーム専用コマンド](#section-3) • 🧭 [4. キャラ制御・Summon 全表](#section-4) • 🚫 [5. 無効化済みコマンド](#section-5)
+<p align="center">
+  <a href="#section-1"><img src="../../../public/icons/globe.svg" width="15" height="15" alt=""> 1. サーバー接続・マップ切替</a> •
+  <a href="#section-2"><img src="../../../public/icons/pin.svg" width="15" height="15" alt=""> 2. 座標表示・リアルタイムデバッグ</a> •
+  <a href="#section-3"><img src="../../../public/icons/anchor.svg" width="15" height="15" alt=""> 3. ゲーム専用コマンド</a> •
+  <a href="#section-4"><img src="../../../public/icons/compass.svg" width="15" height="15" alt=""> 4. キャラ制御・Summon 全表</a> •
+  <a href="#section-5"><img src="../../../public/icons/ban.svg" width="15" height="15" alt=""> 5. 無効化済みコマンド</a>
+</p>
 
 </div>
 
@@ -24,7 +30,7 @@
 
 <a id="section-1"></a>
 
-## 🌐 1. サーバー接続・マップ切替コマンド
+## <img src="../../../public/icons/globe.svg" width="20" height="20" alt=""> 1. サーバー接続・マップ切替コマンド
 
 | コマンド | 入力例 | 説明 |
 | :--- | :--- | :--- |
@@ -48,13 +54,13 @@
 | `Departure_Persistent` | 出航（Departure） |
 | `TutorialMission` | チュートリアル（Tutorial） |
 
-<p align="right"><sub><a href="#commands-top">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#commands-top"><img src="../../../public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 ---
 
 <a id="section-2"></a>
 
-## 📍 2. 座標表示・リアルタイムデバッグコマンド（ロビーで即有効）
+## <img src="../../../public/icons/pin.svg" width="20" height="20" alt=""> 2. 座標表示・リアルタイムデバッグコマンド（ロビーで即有効）
 
 | コマンド | 入力例 | 説明 |
 | :--- | :--- | :--- |
@@ -70,13 +76,13 @@
 | `BugItGo <X> <Y> <Z> <Pitch> <Yaw> <Roll>` | `BugItGo 0 0 500 0 0 0` | 指定したワールド座標・向きへ即座にテレポート（`ShowDebug`／`GetAllLocation` で取得した座標と併用） |
 | `ShowHUD` | `ShowHUD` | ゲーム内 HUD の表示／非表示を切替 |
 
-<p align="right"><sub><a href="#commands-top">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#commands-top"><img src="../../../public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 ---
 
 <a id="section-3"></a>
 
-## ⚓ 3. Dread Hunger ゲーム専用コマンド（`UDH_CheatManager`・実機確認済み）
+## <img src="../../../public/icons/anchor.svg" width="20" height="20" alt=""> 3. Dread Hunger ゲーム専用コマンド（`UDH_CheatManager`・実機確認済み）
 
 > [!TIP]
 > **`GiveInventory` のアイテム名に関する重要な注意**：
@@ -125,13 +131,13 @@
 > [!WARNING]
 > `UDH_CheatManager` には意図的にクライアントをクラッシュさせる `Crash` コマンドも存在するため、誤入力しないよう注意してください。
 
-<p align="right"><sub><a href="#commands-top">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#commands-top"><img src="../../../public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 ---
 
 <a id="section-4"></a>
 
-## 🧭 4. キャラクター制御・時間・`Summon` 召喚全表（船・建築・容器・アイテム・生物）
+## <img src="../../../public/icons/compass.svg" width="20" height="20" alt=""> 4. キャラクター制御・時間・`Summon` 召喚全表（船・建築・容器・アイテム・生物）
 
 ### 4.1 キャラクター・ワールド制御コマンド
 
@@ -236,17 +242,17 @@
 | 人間 AI（船長／ハンター／海兵） | `BP_NPC_Captain_Driver_C` / `BP_NPC_Hunter_C` / `BP_NPC_Marine_C` | `/Game/Blueprints/AI/Human/BP_NPC_Marine.BP_NPC_Marine_C` |
 | ロビー商人 NPC（帽子／装飾品／仮面／パイプ／船／呪文） | `BP_HatMerchant_C` / `BP_JewelryMerchant_C` / `BP_MaskMerchant_C` / `BP_PipeMerchant_C` / `BP_ShipMerchant_C` / `BP_SpellMerchant_C` | `/Game/Blueprints/Game/Lobby/Merchants/BP_ShipMerchant.BP_ShipMerchant_C` |
 
-<p align="right"><sub><a href="#commands-top">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#commands-top"><img src="../../../public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
 ---
 
 <a id="section-5"></a>
 
-## 🚫 5. 原版 Shipping クライアントで空実装・削除済みのコマンド（使用不可）
+## <img src="../../../public/icons/ban.svg" width="20" height="20" alt=""> 5. 原版 Shipping クライアントで空実装・削除済みのコマンド（使用不可）
 
 以下のネット上で紹介されているコマンドや開発用コマンドは、原版 `DreadHunger-Win64-Shipping.exe` の逆アセンブル結果により、公式ビルド時点で空処理（`ret 0`）または未登録となっていることを確認済みのため、入力しても効果はありません。
 
 - **ゲーム専用（空実装）**：`UnlockArmory`、`BearFight`、`SpawnCannibalsOnMe`、`SetIsSpiritWalking`、`SetShipHealth`、`SetStorageLimit`、`GiveQuest`、`GiveRandomQuest`、`SetTutorialChapter`、`CompleteCurrentChapter`、`RandomizeThralls`、`ShowConnectToIP`、`SetAllowAllCosmetics`、`EquipCosmetic` / `RemoveCosmetic` / `EquipShipCosmetic` / `RemoveShipCosmetic` / `ResetCosmeticUnlocks`、`LoadReplay` / `DownloadReplay` / `ConvertReplay`、`IgnoreAnyExplorersAliveCheck`、`Scumbag`、`UseCheatDetection`、`ExportMatchStats`、`ExportTitleData`、`DumpEntitlementStates`、`HasEntitlement`、`ResetAchivements`、`GetIPCountry`、`SimulateLostServerConnection`、`SimulateDifferentServerVersion`
 - **エンジンコマンド（削減済み）**：`Help`（未登録）、`LogLoc`（Shipping ビルドではログ出力が削減済み。第 2 節の `ShowDebug`／`DisplayAllLocation`／`GetAllLocation` を使用してください）
 
-<p align="right"><sub><a href="#commands-top">⬆️ トップへ戻る</a></sub></p>
+<p align="right"><sub><a href="#commands-top"><img src="../../../public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>

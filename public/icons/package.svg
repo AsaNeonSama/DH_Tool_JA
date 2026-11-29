@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="主な収録内容">
+  <title>主な収録内容</title>
+  <style>
+    .s { stroke: #2563eb; }
+    .f { fill: #2563eb; fill-opacity: 0.16; }
+    @media (prefers-color-scheme: dark) {
+      .s { stroke: #60a5fa; }
+      .f { fill: #60a5fa; fill-opacity: 0.2; }
+    }
+  </style>
+  <path class="f s" d="M12 2.8 20 7.2v9.6L12 21.2 4 16.8V7.2L12 2.8Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s" d="M12 21.2V12m0 0L20 7.2M12 12 4 7.2M16 5 8 9.6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="ライセンス">
+  <title>ライセンス</title>
+  <style>
+    .s { stroke: #e11d48; }
+    .f { fill: #e11d48; fill-opacity: 0.16; }
+    @media (prefers-color-scheme: dark) {
+      .s { stroke: #fb7185; }
+      .f { fill: #fb7185; fill-opacity: 0.2; }
+    }
+  </style>
+  <path class="f s" d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s" d="M14 3v6h6M9 14l2 2 4-4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
