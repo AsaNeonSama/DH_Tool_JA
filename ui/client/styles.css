@@ -99,6 +99,7 @@ input,
 
 /* ウィンドウ非アクティブまたは非表示時は無限アニメーションを停止して CPU 負荷を抑える */
 body.is-window-inactive .neon-ribbon::before,
+body.is-window-inactive .nb-cta-btn .cta-dots span,
 body.is-window-inactive .pak-progress-fill.is-indeterminate {
   animation-play-state: paused;
 }
@@ -917,146 +918,163 @@ body.is-window-inactive .pak-progress-fill.is-indeterminate {
 
 .launch-primary-wrap {
   flex: 1;
+  min-width: 0;
 }
 
-.btn-wrap {
-  filter: drop-shadow(5px 5px 0 var(--ink));
-  transition: transform 0.1s ease, filter 0.1s ease;
+/* Irregular Angular Neo-Brutalist Polygon Primary CTA Button (1:1 parity with DH_TOOL_JA_ServerLauncher) */
+.nb-cta-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+  filter: drop-shadow(4px 4px 0 var(--ink));
+  transition: transform 0.1s ease, filter 0.1s ease, opacity 0.12s ease;
 }
 
-.btn-wrap:hover:has(.launch-main-btn:not(:disabled)) {
+.nb-cta-wrap:hover:not(:has(button:disabled)) {
   transform: translate(-1.5px, -1.5px);
-  filter: drop-shadow(6.5px 6.5px 0 var(--ink)) drop-shadow(3px 3px 0 var(--cyan));
+  filter: drop-shadow(6px 6px 0 var(--ink));
 }
 
-.btn-wrap:active:has(.launch-main-btn:not(:disabled)) {
-  transform: translate(2.5px, 2.5px);
+.nb-cta-wrap:active:not(:has(button:disabled)) {
+  transform: translate(2px, 2px);
   filter: drop-shadow(2px 2px 0 var(--ink));
 }
 
-.btn-border {
-  position: relative;
+.nb-cta-wrap:has(button:disabled) {
+  filter: drop-shadow(3px 3px 0 var(--ink));
+}
+
+.nb-cta-btn {
+  display: inline-flex;
+  align-items: stretch;
+  justify-content: stretch;
+  width: 100%;
+  height: 40px;
+  padding: 3px;
+  border: 0;
   background: var(--ink);
-  padding: 3.5px;
+  cursor: pointer;
+  outline: none;
   clip-path: polygon(
-    22px 0,
-    calc(100% - 6px) 0,
-    100% 6px,
-    100% calc(100% - 22px),
-    calc(100% - 22px) 100%,
-    6px 100%,
-    0 calc(100% - 6px),
-    0 22px
+    14px 0,
+    100% 0,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    0 100%,
+    0 14px
   );
 }
 
-.launch-main-btn {
+.nb-cta-btn:disabled {
+  cursor: not-allowed;
+}
+
+.nb-cta-btn.is-sending {
+  cursor: progress;
+}
+
+.nb-cta-btn.cta-lg {
+  height: 42px;
+}
+
+.nb-cta-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 22px;
   font-family: var(--font-ui);
+  font-size: 14.5px;
   font-weight: 800;
   font-synthesis-weight: none;
-  width: 100%;
-  height: 46px;
-  padding: 0 26px;
-  background-color: var(--pink);
-  color: #ffffff;
-  border: 0;
-  border-radius: 0;
-  font-size: 18px;
-  cursor: pointer;
-  letter-spacing: 0.24em;
-  text-indent: 0.24em;
-  transition: background-color 0.1s ease, color 0.1s ease;
-  position: relative;
-  overflow: hidden;
-  text-shadow: 2.5px 2.5px 0 var(--ink);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
   clip-path: polygon(
-    19px 0,
-    calc(100% - 4px) 0,
-    100% 4px,
-    100% calc(100% - 19px),
-    calc(100% - 19px) 100%,
-    4px 100%,
-    0 calc(100% - 4px),
-    0 19px
+    12px 0,
+    100% 0,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0 100%,
+    0 12px
   );
+  transition: background-color 0.12s ease, color 0.12s ease, text-shadow 0.12s ease;
 }
 
-.launch-main-btn::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 26px;
-  width: 5px;
-  background: rgba(255, 255, 255, 0.35);
-  transform: skewX(-24deg);
-  pointer-events: none;
+.nb-cta-btn .cta-label {
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
 }
 
-.launch-main-btn:hover:not(:disabled)::after {
-  background: rgba(11, 11, 16, 0.22);
+.nb-cta-btn .cta-dots {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
 }
 
-.launch-main-btn:disabled::after {
+.nb-cta-btn.is-sending .cta-label {
   display: none;
 }
 
-.launch-main-btn:hover:not(:disabled) {
-  background-color: var(--yellow);
+.nb-cta-btn.is-sending .cta-dots {
+  display: inline-flex;
+}
+
+.nb-cta-btn .cta-dots span {
+  width: 8px;
+  height: 8px;
+  background: #ffffff;
+  border: 1.5px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  animation: ctaDotBounce 0.68s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+}
+
+.nb-cta-btn .cta-dots span:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.nb-cta-btn .cta-dots span:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+@keyframes ctaDotBounce {
+  0%, 80%, 100% {
+    transform: translateY(0) scale(0.9);
+    opacity: 0.65;
+    background: #ffffff;
+  }
+  40% {
+    transform: translateY(-5px) scale(1.15);
+    opacity: 1;
+    background: var(--yellow);
+  }
+}
+
+.nb-cta-btn.cta-pink .nb-cta-face {
+  background: var(--pink);
+  color: #ffffff;
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+.nb-cta-btn.cta-pink:hover:not(:disabled) .nb-cta-face {
+  background: var(--yellow);
   color: var(--ink);
   text-shadow: none;
 }
 
-.launch-main-btn:disabled {
+.nb-cta-btn.cta-pink:disabled:not(.is-sending) .nb-cta-face {
   background: #242638;
   color: var(--green);
   text-shadow: none;
-  user-select: none;
-  cursor: not-allowed;
-}
-
-.launch-main-btn.is-injecting:disabled {
-  background: var(--ink);
-  color: transparent;
-  cursor: wait;
-}
-
-.btn-dots {
-  display: none;
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
-.btn-border:has(.launch-main-btn.is-injecting:disabled) .btn-dots {
-  display: flex;
-}
-
-.btn-dots i {
-  display: block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  animation: btnDotBounce 0.9s ease-in-out infinite;
-}
-
-.btn-dots i:nth-child(1) { background-color: var(--cyan); animation-delay: 0s; }
-.btn-dots i:nth-child(2) { background-color: var(--yellow); animation-delay: 0.16s; }
-.btn-dots i:nth-child(3) { background-color: var(--pink); animation-delay: 0.32s; }
-
-@keyframes btnDotBounce {
-  0%, 80%, 100% { transform: translateY(0) scale(0.8); opacity: 0.55; }
-  40% { transform: translateY(-6px) scale(1.2); opacity: 1; }
 }
 
 .terminate-btn {
-  height: 53px;
-  min-width: 120px;
-  font-size: 14px;
-  letter-spacing: 0.1em;
+  height: 42px;
+  min-width: 118px;
+  font-size: 13.5px;
+  letter-spacing: 0.08em;
   border-width: 3px;
   box-shadow: 4px 4px 0 var(--ink);
 }
@@ -1977,7 +1995,7 @@ body.is-window-inactive .pak-progress-fill.is-indeterminate {
 
 @media (prefers-reduced-motion: reduce) {
   .neon-ribbon,
-  .btn-dots i,
+  .nb-cta-btn .cta-dots span,
   .toast,
   .toast.is-leaving {
     animation: none !important;

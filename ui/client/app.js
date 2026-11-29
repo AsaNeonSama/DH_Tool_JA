@@ -75,6 +75,7 @@
     launchModeBadge: document.getElementById("launchModeBadge"),
     processDetailText: document.getElementById("processDetailText"),
     launchBtn: document.getElementById("launchBtn"),
+    launchBtnLabel: document.getElementById("launchBtnLabel"),
     terminateBtn: document.getElementById("terminateBtn"),
     logCountPill: document.getElementById("logCountPill"),
     logFeed: document.getElementById("logFeed"),
@@ -408,16 +409,20 @@
     if (st === "injecting") {
       els.headerStatusBadge.textContent = "起動中...";
       els.processDetailText.textContent = "内蔵DLL展開・OEP注入中...";
-      els.launchBtn.classList.add("is-injecting");
-      els.launchBtn.textContent = "ゲーム起動";
+      els.launchBtn.classList.add("is-sending");
+      if (els.launchBtnLabel) {
+        els.launchBtnLabel.textContent = "ゲーム起動";
+      }
       els.launchBtn.disabled = true;
       els.terminateBtn.disabled = true;
     } else if (st === "running") {
       const pidLabel = p.pid ? "PID: " + p.pid : "稼働中";
       els.headerStatusBadge.textContent = "起動中 (" + pidLabel + ")";
       els.processDetailText.textContent = "起動中 (" + pidLabel + ") — 多重起動ロック";
-      els.launchBtn.classList.remove("is-injecting");
-      els.launchBtn.textContent = "ゲーム起動中";
+      els.launchBtn.classList.remove("is-sending");
+      if (els.launchBtnLabel) {
+        els.launchBtnLabel.textContent = "ゲーム起動中";
+      }
       els.launchBtn.disabled = true;
       els.terminateBtn.disabled = false;
     } else if (st === "exited") {
@@ -426,15 +431,19 @@
       els.headerStatusBadge.textContent = "終了 (" + codeStr + ")";
       els.processDetailText.textContent =
         "終了 (" + (p.pid ? "PID: " + p.pid + " / " : "") + codeStr + ")";
-      els.launchBtn.classList.remove("is-injecting");
-      els.launchBtn.textContent = "ゲーム起動";
+      els.launchBtn.classList.remove("is-sending");
+      if (els.launchBtnLabel) {
+        els.launchBtnLabel.textContent = "ゲーム起動";
+      }
       els.launchBtn.disabled = Boolean(state.isLaunching);
       els.terminateBtn.disabled = true;
     } else {
       els.headerStatusBadge.textContent = "待機中";
       els.processDetailText.textContent = "待機中";
-      els.launchBtn.classList.remove("is-injecting");
-      els.launchBtn.textContent = "ゲーム起動";
+      els.launchBtn.classList.remove("is-sending");
+      if (els.launchBtnLabel) {
+        els.launchBtnLabel.textContent = "ゲーム起動";
+      }
       els.launchBtn.disabled = Boolean(state.isLaunching);
       els.terminateBtn.disabled = true;
     }
@@ -1465,6 +1474,9 @@
       try {
         const saved = await invokeCmd("save_config", { config: state.config });
         applyStatePayload(saved, false);
+        state.isLaunching = true;
+        state.process.status = "injecting";
+        renderProcessStatus();
         const proc = await invokeCmd("launch_game");
         state.process = proc;
         showToast("ゲームを起動しました (PID: " + proc.pid + ")", "success");

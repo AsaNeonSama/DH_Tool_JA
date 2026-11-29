@@ -834,6 +834,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dh-client-totem-spells"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "winresource",
+]
+
+[[package]]
 name = "dh-client-voice"
 version = "0.1.0"
 dependencies = [

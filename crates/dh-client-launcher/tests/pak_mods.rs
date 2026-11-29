@@ -382,6 +382,99 @@ fn verify_embedded_sig_generation_pre_launch_gate_and_isolated_delete_work_witho
 }
 
 #[test]
+fn generic_pak_companion_registry_activates_and_verifies_sha512_only_when_pak_is_installed() {
+    use dh_client_launcher::pak_mods::companions::{
+        extract_active_pak_companions_in, pak_companion_registry, resolve_active_pak_companions,
+    };
+    use dh_client_launcher::pak_mods::verify::pre_launch_verify_entries_detailed;
+    use dh_client_launcher::structs::pak_companions::{
+        ExtractedPakCompanionDll, PakCompanionDllSpec, PreLaunchPakVerifyOutcome,
+    };
+
+    let registry: &[PakCompanionDllSpec] = pak_companion_registry();
+    assert!(
+        registry.iter().any(
+            |spec: &PakCompanionDllSpec| spec.pak_mod_id == "totem_spells"
+                && spec.file_name == "dh_client_totem_spells.dll"
+        ),
+        "registry must bind totem_spells to dh_client_totem_spells.dll"
+    );
+
+    // No verified PAKs -> zero companion DLLs activated.
+    assert_eq!(
+        resolve_active_pak_companions(&[]),
+        Vec::<&PakCompanionDllSpec>::new()
+    );
+    assert_eq!(
+        resolve_active_pak_companions(&["unknown_mod".to_string()]),
+        Vec::<&PakCompanionDllSpec>::new()
+    );
+
+    // Verified `totem_spells` PAK -> activates & extracts companion DLL with SHA-512 validation.
+    let tmp: TempDirGuard = TempDirGuard::new("companions");
+    let cache_root: PathBuf = tmp.path().join("cache");
+    let first: Vec<ExtractedPakCompanionDll> =
+        extract_active_pak_companions_in(&cache_root, &["totem_spells".to_string()])
+            .expect("extract totem_spells companion");
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].pak_mod_id, "totem_spells");
+    assert_eq!(first[0].file_name, "dh_client_totem_spells.dll");
+    assert!(!first[0].cache_hit);
+    assert!(first[0].path.is_file());
+    assert_eq!(
+        sha512_file_hex(&first[0].path).expect("hash extracted companion"),
+        first[0].sha512
+    );
+
+    // Second extraction reuses the verified SHA-512 cached DLL.
+    let second: Vec<ExtractedPakCompanionDll> =
+        extract_active_pak_companions_in(&cache_root, &["totem_spells".to_string()])
+            .expect("cache hit for totem_spells companion");
+    assert_eq!(second.len(), 1);
+    assert!(second[0].cache_hit);
+    assert_eq!(second[0].path, first[0].path);
+
+    // End-to-end detailed pre-launch check reports verified_mod_ids only when installed in ~dh_tool_mods.
+    let game_root: PathBuf = tmp.path().join("Game");
+    let shipping_exe: PathBuf = game_root
+        .join("DreadHunger")
+        .join("Binaries")
+        .join("Win64")
+        .join("DreadHunger-Win64-Shipping.exe");
+    let paks_dir: PathBuf = game_root.join("DreadHunger").join("Content").join("Paks");
+    write_bytes(&shipping_exe, b"MZ");
+    fs::create_dir_all(&paks_dir).expect("create paks dir");
+
+    let paths: ResolvedPakPaths = resolve_pak_paths(
+        &game_root,
+        "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
+    )
+    .expect("resolve paths");
+    let pak_bytes: &[u8] = b"SYNTHETIC_TOTEM_SPELLS_PAK";
+    let entry: PakModManifestEntry = PakModManifestEntry {
+        id: "totem_spells".to_string(),
+        name: "カスタムスペル".to_string(),
+        description: "テスト".to_string(),
+        pak_filename: "DH_TotemSpells_Client_p.pak".to_string(),
+        google_drive_url: "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view"
+            .to_string(),
+        sha512: sha512_bytes_hex(pak_bytes),
+    };
+
+    let absent: PreLaunchPakVerifyOutcome =
+        pre_launch_verify_entries_detailed(std::slice::from_ref(&entry), Some(&paths))
+            .expect("absent pak must succeed");
+    assert_eq!(absent.verified_mod_ids, Vec::<String>::new());
+
+    write_bytes(&paths.managed_dir.join(&entry.pak_filename), pak_bytes);
+    let present: PreLaunchPakVerifyOutcome =
+        pre_launch_verify_entries_detailed(std::slice::from_ref(&entry), Some(&paths))
+            .expect("installed pak must verify and auto-repair sig");
+    assert_eq!(present.verified_mod_ids, vec!["totem_spells".to_string()]);
+    assert_eq!(present.repair_notices.len(), 1);
+}
+
+#[test]
 #[ignore = "live network test against Google Drive; run with --ignored --nocapture"]
 fn live_gdrive_download_and_install_totem_spells_end_to_end() {
     use std::sync::atomic::AtomicBool;

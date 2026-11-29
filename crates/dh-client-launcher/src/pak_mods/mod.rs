@@ -1,3 +1,4 @@
+pub mod companions;
 pub mod gdrive;
 pub mod paths;
 pub mod verify;
@@ -16,14 +17,19 @@ use crate::pak_mods::paths::{
 };
 use crate::pak_mods::verify::{
     install_verified_sig_for_pak, is_valid_sha512_hex, pre_launch_verify_entries,
-    verify_manifest_entries,
+    pre_launch_verify_entries_detailed, verify_manifest_entries,
 };
+use crate::structs::pak_companions::PreLaunchPakVerifyOutcome;
 use crate::structs::pak_mods::{
     ActiveDownloadGuard, DownloadedPartOutcome, PakDownloadProgressEvent, PakDownloadStage,
     PakManifestFile, PakModManifestEntry, PakModsOverview, PakProgressCallback, ResolvedPakPaths,
 };
 use crate::structs::state::{ActivePakDownloads, TempFileGuard};
 
+pub use companions::{
+    extract_active_pak_companions, extract_active_pak_companions_in, extract_pak_companion_dll_to,
+    pak_companion_registry, resolve_active_pak_companions,
+};
 pub use gdrive::{
     build_gdrive_download_url as parse_gdrive_download_url, extract_gdrive_file_id,
     parse_gdrive_interstitial_form, parse_https_url, resolve_redirect_url,
@@ -35,8 +41,10 @@ pub use paths::{
 pub use verify::{
     install_verified_sig_for_pak as install_official_sig_for_pak,
     is_valid_sha512_hex as valid_sha512, load_embedded_official_sig_bytes,
-    pre_launch_verify_entries as verify_pak_mods_for_launch, sha512_bytes_hex, sha512_file_hex,
-    verify_embedded_official_sig, verify_manifest_entries as evaluate_pak_manifest_entries,
+    pre_launch_verify_entries as verify_pak_mods_for_launch,
+    pre_launch_verify_entries_detailed as verify_pak_mods_for_launch_detailed, sha512_bytes_hex,
+    sha512_file_hex, verify_embedded_official_sig,
+    verify_manifest_entries as evaluate_pak_manifest_entries,
 };
 
 impl Drop for ActiveDownloadGuard {
@@ -72,6 +80,17 @@ pub fn evaluate_pak_mods_overview(base_dir: &Path, configured_exe_path: &str) ->
     let entries: Vec<PakModManifestEntry> = load_embedded_manifest().unwrap_or_default();
     let paths: Option<ResolvedPakPaths> = resolve_pak_paths(base_dir, configured_exe_path).ok();
     verify_manifest_entries(&entries, paths.as_ref())
+}
+
+/// Runs the pre-launch PAK MOD verification gate for `configured_exe_path`, returning both
+/// automatic `.sig` repair notices and the list of verified installed PAK MOD IDs.
+pub fn pre_launch_verify_pak_mods_detailed(
+    base_dir: &Path,
+    configured_exe_path: &str,
+) -> Result<PreLaunchPakVerifyOutcome, String> {
+    let entries: Vec<PakModManifestEntry> = load_embedded_manifest()?;
+    let paths: Option<ResolvedPakPaths> = resolve_pak_paths(base_dir, configured_exe_path).ok();
+    pre_launch_verify_entries_detailed(&entries, paths.as_ref())
 }
 
 /// Runs the pre-launch PAK MOD verification gate for `configured_exe_path`.

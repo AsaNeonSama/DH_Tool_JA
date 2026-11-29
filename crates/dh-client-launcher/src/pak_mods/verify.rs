@@ -10,6 +10,7 @@ use crate::consts::pak_mods::{
     OFFICIAL_SIG_RAW_LEN, PAK_STREAM_BUFFER_SIZE, PART_FILE_SUFFIX, SHA512_HEX_LEN,
 };
 use crate::pak_mods::paths::{managed_file_path, sig_filename_for_pak, validate_safe_pak_filename};
+use crate::structs::pak_companions::PreLaunchPakVerifyOutcome;
 use crate::structs::pak_mods::{
     PakModManifestEntry, PakModStatusItem, PakModStatusKind, PakModsOverview, ResolvedPakPaths,
 };
@@ -335,25 +336,27 @@ pub fn verify_manifest_entries(
     }
 }
 
-/// Pre-launch integrity gate for managed PAK MODs inside `~dh_tool_mods`.
+/// Pre-launch integrity gate for managed PAK MODs inside `~dh_tool_mods`, returning both
+/// automatic `.sig` repair notices and the ordered list of verified installed PAK MOD IDs
+/// used to activate any registered silent PAK companion DLLs.
 ///
 /// - Never blocks launch when no managed PAKs are installed (vanilla play).
 /// - Automatically repairs missing/mismatched `.sig` files directly from the verified embedded
 ///   official `.sig` payload when the installed `.pak` passes SHA-512 verification.
 /// - Blocks launch with an actionable Japanese error if any installed managed `.pak` has a
 ///   SHA-512 mismatch (outdated or corrupted).
-pub fn pre_launch_verify_entries(
+pub fn pre_launch_verify_entries_detailed(
     entries: &[PakModManifestEntry],
     paths: Option<&ResolvedPakPaths>,
-) -> Result<Vec<String>, String> {
+) -> Result<PreLaunchPakVerifyOutcome, String> {
     let Some(resolved) = paths else {
-        return Ok(Vec::new());
+        return Ok(PreLaunchPakVerifyOutcome::default());
     };
     if !resolved.managed_dir.is_dir() {
-        return Ok(Vec::new());
+        return Ok(PreLaunchPakVerifyOutcome::default());
     }
 
-    let mut repair_notices: Vec<String> = Vec::new();
+    let mut outcome: PreLaunchPakVerifyOutcome = PreLaunchPakVerifyOutcome::default();
     for entry in entries {
         let valid_pak_name: &str = validate_safe_pak_filename(&entry.pak_filename)?;
         let pak_path: PathBuf = managed_file_path(&resolved.managed_dir, valid_pak_name)?;
@@ -389,12 +392,23 @@ pub fn pre_launch_verify_entries(
                         entry.name
                     )
                 })?;
-            repair_notices.push(format!(
+            outcome.repair_notices.push(format!(
                 "PAK MOD「{}」の署名ファイル ({sig_filename}) を公式署名から自動修復しました。",
                 entry.name
             ));
         }
+
+        outcome.verified_mod_ids.push(entry.id.clone());
     }
 
-    Ok(repair_notices)
+    Ok(outcome)
+}
+
+/// Pre-launch integrity gate returning only `.sig` auto-repair notices.
+pub fn pre_launch_verify_entries(
+    entries: &[PakModManifestEntry],
+    paths: Option<&ResolvedPakPaths>,
+) -> Result<Vec<String>, String> {
+    let outcome: PreLaunchPakVerifyOutcome = pre_launch_verify_entries_detailed(entries, paths)?;
+    Ok(outcome.repair_notices)
 }

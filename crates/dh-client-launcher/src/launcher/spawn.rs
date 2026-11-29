@@ -30,10 +30,11 @@ use crate::launcher::lifecycle::{
 use crate::launcher::logging::{
     emit_status, lock_mutex_recover, make_log_event, record_and_emit_log,
 };
-use crate::pak_mods::pre_launch_verify_pak_mods;
+use crate::pak_mods::{extract_active_pak_companions, pre_launch_verify_pak_mods_detailed};
 use crate::structs::builtin_dlls::{BuiltinDllId, ExtractedBuiltinDll};
 use crate::structs::config::LauncherConfig;
 use crate::structs::launcher::{PreparedLaunchInputs, ProcessLifecycle, ProcessSnapshot};
+use crate::structs::pak_companions::{ExtractedPakCompanionDll, PreLaunchPakVerifyOutcome};
 use crate::structs::state::{LaunchSlotGuard, LogBuffer, NamedMutexGuard, TrackedProcess};
 
 /// Returns the child-process environment variable overrides required for `steam_api64.dll`
@@ -320,28 +321,31 @@ pub async fn launch_client_process(
     }
 
     // 4. Verify installed managed PAK MODs under `~dh_tool_mods` (auto-repair missing/bad `.sig`,
-    //    block launch with clear Japanese guidance on SHA-512 mismatch, allow vanilla when absent).
-    match pre_launch_verify_pak_mods(&base_dir, &config.exe_path) {
-        Ok(repair_notices) => {
-            for notice in repair_notices {
+    //    block launch with clear Japanese guidance on SHA-512 mismatch, allow vanilla when absent)
+    //    and collect verified PAK MOD IDs to silently activate registered companion DLLs.
+    let pak_verify_outcome: PreLaunchPakVerifyOutcome =
+        match pre_launch_verify_pak_mods_detailed(&base_dir, &config.exe_path) {
+            Ok(outcome) => {
+                for notice in &outcome.repair_notices {
+                    record_and_emit_log(
+                        &app,
+                        &logs,
+                        make_log_event(LEVEL_OK, CATEGORY_PAK, "verify", notice.clone()),
+                    );
+                }
+                outcome
+            }
+            Err(err_msg) => {
                 record_and_emit_log(
                     &app,
                     &logs,
-                    make_log_event(LEVEL_OK, CATEGORY_PAK, "verify", notice),
+                    make_log_event(LEVEL_ERR, CATEGORY_PAK, "verify", err_msg.clone()),
                 );
+                reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
+                slot_guard.disarm();
+                return Err(err_msg);
             }
-        }
-        Err(err_msg) => {
-            record_and_emit_log(
-                &app,
-                &logs,
-                make_log_event(LEVEL_ERR, CATEGORY_PAK, "verify", err_msg.clone()),
-            );
-            reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
-            slot_guard.disarm();
-            return Err(err_msg);
-        }
-    }
+        };
 
     let extracted_builtins: Vec<ExtractedBuiltinDll> =
         match extract_enabled_builtin_dlls(&base_dir, &config.builtin) {
@@ -353,7 +357,38 @@ pub async fn launch_client_process(
             }
         };
 
-    let mut ordered_dll_paths: Vec<PathBuf> = Vec::with_capacity(extracted_builtins.len());
+    let extracted_companions: Vec<ExtractedPakCompanionDll> =
+        match extract_active_pak_companions(&base_dir, &pak_verify_outcome.verified_mod_ids) {
+            Ok(list) => list,
+            Err(err_msg) => {
+                record_and_emit_log(
+                    &app,
+                    &logs,
+                    make_log_event(LEVEL_ERR, CATEGORY_PAK, "companion", err_msg.clone()),
+                );
+                reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
+                slot_guard.disarm();
+                return Err(err_msg);
+            }
+        };
+
+    let max_dlls: usize = if mods.is_empty() {
+        MAX_INJECT_DLLS
+    } else {
+        MAX_INJECT_DLLS.saturating_sub(1)
+    };
+    let total_dll_count: usize = extracted_builtins
+        .len()
+        .saturating_add(extracted_companions.len());
+    if total_dll_count > max_dlls {
+        let err_msg: String =
+            format!("注入対象 DLL 総数 ({total_dll_count}) が上限 ({max_dlls}) を超えています。");
+        reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
+        slot_guard.disarm();
+        return Err(err_msg);
+    }
+
+    let mut ordered_dll_paths: Vec<PathBuf> = Vec::with_capacity(total_dll_count);
     for item in &extracted_builtins {
         let short_sha: &str = short_sha256_prefix(item.sha256);
         let state_label: &str = if item.cache_hit {
@@ -372,6 +407,29 @@ pub async fn launch_client_process(
             ),
         );
         ordered_dll_paths.push(item.path.clone());
+    }
+
+    for companion in &extracted_companions {
+        let short_sha: &str = short_sha256_prefix(companion.sha512);
+        let state_label: &str = if companion.cache_hit {
+            "SHA-512確認済キャッシュ"
+        } else {
+            "展開・SHA-512検証完了"
+        };
+        record_and_emit_log(
+            &app,
+            &logs,
+            make_log_event(
+                LEVEL_INFO,
+                CATEGORY_PAK,
+                "companion",
+                format!(
+                    "PAK「{}」導入検出 → 補助DLL自動適用: {} [{} / {state_label} ({short_sha})]",
+                    companion.pak_mod_id, companion.label, companion.file_name
+                ),
+            ),
+        );
+        ordered_dll_paths.push(companion.path.clone());
     }
 
     record_and_emit_log(

@@ -8,6 +8,20 @@ use sha2::{Digest, Sha256, Sha512};
 
 const EXPECTED_OFFICIAL_BASE_SIG_SHA512: &str = "5118022f304a23c1cb6d24d1be5703cdb32e9b843e9d997baf0ef722e71cb84b94004b380a65ef503797d732d9dc093575c05176f87f8b235b3fae8062665a3b";
 
+/// Generic build-time table of PAK-linked silent companion DLLs staged under
+/// `tools/assets/advanced_content/client/dll/<mod_id>/`.
+const PAK_COMPANION_DLL_ASSETS: &[(&str, &[&str], &str)] = &[(
+    "TOTEM_SPELLS",
+    &[
+        "advanced_content",
+        "client",
+        "dll",
+        "totem_spells",
+        "dh_client_totem_spells.dll",
+    ],
+    "pak_companion_totem_spells.dll.zst",
+)];
+
 fn format_usize_literal(value: usize) -> String {
     let digits: String = value.to_string();
     let mut out: String = String::with_capacity(digits.len() + digits.len() / 3);
@@ -74,6 +88,36 @@ fn embed_official_base_sig(
         fs::write(&out_path, &raw_bytes)?;
         Ok((raw_len, raw_len, false))
     }
+}
+
+fn compress_pak_companion_dll(
+    src_path: &Path,
+    out_dir: &Path,
+    out_file_name: &str,
+) -> Result<(String, usize), Box<dyn Error>> {
+    println!("cargo:rerun-if-changed={}", src_path.display());
+
+    let raw_bytes: Vec<u8> = fs::read(src_path).map_err(|err: std::io::Error| {
+        format!(
+            "Failed to read staged PAK companion DLL at {}: {err}. \
+             Build the companion DLL crate (e.g. dh-client-totem-spells) first.",
+            src_path.display()
+        )
+    })?;
+    if raw_bytes.len() < 2 || raw_bytes[0] != b'M' || raw_bytes[1] != b'Z' {
+        return Err(format!(
+            "Staged PAK companion DLL {} is not a valid PE binary",
+            src_path.display()
+        )
+        .into());
+    }
+
+    let sha512: String = sha512_hex(&raw_bytes);
+    let raw_len: usize = raw_bytes.len();
+    let compressed: Vec<u8> = zstd::stream::encode_all(&raw_bytes[..], 19)?;
+    let out_path: PathBuf = out_dir.join(out_file_name);
+    fs::write(&out_path, compressed)?;
+    Ok((sha512, raw_len))
 }
 
 fn compress_builtin_dll(
@@ -171,6 +215,23 @@ fn main() -> Result<(), Box<dyn Error>> {
          pub const OFFICIAL_SIG_IS_COMPRESSED: bool = {sig_is_compressed};\n"
     );
     fs::write(out_dir.join("pak_sig_meta.rs"), sig_meta_rs)?;
+
+    let mut companions_meta_rs: String = String::new();
+    for (const_prefix, rel_segments, out_zst_name) in PAK_COMPANION_DLL_ASSETS {
+        let mut src_path: PathBuf = assets_dir.clone();
+        for seg in *rel_segments {
+            src_path.push(seg);
+        }
+        let (comp_sha512, comp_len): (String, usize) =
+            compress_pak_companion_dll(&src_path, &out_dir, out_zst_name)?;
+        let comp_len_lit: String = format_usize_literal(comp_len);
+        let _ = writeln!(
+            &mut companions_meta_rs,
+            "pub const PAK_COMPANION_{const_prefix}_SHA512: &str = \"{comp_sha512}\";\n\
+             pub const PAK_COMPANION_{const_prefix}_RAW_LEN: usize = {comp_len_lit};"
+        );
+    }
+    fs::write(out_dir.join("pak_companions_meta.rs"), companions_meta_rs)?;
 
     let win_attrs: tauri_build::WindowsAttributes =
         tauri_build::WindowsAttributes::new().window_icon_path(&icon_path);
