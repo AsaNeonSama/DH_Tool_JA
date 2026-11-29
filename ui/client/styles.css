@@ -541,6 +541,10 @@ body.is-window-inactive .neon-ribbon::before {
   color: var(--yellow);
 }
 
+.mode-pill[hidden] {
+  display: none;
+}
+
 /* Neo-Brutalist Buttons */
 .nb-btn {
   font-family: var(--font-ui);

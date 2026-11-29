@@ -365,7 +365,9 @@
    * ヘッダーステータス、プロセス詳細、起動・強制終了ボタンの状態を描画する。
    */
   function renderProcessStatus() {
-    els.launchModeBadge.textContent = computeLaunchModeLabel();
+    if (els.launchModeBadge) {
+      els.launchModeBadge.textContent = computeLaunchModeLabel();
+    }
 
     const p = state.process;
     const st = p.status || "idle";

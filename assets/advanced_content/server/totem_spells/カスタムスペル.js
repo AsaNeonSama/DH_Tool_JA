@@ -121,7 +121,7 @@
         teleportSpiritWalkExitDelaySec: 0.15,
 
         // 威嚇（TS_Intimidate）: 通知なし・効果音のみ・即発動 / 半径 50m / 暗視野 + 段階別スタミナ回復遅延 + COND_OwnerOnly クライアント丸腰同期
-        intimidateCooldownSec: 120.0,
+        intimidateCooldownSec: 240.0,
         intimidateRadiusUU: 5000.0,
         intimidateDurationsByTier: { 2: 5.0, 3: 10.0, 4: 15.0 },
         intimidateStaminaRegenDelayByTier: { 2: 0.0, 3: 3.0, 4: 5.0 },
