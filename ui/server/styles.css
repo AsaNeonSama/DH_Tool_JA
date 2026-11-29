@@ -1254,7 +1254,7 @@ body.is-window-inactive .countdown-inline-dot {
   padding: 6px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  max-height: 256px;
+  max-height: 142px;
 }
 
 .nb-portal-list::-webkit-scrollbar {

@@ -207,6 +207,17 @@
 
   // ==================== カスタムドロップダウンポータル (nbSelect) ====================
   const nbSelect = (function () {
+    const DEFAULT_VISIBLE_ITEMS = 3;
+    const FALLBACK_OPTION_HEIGHT_PX = 41;
+    const OPTION_GAP_PX = 4;
+    const LIST_PADDING_TOP_PX = 6;
+    const LIST_PADDING_BOTTOM_PX = 6;
+    const PORTAL_BORDER_OVERHEAD_PX = 8;
+    const SEARCH_BAR_OVERHEAD_PX = 50;
+    const VIEWPORT_MARGIN_PX = 12;
+    const TRIGGER_GAP_PX = 6;
+    const MIN_LIST_HEIGHT_PX = 96;
+
     const widgetMap = new WeakMap();
     const allSelects = [];
     let activeSelect = null;
@@ -541,7 +552,7 @@
     }
 
     /**
-     * トリガー要素の画面座標に合わせてドロップダウンポータルの位置と高さを計算する。
+     * トリガー要素の画面座標に合わせてドロップダウンポータルの位置と高さ（既定 3 件表示・下方優先）を計算する。
      * @param {HTMLSelectElement} select 対象 select 要素
      */
     function positionPortal(select) {
@@ -554,29 +565,51 @@
       }
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const margin = 12;
-      const gap = 6;
-      const maxListH = 256;
-      const searchOverhead = select.getAttribute("data-searchable") === "true" ? 50 : 0;
+      const firstOpt = portalList.querySelector(".nb-portal-option");
+      const optionH =
+        firstOpt && firstOpt.offsetHeight > 0 ? firstOpt.offsetHeight : FALLBACK_OPTION_HEIGHT_PX;
+      const threeItemsBodyH =
+        LIST_PADDING_TOP_PX +
+        optionH * DEFAULT_VISIBLE_ITEMS +
+        OPTION_GAP_PX * (DEFAULT_VISIBLE_ITEMS - 1);
+      const maxListH =
+        visibleOptionIndices.length > DEFAULT_VISIBLE_ITEMS
+          ? threeItemsBodyH + OPTION_GAP_PX
+          : threeItemsBodyH + LIST_PADDING_BOTTOM_PX + 2;
+      const searchOverhead =
+        select.getAttribute("data-searchable") === "true" ? SEARCH_BAR_OVERHEAD_PX : 0;
 
-      const width = Math.min(Math.max(rect.width, 220), vw - margin * 2);
-      const left = Math.max(margin, Math.min(rect.left, vw - width - margin));
+      const width = Math.min(Math.max(rect.width, 220), vw - VIEWPORT_MARGIN_PX * 2);
+      const left = Math.max(
+        VIEWPORT_MARGIN_PX,
+        Math.min(rect.left, vw - width - VIEWPORT_MARGIN_PX)
+      );
       portalWrap.style.width = Math.round(width) + "px";
       portalWrap.style.left = Math.round(left) + "px";
 
-      const spaceBelow = vh - rect.bottom - margin - gap;
-      const spaceAbove = rect.top - margin - gap;
-      const desiredTotalH = Math.min(portalList.scrollHeight + 14, maxListH) + searchOverhead + 10;
+      const spaceBelow = vh - rect.bottom - VIEWPORT_MARGIN_PX - TRIGGER_GAP_PX;
+      const spaceAbove = rect.top - VIEWPORT_MARGIN_PX - TRIGGER_GAP_PX;
+      const desiredListH = Math.min(portalList.scrollHeight, maxListH);
+      const desiredTotalH = desiredListH + searchOverhead + PORTAL_BORDER_OVERHEAD_PX;
 
-      if (spaceBelow < Math.min(desiredTotalH, 210) && spaceAbove > spaceBelow) {
-        const listMaxH = Math.max(110, Math.min(maxListH, spaceAbove - searchOverhead - 16));
+      if (spaceBelow < desiredTotalH && spaceAbove > spaceBelow) {
+        const listMaxH = Math.max(
+          MIN_LIST_HEIGHT_PX,
+          Math.min(maxListH, spaceAbove - searchOverhead - PORTAL_BORDER_OVERHEAD_PX)
+        );
         portalList.style.maxHeight = Math.floor(listMaxH) + "px";
-        const actualH = portalWrap.offsetHeight || Math.min(desiredTotalH, listMaxH + searchOverhead + 12);
-        portalWrap.style.top = Math.max(margin, Math.round(rect.top - actualH - gap)) + "px";
+        const actualH =
+          portalWrap.offsetHeight ||
+          Math.min(desiredTotalH, listMaxH + searchOverhead + PORTAL_BORDER_OVERHEAD_PX);
+        portalWrap.style.top =
+          Math.max(VIEWPORT_MARGIN_PX, Math.round(rect.top - actualH - TRIGGER_GAP_PX)) + "px";
       } else {
-        const listMaxH = Math.max(110, Math.min(maxListH, spaceBelow - searchOverhead - 16));
+        const listMaxH = Math.max(
+          MIN_LIST_HEIGHT_PX,
+          Math.min(maxListH, spaceBelow - searchOverhead - PORTAL_BORDER_OVERHEAD_PX)
+        );
         portalList.style.maxHeight = Math.floor(listMaxH) + "px";
-        portalWrap.style.top = Math.round(rect.bottom + gap) + "px";
+        portalWrap.style.top = Math.round(rect.bottom + TRIGGER_GAP_PX) + "px";
       }
     }
 
