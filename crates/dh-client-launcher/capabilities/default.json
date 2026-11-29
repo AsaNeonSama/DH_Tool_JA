@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for DH_ClientLauncher_JA main window",
+  "description": "Default capabilities for DH_TOOL_JA_ClientLauncher main window",
   "windows": ["main"],
   "permissions": [
     "core:default",

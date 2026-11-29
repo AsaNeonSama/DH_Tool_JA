@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::MutexGuard;
 
 use windows::Win32::System::SystemInformation::GetTickCount64;
@@ -17,9 +17,13 @@ use crate::hooks::{
     extract_peer_endpoint_checked, lock_relay_engine, read_raw_socket_checked,
     read_socket_type_checked, read_usize_checked, MODULE_BASE, ORIG_RECEIVED_PACKET,
 };
+use crate::logger::{is_logging_enabled, log_line};
 use crate::patcher::is_plausible_user_ptr;
 use crate::structs::patch::ReceivedPacketFn;
-use crate::structs::relay::RelayEngine;
+use crate::structs::relay::{PeerEndpoint, RelayEngine};
+
+/// Ensures the first authorized post-handshake `UIpConnection` peer is logged at most once.
+static FIRST_AUTH_PEER_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// Post-handshake authorization detour on `UNetConnection::ReceivedPacket`.
 ///
@@ -124,5 +128,14 @@ unsafe fn authorize_connection_if_ip(conn_ptr: *mut c_void) {
         let now_ms: u64 = unsafe { GetTickCount64() };
         let mut guard: MutexGuard<'static, RelayEngine> = lock_relay_engine();
         guard.record_authenticated_peer(raw_socket, peer, now_ms);
+        if is_logging_enabled() && !FIRST_AUTH_PEER_LOGGED.swap(true, Ordering::AcqRel) {
+            let family: &str = match peer {
+                PeerEndpoint::V4 { .. } => "AF_INET",
+                PeerEndpoint::V6 { .. } => "AF_INET6",
+            };
+            log_line(&format!(
+                "first post-handshake peer authorized (raw_socket={raw_socket}, family={family})"
+            ));
+        }
     }
 }

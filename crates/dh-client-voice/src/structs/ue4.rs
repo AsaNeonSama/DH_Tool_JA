@@ -132,3 +132,20 @@ pub type SetAudioMutedFn = unsafe extern "C" fn(voice_chat_user: *mut c_void, mu
 
 /// Calling convention for `IVoiceChatUser::GetAudio{Input,Output}DeviceMuted(this) -> bool`.
 pub type GetAudioMutedFn = unsafe extern "C" fn(voice_chat_user: *mut c_void) -> u8;
+
+/// UE4 `FVoiceChatDeviceInfo` layout (`32` bytes: `DisplayName` at `+0x00`, `Id` at `+0x10`),
+/// verified in `UDH_OnlineVoice::GetInputDevice` (`0xEAC130`) and `FEOSVoiceChatUser::SetInputDeviceId` (`0xA54630`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct FVoiceChatDeviceInfo {
+    /// Human-readable device friendly name (`+0x00`).
+    pub display_name: FString,
+    /// Platform device identifier (`+0x10`, Windows `MMDevice` endpoint ID).
+    pub id: FString,
+}
+
+/// Calling convention for `IVoiceChatUser::GetInputDeviceInfo(this, out FVoiceChatDeviceInfo*) -> FVoiceChatDeviceInfo*`.
+pub type GetInputDeviceInfoFn = unsafe extern "C" fn(
+    voice_chat_user: *mut c_void,
+    out_info: *mut FVoiceChatDeviceInfo,
+) -> *mut FVoiceChatDeviceInfo;

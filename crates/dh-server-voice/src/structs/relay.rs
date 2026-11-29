@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 
 /// Normalized UDP peer endpoint supporting both IPv4 (`AF_INET`) and IPv6 (`AF_INET6`).
+///
+/// Preserves the exact wire address family, `flowinfo`, and `scope_id` for `WinSock` `sendto`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PeerEndpoint {
     /// IPv4 endpoint (`addr` in network byte order, `port` in host byte order).
@@ -21,6 +23,28 @@ pub enum PeerEndpoint {
         /// IPv6 flow info bytes (raw `WinSock` representation).
         flowinfo: [u8; 4],
         /// IPv6 scope ID bytes (raw `WinSock` representation).
+        scope_id: [u8; 4],
+    },
+}
+
+/// Canonical peer lookup key unifying `AF_INET` and dual-stack IPv4-mapped IPv6
+/// (`::ffff:a.b.c.d`) endpoints while ignoring transient IPv6 `flowinfo` labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PeerKey {
+    /// Canonical IPv4 lookup key (`addr` in network byte order, `port` in host byte order).
+    V4 {
+        /// 4-byte IPv4 address.
+        addr: [u8; 4],
+        /// UDP port in host byte order.
+        port: u16,
+    },
+    /// Canonical non-mapped IPv6 lookup key (ignores `flowinfo`, keeps `scope_id`).
+    V6 {
+        /// 16-byte IPv6 address.
+        addr: [u8; 16],
+        /// UDP port in host byte order.
+        port: u16,
+        /// IPv6 scope ID bytes (preserved for link-local disambiguation).
         scope_id: [u8; 4],
     },
 }
@@ -49,7 +73,7 @@ pub struct VoicePeerEntry {
     pub peer_slot: u16,
     /// Peer's UDP socket endpoint (`IP:Port`).
     pub endpoint: PeerEndpoint,
-    /// Player identifier string (printable ASCII `1..=96` bytes).
+    /// Player identifier string (printable ASCII `1..=128` bytes).
     pub uid: String,
     /// Last monotonic timestamp (ms) when a `Hello` or `VoiceFrame` was received.
     pub last_seen_ms: u64,
@@ -60,12 +84,12 @@ pub struct VoicePeerEntry {
 /// Per-socket relay table tracking post-handshake UE4 game endpoints, rate limiters, and voice peers.
 #[derive(Debug, Default)]
 pub struct SocketRelayState {
-    /// Endpoints authenticated via UE4 post-handshake `UNetConnection::ReceivedPacket` (`endpoint -> last_seen_ms`).
-    pub authorized_game_peers: HashMap<PeerEndpoint, u64>,
+    /// Endpoints authenticated via UE4 post-handshake `UNetConnection::ReceivedPacket` (`canonical_key -> last_seen_ms`).
+    pub authorized_game_peers: HashMap<PeerKey, u64>,
     /// Per-endpoint `Hello` rate limiters (`1/s`, burst `2`), persisted across `Bye` to prevent cycling spam.
-    pub hello_limiters: HashMap<PeerEndpoint, TokenBucket>,
-    /// Active voice peers indexed by `endpoint` (strictly capped at `MAX_VOICE_PEERS = 16`).
-    pub voice_peers: HashMap<PeerEndpoint, VoicePeerEntry>,
+    pub hello_limiters: HashMap<PeerKey, TokenBucket>,
+    /// Active voice peers indexed by canonical [`PeerKey`] (strictly capped at `MAX_VOICE_PEERS = 16`).
+    pub voice_peers: HashMap<PeerKey, VoicePeerEntry>,
     /// Global outbound voice relay token bucket (`3000` outbound packets/sec across all peers).
     pub global_voice_limiter: Option<TokenBucket>,
     /// Last monotonic timestamp (ms) when stale peers were swept.

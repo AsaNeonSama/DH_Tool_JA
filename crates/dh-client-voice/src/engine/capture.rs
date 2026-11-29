@@ -8,12 +8,14 @@ use crate::consts::dsp::{
     DSP_FRAME_SAMPLES_10MS, LOCAL_ENERGY_ATTACK_ALPHA, LOCAL_ENERGY_RELEASE_ALPHA,
     OPUS_FRAME_SAMPLES_20MS,
 };
+use crate::consts::engine::{TX_DIAG_FIRST_TX_LOGGED, TX_DIAG_NO_SLOT_LOGGED};
 use crate::consts::opus::OPUS_DTX_SILENCE_MAX_BYTES;
 use crate::dsp::{pcm_i16_rms_energy, smooth_meter_energy, DspPipeline};
 use crate::engine::{
     reset_local_mic_energy, send_raw_dhv2_packet, store_local_mic_energy, ASSIGNED_PEER_SLOT,
     LOCAL_WANTS_TO_TALK,
 };
+use crate::logger::log_line;
 use crate::structs::dsp::DspFrameResult;
 use crate::structs::engine::TxCapturePipeline;
 use crate::structs::opus::OpusEncoder;
@@ -35,6 +37,7 @@ impl TxCapturePipeline {
             smoothed_energy: 0.0,
             opus_scratch: [0u8; MAX_OPUS_PAYLOAD],
             wire_scratch: [0u8; MAX_PACKET_SIZE],
+            diag_flags: 0,
         }
     }
 
@@ -96,6 +99,10 @@ impl TxCapturePipeline {
         self.first_half_speech = false;
 
         if peer_slot == 0 {
+            if speech_active && (self.diag_flags & TX_DIAG_NO_SLOT_LOGGED) == 0 {
+                self.diag_flags |= TX_DIAG_NO_SLOT_LOGGED;
+                log_line("TX skipped: speech detected while peer_slot == 0 (awaiting HelloAck)");
+            }
             return;
         }
 
@@ -114,7 +121,14 @@ impl TxCapturePipeline {
                         self.tx_timestamp,
                         payload,
                     ) {
-                        let _sent: bool = send_raw_dhv2_packet(&self.wire_scratch[..wire_len]);
+                        let sent: bool = send_raw_dhv2_packet(&self.wire_scratch[..wire_len]);
+                        if sent && (self.diag_flags & TX_DIAG_FIRST_TX_LOGGED) == 0 {
+                            self.diag_flags |= TX_DIAG_FIRST_TX_LOGGED;
+                            log_line(&format!(
+                                "first DHV2 VoiceFrame transmitted (peer_slot={peer_slot}, wire_bytes={wire_len}, energy={:.3})",
+                                self.smoothed_energy
+                            ));
+                        }
                         self.tx_seq = self.tx_seq.wrapping_add(1);
                         self.tx_timestamp = self
                             .tx_timestamp

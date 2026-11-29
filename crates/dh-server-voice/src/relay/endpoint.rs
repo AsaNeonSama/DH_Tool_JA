@@ -3,8 +3,10 @@
 use crate::consts::patch::{
     ADDR_FAMILY_INET, ADDR_FAMILY_INET6, SOCKADDR_IN6_LEN, SOCKADDR_IN_LEN,
 };
-use crate::consts::relay::{MAX_SERVER_UID_LEN, TOKEN_MILLI_SCALE, UID_ASCII_MAX, UID_ASCII_MIN};
-use crate::structs::relay::{PeerEndpoint, TokenBucket};
+use crate::consts::relay::{
+    IPV4_MAPPED_V6_PREFIX, MAX_SERVER_UID_LEN, TOKEN_MILLI_SCALE, UID_ASCII_MAX, UID_ASCII_MIN,
+};
+use crate::structs::relay::{PeerEndpoint, PeerKey, TokenBucket};
 
 impl TokenBucket {
     /// Creates a full token bucket initialized at `now_ms` with `burst` tokens.
@@ -43,7 +45,7 @@ impl TokenBucket {
 }
 
 /// Validates a `Hello` peer UID against strict server-side rules:
-/// non-empty, `<= 96` bytes, printable non-whitespace ASCII (`0x21..=0x7E`) only.
+/// non-empty, `<= 128` bytes, printable non-whitespace ASCII (`0x21..=0x7E`) only.
 #[must_use]
 pub fn is_valid_server_uid(uid: &str) -> bool {
     !uid.is_empty()
@@ -54,6 +56,35 @@ pub fn is_valid_server_uid(uid: &str) -> bool {
 }
 
 impl PeerEndpoint {
+    /// Computes the canonical [`PeerKey`] for authorization and peer-table lookups.
+    ///
+    /// Unifies IPv4 (`AF_INET`) with dual-stack IPv4-mapped IPv6 (`::ffff:a.b.c.d`) and ignores
+    /// transient IPv6 `flowinfo` labels while leaving the wire [`PeerEndpoint`] untouched for `sendto`.
+    #[must_use]
+    pub fn canonical_key(self) -> PeerKey {
+        match self {
+            Self::V4 { addr, port } => PeerKey::V4 { addr, port },
+            Self::V6 {
+                addr,
+                port,
+                flowinfo: _,
+                scope_id,
+            } => {
+                if addr[..12] == IPV4_MAPPED_V6_PREFIX {
+                    PeerKey::V4 {
+                        addr: [addr[12], addr[13], addr[14], addr[15]],
+                        port,
+                    }
+                } else {
+                    PeerKey::V6 {
+                        addr,
+                        port,
+                        scope_id,
+                    }
+                }
+            }
+        }
+    }
     /// Parses a normalized [`PeerEndpoint`] from a raw `WinSock` `SOCKADDR_STORAGE` byte slice.
     ///
     /// Supports both IPv4 (`AF_INET`, 16 bytes) and IPv6 (`AF_INET6`, 28 bytes).

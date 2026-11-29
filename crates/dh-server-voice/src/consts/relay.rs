@@ -17,8 +17,12 @@ pub const MAX_SERVER_PEER_SLOT: u16 = 16;
 /// 32 kbps / 20 ms VOIP + FEC averages 60–110 B).
 pub const MAX_SERVER_VOICE_PAYLOAD: usize = 256;
 
-/// Maximum allowed UTF-8 byte length of a `Hello` peer UID on the server relay.
-pub const MAX_SERVER_UID_LEN: usize = 96;
+/// Maximum allowed UTF-8 byte length of a `Hello` peer UID on the server relay
+/// (matches `dh_voice_proto::MAX_UID_LEN` to accommodate long `EOSPlus` IDs).
+pub const MAX_SERVER_UID_LEN: usize = 128;
+
+/// 12-byte RFC 4291 prefix identifying IPv4-mapped IPv6 addresses (`::ffff:0:0/96`).
+pub const IPV4_MAPPED_V6_PREFIX: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF];
 
 /// Minimum printable non-whitespace ASCII byte permitted in a peer UID (`'!'`).
 pub const UID_ASCII_MIN: u8 = 0x21;

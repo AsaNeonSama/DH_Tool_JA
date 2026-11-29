@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DH_ClientLauncher_JA — Dread Hunger クライアントランチャー</title>
+  <title>DH_TOOL_JA_ClientLauncher — クライアントランチャー</title>
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,19 +14,19 @@
   <div id="wrapper">
     <div id="topNeonRibbon" class="neon-ribbon" aria-hidden="true"></div>
 
-    <!-- Frameless Draggable Header (matching DH_ServerLauncher_JA) -->
+    <!-- Frameless Draggable Header (matching DH_TOOL_JA_ServerLauncher) -->
     <header id="appHeader" class="console-header">
       <div class="console-brand">
         <div class="brand-emblem-wrap">
           <div class="brand-emblem">
             <div class="brand-emblem-inner">
-              <img src="icon.png" alt="DH_ClientLauncher_JA" draggable="false">
+              <img src="icon.png" alt="DH_TOOL_JA_ClientLauncher" draggable="false">
             </div>
           </div>
         </div>
         <div class="console-title-group">
           <span class="console-kicker">DH_TOOL_JA // CLIENT LAUNCHER</span>
-          <h1 class="console-title">DH_ClientLauncher_JA</h1>
+          <h1 class="console-title">DH_TOOL_JA_ClientLauncher</h1>
         </div>
       </div>
 
@@ -44,8 +44,31 @@
       </div>
     </header>
 
-    <!-- Symmetric 2-Column Equal-Height Main Area (ZERO outer scrollbar) -->
+    <!-- 2-Tab Navigation (matching DH_TOOL_JA_ServerLauncher) -->
+    <nav class="nav-tabs" aria-label="メインナビゲーション">
+      <div class="nav-tab-wrap is-active" data-tab-wrap="launch">
+        <button type="button" class="nav-tab" data-tab="launch" aria-selected="true">
+          <span class="nav-tab-left">
+            <span class="nav-tab-num">01</span>
+            <span>起動・設定</span>
+          </span>
+          <span id="tabLaunchBadge" class="nav-tab-badge">パッチ/Mods 3</span>
+        </button>
+      </div>
+      <div class="nav-tab-wrap" data-tab-wrap="pak_mods">
+        <button type="button" class="nav-tab" data-tab="pak_mods" aria-selected="false">
+          <span class="nav-tab-left">
+            <span class="nav-tab-num">02</span>
+            <span>MOD管理</span>
+          </span>
+          <span id="tabPakModsBadge" class="nav-tab-badge">導入 0 / 1</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Symmetric 2-Tab Main Area (ZERO outer scrollbar) -->
     <main class="console-body">
+      <section id="tab-launch" class="tab-panel is-active" aria-label="起動・設定">
       <div class="split-layout">
         <!-- Left Column: EXE Path + Patch Selection + Launch Controls -->
         <section class="pane-col" aria-labelledby="sec-launch-pane">
@@ -90,26 +113,14 @@
                 </div>
 
                 <div class="patch-stack" role="group" aria-label="パッチ選択">
-                  <button type="button" id="builtinPlanABtn" class="builtin-tile tile-plan-a" aria-pressed="false">
+                  <button type="button" id="builtinEosFixBtn" class="builtin-tile tile-eos" aria-pressed="true">
                     <span class="builtin-tile-border">
                       <span class="builtin-tile-face">
                         <span class="builtin-tile-left">
-                          <span class="builtin-tile-title">EOS修復 Plan A</span>
-                          <span class="kind-badge kind-eos-a">19パッチ</span>
+                          <span class="builtin-tile-title">EOS修復</span>
+                          <span class="kind-badge kind-eos">公式再接続の不具合修正</span>
                         </span>
-                        <span class="builtin-state-pill" data-state-pill="eos_fix_plan_a">OFF</span>
-                      </span>
-                    </span>
-                  </button>
-
-                  <button type="button" id="builtinPlanBBtn" class="builtin-tile tile-plan-b" aria-pressed="true">
-                    <span class="builtin-tile-border">
-                      <span class="builtin-tile-face">
-                        <span class="builtin-tile-left">
-                          <span class="builtin-tile-title">EOS修復 Plan B</span>
-                          <span class="kind-badge kind-eos-b">20パッチ・非公開URI</span>
-                        </span>
-                        <span class="builtin-state-pill" data-state-pill="eos_fix_plan_b">ON</span>
+                        <span class="builtin-state-pill" data-state-pill="eos_fix">ON</span>
                       </span>
                     </span>
                   </button>
@@ -119,7 +130,7 @@
                       <span class="builtin-tile-face">
                         <span class="builtin-tile-left">
                           <span class="builtin-tile-title">UEデバッグコンソール</span>
-                          <span class="kind-badge kind-console">~ / F10</span>
+                          <span class="kind-badge kind-console">~/F10 で喚起</span>
                         </span>
                         <span class="builtin-state-pill" data-state-pill="client_console">ON</span>
                       </span>
@@ -178,6 +189,7 @@
               <div class="log-filters" role="group" aria-label="ログフィルタ">
                 <button type="button" class="filter-chip is-active" data-filter="ALL">すべて</button>
                 <button type="button" class="filter-chip" data-filter="DLL">DLL</button>
+                <button type="button" class="filter-chip" data-filter="PAK">PAK</button>
                 <button type="button" class="filter-chip" data-filter="ERR">エラー</button>
               </div>
 
@@ -194,9 +206,34 @@
           </div>
         </section>
       </div>
+      </section>
+
+      <!-- TAB 02: Client PAK MOD Distribution & SHA-512 Management -->
+      <section id="tab-pak_mods" class="tab-panel" aria-labelledby="sec-pak-mods">
+        <div class="pak-mods-layout">
+          <div class="section-bar">
+            <div class="section-tag-wrap accent-pink">
+              <h2 id="sec-pak-mods" class="section-tag">クライアント PAK MOD 管理 (SHA-512 検証)</h2>
+            </div>
+            <div class="section-accent-line" aria-hidden="true"></div>
+            <span id="pakSummaryPill" class="count-pill count-pill-yellow">検証済 0 / 1</span>
+            <button type="button" id="openPakFolderBtn" class="nb-btn nb-btn-bar nb-btn-yellow">フォルダを開く</button>
+            <button type="button" id="reverifyAllPaksBtn" class="nb-btn nb-btn-bar nb-btn-cyan">すべて再検証</button>
+          </div>
+
+          <div class="pak-folder-strip">
+            <div class="pak-folder-info">
+              <span class="pak-folder-tag">管理ディレクトリ</span>
+              <span id="pakManagedDirText" class="pak-folder-path">ゲーム実行ファイル未検出</span>
+            </div>
+          </div>
+
+          <div id="pakModList" class="pak-mod-list" role="region" aria-label="PAK MOD 一覧"></div>
+        </div>
+      </section>
     </main>
 
-    <!-- Ultra-Slim 1-Line Footer (1:1 parity with DH_ServerLauncher_JA) -->
+    <!-- Ultra-Slim 1-Line Footer (1:1 parity with DH_TOOL_JA_ServerLauncher) -->
     <footer class="app-footer">
       <span class="footer-brand">
         <span class="fb-author">アサネオン</span>
@@ -205,7 +242,7 @@
       </span>
       <div class="footer-right">
         <button type="button" id="footerLicenseBtn" class="footer-license-btn" title="ライセンス情報を表示">LICENSE</button>
-        <span id="footerVersion" class="footer-version">DH_ClientLauncher_JA v2.1.0</span>
+        <span id="footerVersion" class="footer-version">DH_TOOL_JA_ClientLauncher v2.1.0</span>
         <div class="footer-dots" aria-hidden="true">
           <span class="dot dot-b"></span>
           <span class="dot dot-g"></span>
@@ -217,7 +254,7 @@
     </footer>
   </div>
 
-  <!-- In-App Neo-Brutalist License Modal (1:1 parity with DH_ServerLauncher_JA) -->
+  <!-- In-App Neo-Brutalist License Modal (1:1 parity with DH_TOOL_JA_ServerLauncher) -->
   <div id="licenseModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="licenseModalTitle" aria-hidden="true">
     <div class="nb-modal-shell">
       <div class="nb-modal-dialog">
@@ -232,6 +269,37 @@
           </div>
           <div class="nb-modal-body">
             <pre id="licenseModalText" class="license-pre">読み込み中...</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Neo-Brutalist PAK MOD Delete Confirmation Modal -->
+  <div id="pakDeleteModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pakDeleteModalTitle" aria-hidden="true">
+    <div class="nb-modal-shell nb-modal-shell-confirm">
+      <div class="nb-modal-dialog">
+        <div class="nb-modal-inner">
+          <div class="nb-modal-stripe" aria-hidden="true"></div>
+          <div class="nb-modal-header">
+            <div class="nb-modal-title-group">
+              <span class="nb-modal-kicker nb-modal-kicker-danger">CONFIRM</span>
+              <h2 id="pakDeleteModalTitle" class="nb-modal-title">MODを削除しますか？</h2>
+            </div>
+            <button type="button" id="pakDeleteCloseBtn" class="win-ctrl-btn win-ctrl-close" title="閉じる" aria-label="閉じる">✕</button>
+          </div>
+          <div class="nb-modal-body nb-confirm-body">
+            <p id="pakDeleteTargetName" class="confirm-target-name"></p>
+            <p class="confirm-lead"><code>~dh_tool_mods\</code> から以下のファイルを削除します。</p>
+            <ul class="confirm-file-list">
+              <li><code id="pakDeletePakFile"></code></li>
+              <li><code id="pakDeleteSigFile"></code></li>
+            </ul>
+            <p class="confirm-safe-note">※ <code>Content\Paks\</code> 内の他のプレイヤー導入済み MOD ファイルには一切影響しません。</p>
+            <div class="confirm-actions">
+              <button type="button" id="pakDeleteCancelBtn" class="nb-btn">キャンセル</button>
+              <button type="button" id="pakDeleteConfirmBtn" class="nb-btn nb-btn-red">削除する</button>
+            </div>
           </div>
         </div>
       </div>

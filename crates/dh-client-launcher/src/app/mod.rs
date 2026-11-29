@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -8,10 +8,12 @@ use tauri::Manager;
 use crate::commands;
 use crate::config::{load_or_create_config_in, resolve_base_dir};
 use crate::consts::app::{CLIENT_APP_INSTANCE_MUTEX_NAME, MAIN_WINDOW_LABEL, MAIN_WINDOW_TITLE};
-use crate::consts::events::{CATEGORY_SYS, LEVEL_INFO};
+use crate::consts::events::{CATEGORY_PAK, CATEGORY_SYS, LEVEL_INFO, LEVEL_WARN};
 use crate::instance_guard::{focus_existing_window, try_acquire_app_instance};
 use crate::launcher::{make_log_event, push_buffered_log, sync_running_game_state};
+use crate::pak_mods::evaluate_pak_mods_overview;
 use crate::structs::config::LauncherConfig;
+use crate::structs::pak_mods::PakModsOverview;
 use crate::structs::state::{AppInstanceGuard, AppState, LogBuffer, TrackedProcess};
 
 /// Enforces non-resizable, non-maximizable Win32 window style on the main `WebView` window.
@@ -119,16 +121,34 @@ pub fn run() -> Result<(), String> {
             LEVEL_INFO,
             CATEGORY_SYS,
             "launcher",
-            "DH_ClientLauncher_JA の初期化が完了しました。",
+            "DH_TOOL_JA_ClientLauncher の初期化が完了しました。",
         ),
     );
 
     let initial_exe_path: String = initial_config.exe_path.clone();
+    let startup_pak_overview: PakModsOverview =
+        evaluate_pak_mods_overview(&base_dir, &initial_exe_path);
+    if startup_pak_overview.attention_count > 0 {
+        push_buffered_log(
+            &logs,
+            make_log_event(
+                LEVEL_WARN,
+                CATEGORY_PAK,
+                "verify",
+                format!(
+                    "~dh_tool_mods 内に検証不一致の PAK MOD が {} 件見つかりました。「MOD管理」タブを確認してください。",
+                    startup_pak_overview.attention_count
+                ),
+            ),
+        );
+    }
+
     let app_state: AppState = AppState {
         base_dir,
         config: Mutex::new(initial_config),
         tracked: Arc::new(Mutex::new(TrackedProcess::default())),
         logs,
+        pak_downloads: Arc::new(Mutex::new(HashMap::new())),
     };
 
     tauri::Builder::default()
@@ -158,10 +178,18 @@ pub fn run() -> Result<(), String> {
             commands::terminate_game,
             commands::get_process_status,
             commands::get_license_text,
+            commands::get_pak_mods_status,
+            commands::download_pak_mod,
+            commands::cancel_pak_mod_download,
+            commands::repair_pak_mod_sig,
+            commands::delete_pak_mod,
+            commands::open_pak_mods_folder,
             commands::window_start_dragging,
             commands::window_minimize,
             commands::window_close,
         ])
         .run(tauri::generate_context!())
-        .map_err(|err: tauri::Error| format!("DH_ClientLauncher_JA の起動に失敗しました: {err}"))
+        .map_err(|err: tauri::Error| {
+            format!("DH_TOOL_JA_ClientLauncher の起動に失敗しました: {err}")
+        })
 }

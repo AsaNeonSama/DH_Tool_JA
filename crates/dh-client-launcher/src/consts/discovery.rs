@@ -25,9 +25,7 @@ pub const STEAM_ROOT_CANDIDATES: &[&str] = &[
     r"Games\SteamLibrary",
 ];
 
-pub const EOS_PLAN_A_DESCRIPTION: &str = "EOS再接続・同ポート再起動修正 (通常版 / 19パッチ)";
-pub const EOS_PLAN_B_DESCRIPTION: &str =
-    "EOS再接続修正 + ロビーURI非公開化 (20パッチ / Plan A と排他)";
+pub const EOS_FIX_DESCRIPTION: &str = "切断後の再接続回復・同ポート再起動修正";
 pub const CLIENT_CONSOLE_DESCRIPTION: &str =
     "UE4デバッグコンソール有効化 (~ / F10 で開閉・開発コマンド対応)";
 pub const VOICE_CLIENT_DESCRIPTION: &str =

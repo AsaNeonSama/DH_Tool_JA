@@ -6,11 +6,11 @@ use dh_client_launcher::config::{
     describe_launch_mode, evaluate_file_statuses, load_or_create_config_in, normalize_display_path,
     resolve_entry_path, save_config_in,
 };
-use dh_client_launcher::consts::app::APP_LICENSE_TEXT;
+use dh_client_launcher::consts::app::{APP_LICENSE_TEXT, MAIN_WINDOW_TITLE};
 use dh_client_launcher::consts::config::{
     CONFIG_FILE_NAME, DEFAULT_EXE_RELATIVE_PATH, MAX_CONFIG_FILE_BYTES,
 };
-use dh_client_launcher::structs::builtin_dlls::{BuiltinDllConfig, BuiltinEosFixPlan};
+use dh_client_launcher::structs::builtin_dlls::BuiltinDllConfig;
 use dh_client_launcher::structs::config::LauncherConfig;
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
@@ -66,7 +66,7 @@ fn touch(path: &Path) {
 fn default_config_uses_relative_exe_path_and_builtin_defaults() {
     let cfg: LauncherConfig = LauncherConfig::default();
     assert_eq!(cfg.exe_path, DEFAULT_EXE_RELATIVE_PATH);
-    assert_eq!(cfg.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanB);
+    assert!(cfg.builtin.eos_fix);
     assert!(cfg.builtin.client_console);
     assert!(!cfg.builtin.voice_chat);
 }
@@ -79,7 +79,7 @@ fn load_or_create_config_creates_file_with_builtin_toggles() {
 
     assert!(tmp.path().join(CONFIG_FILE_NAME).is_file());
     assert_eq!(cfg.exe_path, DEFAULT_EXE_RELATIVE_PATH);
-    assert_eq!(cfg.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanB);
+    assert!(cfg.builtin.eos_fix);
     assert!(cfg.builtin.client_console);
     assert!(!cfg.builtin.voice_chat);
 }
@@ -91,7 +91,7 @@ fn load_or_create_config_ignores_legacy_launch_args_and_external_fields() {
   "exePath": "./DreadHunger-Win64-Shipping.exe",
   "launchArgs": "-dx11 -windowed",
   "builtin": {
-    "eosFixPlan": "plan_a",
+    "eosFix": false,
     "voiceChat": true
   },
   "dlls": [
@@ -115,7 +115,7 @@ fn load_or_create_config_ignores_legacy_launch_args_and_external_fields() {
     let parsed: LauncherConfig =
         load_or_create_config_in(tmp.path()).expect("legacy config must deserialize cleanly");
     assert_eq!(parsed.exe_path, "./DreadHunger-Win64-Shipping.exe");
-    assert_eq!(parsed.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanA);
+    assert!(!parsed.builtin.eos_fix);
     assert!(parsed.builtin.client_console);
     assert!(parsed.builtin.voice_chat);
 
@@ -127,7 +127,7 @@ fn load_or_create_config_ignores_legacy_launch_args_and_external_fields() {
     .expect("write minimal json");
     let minimal: LauncherConfig =
         load_or_create_config_in(minimal_tmp.path()).expect("minimal config must apply defaults");
-    assert_eq!(minimal.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanB);
+    assert!(minimal.builtin.eos_fix);
     assert!(minimal.builtin.client_console);
     assert!(!minimal.builtin.voice_chat);
 }
@@ -138,7 +138,7 @@ fn save_and_reload_config_roundtrip_preserves_builtin_fields_without_removed_key
     let original: LauncherConfig = LauncherConfig {
         exe_path: "./DreadHunger-Win64-Shipping.exe".to_string(),
         builtin: BuiltinDllConfig {
-            eos_fix_plan: BuiltinEosFixPlan::PlanA,
+            eos_fix: false,
             client_console: false,
             voice_chat: true,
         },
@@ -150,6 +150,7 @@ fn save_and_reload_config_roundtrip_preserves_builtin_fields_without_removed_key
     assert!(!raw.contains("launchArgs"));
     assert!(!raw.contains("\"dlls\""));
     assert!(!raw.contains("\"scripts\""));
+    assert!(raw.contains("\"eosFix\": false"));
 
     let reloaded: LauncherConfig = load_or_create_config_in(tmp.path()).expect("reload config");
     assert_eq!(reloaded, original);
@@ -224,6 +225,11 @@ fn embedded_license_text_is_present() {
     assert!(APP_LICENSE_TEXT.len() > 1000);
     assert!(APP_LICENSE_TEXT.contains("DH_Tool_JA"));
     assert!(APP_LICENSE_TEXT.contains("日本語"));
+    assert_eq!(
+        MAIN_WINDOW_TITLE,
+        "DH_TOOL_JA_ClientLauncher — クライアントランチャー"
+    );
+    assert!(!MAIN_WINDOW_TITLE.contains("Dread Hunger"));
 }
 
 #[test]
@@ -239,13 +245,13 @@ fn load_or_create_config_rejects_oversized_file_and_accepts_utf8_bom() {
 
     let bom_tmp: TempDirGuard = TempDirGuard::new("cfg_bom");
     let bom_json: String =
-        "\u{FEFF}{\"exePath\":\"./game.exe\",\"builtin\":{\"eosFixPlan\":\"plan_a\",\"voiceChat\":true}}"
+        "\u{FEFF}{\"exePath\":\"./game.exe\",\"builtin\":{\"eosFix\":true,\"voiceChat\":true}}"
             .to_string();
     fs::write(bom_tmp.path().join(CONFIG_FILE_NAME), bom_json).expect("write bom config");
     let parsed: LauncherConfig =
         load_or_create_config_in(bom_tmp.path()).expect("BOM config must parse");
     assert_eq!(parsed.exe_path, "./game.exe");
-    assert_eq!(parsed.builtin.eos_fix_plan, BuiltinEosFixPlan::PlanA);
+    assert!(parsed.builtin.eos_fix);
     assert!(parsed.builtin.voice_chat);
 }
 

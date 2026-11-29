@@ -25,15 +25,16 @@ use crate::hooks::speaker_ui::{
 use crate::hooks::ue4_bridge::{
     call_before_recv_audio_rendered, call_get_dh_ps_from_unique_id, call_get_local_dh_player_state,
     call_is_in_voip_range, fstring_to_utf16_vec, query_any_online_voice,
-    query_local_player_uid_utf8, query_match_context, reassert_eos_muted_if_needed,
-    restore_eos_voice_chat_user, silence_eos_voice_chat_user, with_unique_net_id_fstring,
+    query_in_game_input_device, query_local_player_uid_utf8, query_match_context,
+    reassert_eos_muted_if_needed, restore_eos_voice_chat_user, silence_eos_voice_chat_user,
+    with_unique_net_id_fstring,
 };
 use crate::hooks::{
     IN_DEDICATED_MATCH, MATCH_TICK_COUNTER, MODULE_BASE, MODULE_IMAGE_SIZE, ORIG_ENGINE_LOOP_TICK,
     ORIG_GET_PARTICIPANT_AUDIO_ENERGY, ORIG_GET_WANTS_TO_TALK, ORIG_IS_PARTICIPANT_SPEAKING,
     ORIG_IS_PLAYER_IN_VOICE_CHAT, ORIG_SET_WANTS_TO_TALK, RESOLVED_OPUS_API,
 };
-use crate::logger::log_line;
+use crate::logger::{is_logging_enabled, log_line};
 use crate::structs::engine::DecodedPlayoutFrame;
 use crate::structs::opus::OpusApiTable;
 use crate::structs::state::MatchContext;
@@ -41,6 +42,8 @@ use crate::structs::ue4::{
     EngineLoopTickFn, FString, GetParticipantAudioEnergyFn, GetWantsToTalkFn,
     IsParticipantSpeakingFn, IsPlayerInVoiceChatFn, SetWantsToTalkFn, TArrayViewI16,
 };
+use crate::structs::wasapi::PreferredCaptureDevice;
+use crate::wasapi::set_preferred_capture_device;
 
 /// Detour entry point for `FEngineLoop::Tick(FEngineLoop* this)`.
 ///
@@ -186,6 +189,9 @@ unsafe fn detour_set_wants_to_talk_inner(online_voice: *mut c_void, wants_to_tal
 
     let wants_flag: u8 = u8::from(wants_to_talk != 0);
     // SAFETY: `UDH_OnlineVoice::bWantsToTalk` is verified at `+0x80`.
+    let prev_flag: u8 =
+        unsafe { read_u8_at(online_voice, OFFSET_DH_ONLINE_VOICE_WANTS_TO_TALK) }.unwrap_or(0);
+    // SAFETY: `UDH_OnlineVoice::bWantsToTalk` is verified at `+0x80`.
     let _written: bool = unsafe {
         write_u8_at(
             online_voice,
@@ -196,6 +202,13 @@ unsafe fn detour_set_wants_to_talk_inner(online_voice: *mut c_void, wants_to_tal
     set_local_wants_to_talk(wants_flag != 0);
     if wants_flag == 0 {
         reset_local_mic_energy();
+    }
+    if is_logging_enabled() && (prev_flag != 0) != (wants_flag != 0) {
+        log_line(&format!(
+            "SetWantsToTalk transition: {} -> {}",
+            u8::from(prev_flag != 0),
+            wants_flag
+        ));
     }
 
     // SAFETY: Keep EOS RTC input muted while on a Dedicated Server.
@@ -477,16 +490,24 @@ unsafe fn detour_get_participant_audio_energy_inner(player_state: *mut c_void) -
 
 /// Silences EOS RTC, resolves in-process `libopus`, and starts the pure-Rust WASAPI match session.
 unsafe fn enter_dedicated_match_mode(base: usize, image_size: usize, ctx: &MatchContext) {
+    let mut initial_wants: u8 = 0;
     if is_plausible_user_ptr(ctx.online_voice, std::mem::align_of::<usize>()) {
+        // SAFETY: Querying Dread Hunger's in-game selected microphone before opening WASAPI.
+        let in_game_mic: Option<PreferredCaptureDevice> =
+            unsafe { query_in_game_input_device(base, ctx.online_voice) };
+        set_preferred_capture_device(in_game_mic);
+
         // SAFETY: `UDH_OnlineVoice::bWantsToTalk` is verified at `+0x80`.
-        let wants: u8 =
+        initial_wants =
             unsafe { read_u8_at(ctx.online_voice, OFFSET_DH_ONLINE_VOICE_WANTS_TO_TALK) }
                 .unwrap_or(0);
-        set_local_wants_to_talk(wants != 0);
+        set_local_wants_to_talk(initial_wants != 0);
         // SAFETY: Muting EOS RTC devices on entering Dedicated Server match.
         unsafe {
             silence_eos_voice_chat_user(base, ctx.online_voice);
         }
+    } else {
+        set_preferred_capture_device(None);
     }
 
     clear_active_speakers();
@@ -517,14 +538,22 @@ unsafe fn enter_dedicated_match_mode(base: usize, image_size: usize, ctx: &Match
         start_match_session(opus_api);
     }
 
-    log_line(
-        "mode switch -> Dedicated Server (Plan A DHV2 pure-Rust AEC3+RNNoise+Opus active, EOS RTC silenced)",
-    );
+    log_line(&format!(
+        "mode switch -> Dedicated Server (Plan A DHV2 active, EOS RTC silenced, game_sock=0x{:X}, local_ps_ready={}, initial_wants={})",
+        ctx.game_socket_ptr,
+        !ctx.local_ps.is_null(),
+        u8::from(initial_wants != 0)
+    ));
 }
 
-/// Periodically re-mutes EOS RTC devices and prunes stale active-speaker entries during a match.
+/// Periodically re-mutes EOS RTC devices, syncs in-game mic changes, and prunes stale speakers.
 unsafe fn maintain_dedicated_match_mode(base: usize, ctx: &MatchContext) {
     if is_plausible_user_ptr(ctx.online_voice, std::mem::align_of::<usize>()) {
+        // SAFETY: Periodic check for mid-match microphone selection changes in Dread Hunger Settings.
+        let in_game_mic: Option<PreferredCaptureDevice> =
+            unsafe { query_in_game_input_device(base, ctx.online_voice) };
+        set_preferred_capture_device(in_game_mic);
+
         // SAFETY: Periodic game-thread check ensuring EOS RTC remains muted during match.
         unsafe {
             reassert_eos_muted_if_needed(base, ctx.online_voice);
@@ -536,6 +565,7 @@ unsafe fn maintain_dedicated_match_mode(base: usize, ctx: &MatchContext) {
 /// Stops the pure-Rust match voice session, releases WASAPI handles, and restores EOS RTC for Lobby.
 unsafe fn exit_dedicated_match_mode(base: usize) {
     stop_match_session();
+    set_preferred_capture_device(None);
     clear_active_speakers();
 
     // SAFETY: Restoring EOS RTC input/output unmuted for Lobby/Menu voice.

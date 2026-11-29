@@ -1,7 +1,7 @@
 #[cfg(windows)]
 use windows::Win32::System::Memory::PAGE_PROTECTION_FLAGS;
 
-use crate::consts::patch::{SET_LOBBY_ATTR_SITE_LEN, X64_CALL_MEM_REL32_LEN, X64_CALL_REL32_LEN};
+use crate::consts::patch::{SET_LOBBY_ATTR_SITE_LEN, X64_CALL_REL32_LEN};
 
 /// Single verified in-place byte patch in the client executable image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,8 +17,10 @@ pub struct BytePatch {
 }
 
 /// Specification for detouring `FOnlineSessionSettings::Get<FString>` inside
-/// `UDH_OnlineSession::PostUpdate` so `UDH_GameInstance::ResetURI` runs whenever the EOS lobby's
-/// `SessionSettingURIName` attribute is absent or empty (`ArrayNum <= 1`).
+/// `UDH_OnlineSession::PostUpdate` so `UDH_GameInstance::ResetURI` runs when the EOS lobby's
+/// `SessionSettingURIName` attribute is absent or empty (`ArrayNum <= 1`) AND
+/// `UDH_GameInstance + 0x570` currently holds a dedicated-server URI (contains UTF-16 `'.'`),
+/// leaving P2P listen-server URIs (`EOS:...` / `STEAM:...`) intact to avoid lobby reload loops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostUpdateUriResetSpec {
     /// Human-readable identifier of the trampoline patch.
@@ -71,22 +73,6 @@ pub struct SetUriStartTimeTrampolineSpec {
     pub update_session_rva: usize,
 }
 
-/// Specification for detouring the indirect IAT call to `EOS_LobbyModification_AddAttribute`
-/// inside `FOnlineSessionEOS::AddLobbyAttribute` (`0x9CA894`) so Plan B (`feature = "private-uri"`)
-/// marks only the `"URI"` attribute as `EOS_LAT_PRIVATE (1)` (member-only) while keeping all
-/// other attributes `EOS_LAT_PUBLIC (0)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AddLobbyAttributePrivateUriSpec {
-    /// Human-readable identifier of the trampoline patch.
-    pub name: &'static str,
-    /// RVA of the original 6-byte `call qword ptr [rip + rel32]` instruction.
-    pub call_site_rva: usize,
-    /// Exact expected 6 bytes of the original indirect `call` instruction.
-    pub expected_call_bytes: [u8; X64_CALL_MEM_REL32_LEN],
-    /// RVA of the `EOS_LobbyModification_AddAttribute` IAT pointer slot.
-    pub iat_slot_rva: usize,
-}
-
 /// Specification for replacing the 26-byte `strncpy(..., 0x101)` site inside
 /// `FOnlineSessionEOS::SetLobbyAttributes` (`0xA03820..0xA0383A`) with a trampoline that copies
 /// up to `1000` UTF-8 bytes (without splitting multi-byte UTF-8 codepoints) into a dedicated
@@ -116,15 +102,16 @@ pub struct OnDestroyClearStartedSpec {
     pub original_callee_rva: usize,
 }
 
-/// Specification for detouring `UDH_OnlineSession::Update()` inside
-/// `UDH_OnlineSession::OnJoinSessionComplete` (`0xE815D7`) so reconnecting players clear stale
-/// `UDH_GameInstance + 0x570` (`ResetURI`) once upon successful join before fetching fresh lobby
-/// attributes and triggering travel.
+/// Specification for detouring `IOnlineSubsystem::Get(const FName&)` inside
+/// `UDH_OnlineSession::OnJoinInternalComplete` (`0xE80E35`) right before `JoinSession` is invoked,
+/// clearing stale `UDH_GameInstance + 0x570` (`ResetURI`) via `rdi` (`UDH_OnlineSession* this`) so
+/// `JoinLobbySession`'s `OnLobbyUpdateReceived -> PostUpdate -> ConnectToURI` writes `+0x570` once
+/// without a post-join wipe causing duplicate `SetClientTravel` calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OnJoinResetUriSpec {
     /// Human-readable identifier of the trampoline patch.
     pub name: &'static str,
-    /// RVA of the original 5-byte `call rel32` instruction (`call UDH_OnlineSession::Update`).
+    /// RVA of the original 5-byte `call rel32` instruction (`call IOnlineSubsystem::Get`).
     pub call_site_rva: usize,
     /// Exact expected 5 bytes of the original `call rel32` instruction.
     pub expected_call_bytes: [u8; X64_CALL_REL32_LEN],
@@ -132,8 +119,8 @@ pub struct OnJoinResetUriSpec {
     pub get_game_instance_rva: usize,
     /// RVA of `UDH_GameInstance::ResetURI()`.
     pub reset_uri_rva: usize,
-    /// RVA of `UDH_OnlineSession::Update()`.
-    pub update_session_rva: usize,
+    /// RVA of `IOnlineSubsystem::Get(const FName&)`.
+    pub get_subsystem_rva: usize,
 }
 
 /// Specification for detouring `IsLobbyMap` (`0xF0AF50`) inside

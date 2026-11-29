@@ -9,9 +9,10 @@ use crate::consts::dsp::{
     AEC3_INITIAL_DELAY_MS, AGC_ADAPT_MIN_RMS, AGC_ATTACK_ALPHA, AGC_MAX_GAIN, AGC_MIN_GAIN,
     AGC_RELEASE_ALPHA, AGC_TARGET_RMS, DSP_FRAME_SAMPLES_10MS, ENERGY_CEIL_DBFS, ENERGY_FLOOR_DBFS,
     ENERGY_RMS_EPSILON, ENERGY_SILENCE_EPSILON, HPF_80HZ_A1, HPF_80HZ_A2, HPF_80HZ_B0, HPF_80HZ_B1,
-    HPF_80HZ_B2, LIMITER_CEILING, LIMITER_KNEE_THRESHOLD, PCM_S16_INV_SCALE, VAD_GATE_ATTACK_ALPHA,
-    VAD_GATE_RELEASE_ALPHA, VAD_GATE_SILENCE_EPSILON, VAD_HOLDOVER_FRAMES, VAD_MIN_RMS_THRESHOLD,
-    VAD_OPEN_PROB_THRESHOLD, VOICE_SAMPLE_RATE_HZ,
+    HPF_80HZ_B2, LIMITER_CEILING, LIMITER_KNEE_THRESHOLD, PCM_S16_INV_SCALE,
+    VAD_ENERGY_BYPASS_RMS_THRESHOLD, VAD_GATE_ATTACK_ALPHA, VAD_GATE_RELEASE_ALPHA,
+    VAD_GATE_SILENCE_EPSILON, VAD_HOLDOVER_FRAMES, VAD_MIN_RMS_THRESHOLD, VAD_OPEN_PROB_THRESHOLD,
+    VOICE_SAMPLE_RATE_HZ,
 };
 pub use crate::structs::dsp::{
     AgcLimiterState, BiquadHpfState, DspFrameResult, DspPipeline, VadGateState,
@@ -206,8 +207,15 @@ impl VadGateState {
 
     /// Updates the VAD gate for one `10 ms` frame, returning `(prev_gain, next_gain, speech_active)`.
     pub fn update(&mut self, vad_prob: f32, frame_rms: f32) -> (f32, f32, bool) {
-        let speech_detected: bool =
-            vad_prob >= VAD_OPEN_PROB_THRESHOLD && frame_rms >= VAD_MIN_RMS_THRESHOLD;
+        let safe_prob: f32 = if vad_prob.is_finite() { vad_prob } else { 0.0 };
+        let safe_rms: f32 = if frame_rms.is_finite() {
+            frame_rms
+        } else {
+            0.0
+        };
+        let speech_detected: bool = (safe_prob >= VAD_OPEN_PROB_THRESHOLD
+            && safe_rms >= VAD_MIN_RMS_THRESHOLD)
+            || safe_rms >= VAD_ENERGY_BYPASS_RMS_THRESHOLD;
         if speech_detected {
             self.holdover_remaining = VAD_HOLDOVER_FRAMES;
         } else if self.holdover_remaining > 0 {

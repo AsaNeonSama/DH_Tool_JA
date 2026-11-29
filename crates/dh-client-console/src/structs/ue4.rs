@@ -49,3 +49,24 @@ pub struct UeFKey {
     /// Lazily populated `TSharedPtr<FKeyDetails>::SharedReferenceCount` (`+0x10`, `0` = unset).
     pub key_details_ref: usize,
 }
+
+/// UE 4.26.1 `FString` (`TArray<TCHAR>`) layout (`16` bytes, verified at `0xE7E311` and `0xE7E31B`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UeFString {
+    /// Pointer to NUL-terminated UTF-16LE character buffer (`+0x00`).
+    pub data: usize,
+    /// Element count including the trailing NUL terminator (`+0x08`).
+    pub num: i32,
+    /// Allocated element capacity (`+0x0C`).
+    pub max: i32,
+}
+
+/// Parsed EOS-compatible dedicated server `host:port` target extracted from a console `open` command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenNetworkTarget {
+    /// Normalized ASCII host string containing `.` (accepted verbatim by `UDH_GameInstance::ConnectToURI`).
+    pub host: String,
+    /// Valid non-zero TCP/UDP port (`1..=65535`).
+    pub port: u16,
+}

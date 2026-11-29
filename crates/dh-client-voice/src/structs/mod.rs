@@ -26,15 +26,16 @@ pub use patch::{
 pub use proxy::ProxyExportSpec;
 pub use state::{MatchContext, SpeakerEntry};
 pub use ue4::{
-    BeforeRecvAudioRenderedFn, EngineLoopTickFn, FMemoryFreeFn, FString, GetAudioMutedFn,
-    GetDhPlayerStateFromUniqueIdFn, GetFirstLocalPcFn, GetGameWorldFn, GetLocalDhPlayerStateFn,
-    GetNetDriverSocketFn, GetParticipantAudioEnergyFn, GetPrivateStaticClassFn, GetVoiceChatUserFn,
-    GetWantsToTalkFn, IsInVoipRangeFn, IsParticipantSpeakingFn, IsPlayerInVoiceChatFn,
-    ProcessMulticastDelegateFn, SetAudioInputVolumeFn, SetAudioMutedFn, SetWantsToTalkFn,
-    SocketCloseFn, SocketRecvFromFn, SocketSendToFn, TArrayViewI16, UniqueNetIdIsValidFn,
-    UniqueNetIdToStringFn,
+    BeforeRecvAudioRenderedFn, EngineLoopTickFn, FMemoryFreeFn, FString, FVoiceChatDeviceInfo,
+    GetAudioMutedFn, GetDhPlayerStateFromUniqueIdFn, GetFirstLocalPcFn, GetGameWorldFn,
+    GetInputDeviceInfoFn, GetLocalDhPlayerStateFn, GetNetDriverSocketFn,
+    GetParticipantAudioEnergyFn, GetPrivateStaticClassFn, GetVoiceChatUserFn, GetWantsToTalkFn,
+    IsInVoipRangeFn, IsParticipantSpeakingFn, IsPlayerInVoiceChatFn, ProcessMulticastDelegateFn,
+    SetAudioInputVolumeFn, SetAudioMutedFn, SetWantsToTalkFn, SocketCloseFn, SocketRecvFromFn,
+    SocketSendToFn, TArrayViewI16, UniqueNetIdIsValidFn, UniqueNetIdToStringFn,
 };
 pub use wasapi::{
-    CaptureFrameFactory, CaptureFrameHandler, LinearResampler, RenderReferenceRing,
-    WasapiSampleFormat, WasapiSession, WasapiStreamFormat,
+    CaptureFrameFactory, CaptureFrameHandler, CaptureInitMode, LinearResampler,
+    PreferredCaptureDevice, RenderReferenceRing, WasapiSampleFormat, WasapiSession,
+    WasapiStreamFormat,
 };

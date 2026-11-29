@@ -4,6 +4,9 @@ pub const WASAPI_BUFFER_DURATION_HNS: i64 = 400_000;
 /// Event wait timeout in milliseconds on the WASAPI capture thread.
 pub const WASAPI_CAPTURE_WAIT_MS: u32 = 50;
 
+/// Polling cadence in milliseconds when WASAPI capture falls back to shared-mode polling (`10 ms`).
+pub const WASAPI_CAPTURE_POLL_MS: u32 = 10;
+
 /// Polling cadence in milliseconds on the WASAPI loopback render-reference thread (`10 ms`).
 pub const WASAPI_LOOPBACK_POLL_MS: u32 = 10;
 
@@ -43,3 +46,10 @@ pub const WASAPI_MAX_CHANNELS: u16 = 16;
 /// balanced by `CoUninitialize` (explicitly excluding `RPC_E_CHANGED_MODE`).
 pub const HRESULT_COM_S_OK: i32 = 0;
 pub const HRESULT_COM_S_FALSE: i32 = 1;
+
+/// `PKEY_Device_FriendlyName` GUID (`{a45c254e-df1c-4efd-8020-67d146a850e0}`, `pid = 14`).
+pub const PKEY_DEVICE_FRIENDLY_NAME_D1: u32 = 0xA45C_254E;
+pub const PKEY_DEVICE_FRIENDLY_NAME_D2: u16 = 0xDF1C;
+pub const PKEY_DEVICE_FRIENDLY_NAME_D3: u16 = 0x4EFD;
+pub const PKEY_DEVICE_FRIENDLY_NAME_D4: [u8; 8] = [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0];
+pub const PKEY_DEVICE_FRIENDLY_NAME_PID: u32 = 14;

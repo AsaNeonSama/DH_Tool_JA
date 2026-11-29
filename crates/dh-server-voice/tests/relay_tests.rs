@@ -13,7 +13,7 @@ use dh_voice_server::consts::relay::{
     VOICE_BURST_PACKETS, VOICE_PEER_TIMEOUT_MS,
 };
 use dh_voice_server::{
-    is_valid_server_uid, OutboundControlPacket, PeerEndpoint, RelayDispatch, RelayEngine,
+    is_valid_server_uid, OutboundControlPacket, PeerEndpoint, PeerKey, RelayDispatch, RelayEngine,
 };
 
 fn v4(last_octet: u8, port: u16) -> PeerEndpoint {
@@ -526,10 +526,14 @@ fn voice_peers_capped_at_16_slots() {
 }
 
 #[test]
-fn strict_hello_uid_validation_allows_only_printable_ascii_up_to_96_bytes() {
+fn strict_hello_uid_validation_allows_only_printable_ascii_up_to_128_bytes() {
     assert!(is_valid_server_uid(
         "76561198000000001|0002abcdef1234567890"
     ));
+    assert!(is_valid_server_uid(
+        "76561198000000001_+_0002abcdef1234567890abcdef1234567890"
+    ));
+    assert!(is_valid_server_uid(&"A".repeat(97)));
     assert!(is_valid_server_uid(&"A".repeat(MAX_SERVER_UID_LEN)));
 
     assert!(!is_valid_server_uid(""));
@@ -544,7 +548,7 @@ fn strict_hello_uid_validation_allows_only_printable_ascii_up_to_96_bytes() {
     let ep: PeerEndpoint = v4(1, 58_300);
     engine.record_authenticated_peer(sock, ep, 1_000);
 
-    for bad_uid in ["bad uid", "bad\tuid", "日本語UID", &"Z".repeat(97)] {
+    for bad_uid in ["bad uid", "bad\tuid", "日本語UID"] {
         let mut pkt: Vec<u8> = encode_hello(bad_uid).unwrap();
         assert_eq!(
             engine.handle_dhv2_packet(sock, ep, &mut pkt, 1_000),
@@ -553,11 +557,124 @@ fn strict_hello_uid_validation_allows_only_printable_ascii_up_to_96_bytes() {
     }
     assert_eq!(engine.active_voice_peer_count(sock), 0);
 
-    // Valid printable ASCII UID still succeeds cleanly (invalid Hellos did not burn rate tokens).
-    let mut good_pkt: Vec<u8> = encode_hello("76561198000000001|0002valid").unwrap();
+    // Valid printable ASCII EOSPlus UID (including 100-byte length) succeeds cleanly.
+    let long_valid_uid: String = format!("76561198000000001_+_{}", "a".repeat(80));
+    let mut good_pkt: Vec<u8> = encode_hello(&long_valid_uid).unwrap();
     assert!(matches!(
         engine.handle_dhv2_packet(sock, ep, &mut good_pkt, 1_000),
         RelayDispatch::SendControl(_)
     ));
     assert_eq!(engine.active_voice_peer_count(sock), 1);
+}
+
+#[test]
+fn dual_stack_ipv4_mapped_ipv6_and_flowinfo_match_while_preserving_wire_endpoint() {
+    let mut engine: RelayEngine = RelayEngine::new();
+    let sock: usize = 6007;
+
+    let host_v4: PeerEndpoint = PeerEndpoint::V4 {
+        addr: [198, 51, 100, 10],
+        port: 50_001,
+    };
+    let host_v6_addr: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 198, 51, 100, 10];
+    let host_v6_mapped: PeerEndpoint = PeerEndpoint::V6 {
+        addr: host_v6_addr,
+        port: 50_001,
+        flowinfo: [1, 2, 3, 4],
+        scope_id: [0, 0, 0, 0],
+    };
+    let host_v6_flow2: PeerEndpoint = PeerEndpoint::V6 {
+        addr: host_v6_addr,
+        port: 50_001,
+        flowinfo: [7, 7, 7, 7],
+        scope_id: [0, 0, 0, 0],
+    };
+
+    let crew_v6_mapped: PeerEndpoint = PeerEndpoint::V6 {
+        addr: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 198, 51, 100, 20],
+        port: 50_002,
+        flowinfo: [9, 9, 9, 9],
+        scope_id: [0, 0, 0, 0],
+    };
+    let crew_v4: PeerEndpoint = PeerEndpoint::V4 {
+        addr: [198, 51, 100, 20],
+        port: 50_002,
+    };
+
+    assert_eq!(host_v4.canonical_key(), host_v6_mapped.canonical_key());
+    assert_eq!(
+        host_v6_mapped.canonical_key(),
+        host_v6_flow2.canonical_key()
+    );
+    assert_eq!(crew_v4.canonical_key(), crew_v6_mapped.canonical_key());
+
+    // Non-mapped IPv6 ignores flowinfo but keeps scope_id distinct.
+    let global_addr: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let global_v6: PeerEndpoint = PeerEndpoint::V6 {
+        addr: global_addr,
+        port: 7777,
+        flowinfo: [1, 0, 0, 0],
+        scope_id: [2, 0, 0, 0],
+    };
+    let global_v6_same_scope: PeerEndpoint = PeerEndpoint::V6 {
+        addr: global_addr,
+        port: 7777,
+        flowinfo: [9, 9, 9, 9],
+        scope_id: [2, 0, 0, 0],
+    };
+    let global_v6_diff_scope: PeerEndpoint = PeerEndpoint::V6 {
+        addr: global_addr,
+        port: 7777,
+        flowinfo: [1, 0, 0, 0],
+        scope_id: [3, 0, 0, 0],
+    };
+    assert_eq!(
+        global_v6.canonical_key(),
+        global_v6_same_scope.canonical_key()
+    );
+    assert_ne!(
+        global_v6.canonical_key(),
+        global_v6_diff_scope.canonical_key()
+    );
+    assert!(matches!(global_v6.canonical_key(), PeerKey::V6 { .. }));
+
+    // Host authorized as AF_INET, sends Hello over dual-stack AF_INET6 -> must pass & reply AF_INET6!
+    engine.record_authenticated_peer(sock, host_v4, 1_000);
+    let mut host_hello: Vec<u8> = encode_hello("host-uid").unwrap();
+    let host_hello_disp: RelayDispatch =
+        engine.handle_dhv2_packet(sock, host_v6_mapped, &mut host_hello, 1_010);
+    let RelayDispatch::SendControl(host_pkts) = host_hello_disp else {
+        panic!("expected dual-stack Hello from Host to succeed");
+    };
+    assert_eq!(host_pkts[0].target, host_v6_mapped);
+
+    // Crewmate authorized as AF_INET6 mapped, sends Hello over AF_INET -> must pass & reply AF_INET!
+    engine.record_authenticated_peer(sock, crew_v6_mapped, 1_020);
+    let mut crew_hello: Vec<u8> = encode_hello("crew-uid").unwrap();
+    let crew_hello_disp: RelayDispatch =
+        engine.handle_dhv2_packet(sock, crew_v4, &mut crew_hello, 1_030);
+    let RelayDispatch::SendControl(crew_pkts) = crew_hello_disp else {
+        panic!("expected dual-stack Hello from Crewmate to succeed");
+    };
+    assert_eq!(crew_pkts[0].target, crew_v4);
+
+    // Host speaks with changed flowinfo -> relays to Crewmate using Crewmate's live AF_INET endpoint.
+    let mut host_voice_pkt: Vec<u8> =
+        encode_voice_frame(1, FLAG_HAS_FEC, 1, 960, &[1, 2, 3, 4]).unwrap();
+    let host_voice_disp: RelayDispatch =
+        engine.handle_dhv2_packet(sock, host_v6_flow2, &mut host_voice_pkt, 1_050);
+    let RelayDispatch::RelayVoice { recipients, .. } = host_voice_disp else {
+        panic!("expected Host voice frame to relay to Crewmate");
+    };
+    assert_eq!(recipients, vec![crew_v4]);
+
+    // Crewmate speaks -> relays to Host using Host's latest wire AF_INET6 endpoint (never downgraded to AF_INET!).
+    let mut crew_voice_pkt: Vec<u8> =
+        encode_voice_frame(2, FLAG_HAS_FEC, 1, 960, &[5, 6, 7, 8]).unwrap();
+    let crew_voice_disp: RelayDispatch =
+        engine.handle_dhv2_packet(sock, crew_v4, &mut crew_voice_pkt, 1_070);
+    let RelayDispatch::RelayVoice { recipients, .. } = crew_voice_disp else {
+        panic!("expected Crewmate voice frame to relay to Host");
+    };
+    assert_eq!(recipients, vec![host_v6_flow2]);
 }

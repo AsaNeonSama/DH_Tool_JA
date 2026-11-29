@@ -15,7 +15,8 @@ pub use dsp::{
     smooth_meter_energy, soft_knee_limit,
 };
 pub use engine::{
-    apply_plc_fade_in_place, encode_uid_utf16_nul, parse_sockaddr_storage, read_local_mic_energy,
+    apply_plc_fade_in_place, cached_game_endpoint, encode_uid_utf16_nul, endpoint_fingerprint,
+    parse_sockaddr_storage, read_local_mic_energy,
 };
 pub use hooks::{collect_speaker_ui_notifications, is_plausible_user_addr, is_plausible_user_ptr};
 pub use jitter::{advance_playout_accumulator, plc_fade_gain, seq_diff};
@@ -26,11 +27,16 @@ pub use patcher::{
 };
 pub use proxy::last_patch_report;
 pub use structs::{
-    AgcLimiterState, BiquadHpfState, BufferedVoicePacket, DecodedPlayoutFrame, DetourSpec,
-    DspFrameResult, DspPipeline, EosRecvGuardSpec, FString, GameSocketEndpoint, JitterStats,
-    LinearResampler, MatchContext, OpusApiTable, OpusDecoder, OpusEncoder, OpusError, PatchOutcome,
-    PatchReport, PlayoutAction, ProxyExportSpec, RenderReferenceRing, SpeakerEntry,
-    SpeakerJitterBuffer, TArrayViewI16, TrampolineError, VadGateState, VoiceRxState,
-    WasapiSampleFormat, WasapiSession, WasapiStreamFormat,
+    AgcLimiterState, BiquadHpfState, BufferedVoicePacket, CaptureInitMode, DecodedPlayoutFrame,
+    DetourSpec, DspFrameResult, DspPipeline, EosRecvGuardSpec, FString, FVoiceChatDeviceInfo,
+    GameSocketEndpoint, JitterStats, LinearResampler, MatchContext, OpusApiTable, OpusDecoder,
+    OpusEncoder, OpusError, PatchOutcome, PatchReport, PlayoutAction, PreferredCaptureDevice,
+    ProxyExportSpec, RenderReferenceRing, SpeakerEntry, SpeakerJitterBuffer, TArrayViewI16,
+    TrampolineError, VadGateState, VoiceRxState, WasapiSampleFormat, WasapiSession,
+    WasapiStreamFormat,
 };
-pub use wasapi::{decode_interleaved_to_mono_f32, is_recoverable_device_error};
+pub use wasapi::{
+    capture_device_name_matches, decode_interleaved_to_mono_f32, is_recoverable_device_error,
+    normalize_device_pref_value, preferred_capture_device_generation, set_preferred_capture_device,
+    snapshot_preferred_capture_device,
+};

@@ -15,7 +15,7 @@ use dh_server_launcher::mods::{
 };
 
 #[test]
-fn embeds_all_30_non_empty_unique_scripts_plus_voice_dll_and_22_menu_options() {
+fn embeds_all_35_non_empty_unique_scripts_plus_voice_dll_and_22_menu_options() {
     assert_eq!(DEFAULT_PATCH_SCRIPTS.len(), 5);
     assert_eq!(SELECTABLE_MOD_OPTIONS.len(), 22);
     assert_eq!(SELECTABLE_CONTENT_MOD_OPTIONS.len(), 2);
@@ -82,7 +82,7 @@ fn embeds_all_30_non_empty_unique_scripts_plus_voice_dll_and_22_menu_options() {
         }
     }
 
-    assert_eq!(total_scripts, 30);
+    assert_eq!(total_scripts, 35);
     assert_eq!(total_dlls, 1);
 
     let network_fix = &DEFAULT_PATCH_SCRIPTS[3];
@@ -202,7 +202,7 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
     assert_eq!(SELECTABLE_CONTENT_MOD_OPTIONS.len(), 2);
     let opt = find_content_option_by_number(1).expect("content mod #1 must exist");
     assert_eq!(opt.id, "content_totem_spells");
-    assert_eq!(opt.scripts.len(), 1);
+    assert_eq!(opt.scripts.len(), 6);
     assert_eq!(opt.dlls, []);
 
     let voice_opt =
@@ -214,67 +214,114 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
     );
     assert!(voice_opt.scripts.is_empty());
     assert_eq!(voice_opt.dlls, &[ServerBuiltinDllId::VoiceServer]);
-    let script = &opt.scripts[0];
-    assert!(
-        script.asset_bundle.is_none(),
-        "Option C pure-JS totem spells server script must not embed server-side .uasset bundles"
-    );
-    assert!(
-        !script.source.contains(CONTENT_MOD_ASSET_ROOT_TOKEN),
-        "Option C pure-JS totem spells script must not reference __CONTENT_MOD_ASSET_ROOT__"
-    );
-    for class_name in [
-        "TS_BombMice_C",
-        "TS_BoomShip_C",
-        "TS_Teleport_C",
-        "TS_Intimidate_C",
-        "TS_Transfer_C",
-    ] {
+
+    let expected_totem_files = [
+        "カスタムスペル_基盤.js",
+        "カスタムスペル_爆弾ネズミ.js",
+        "カスタムスペル_船体爆破.js",
+        "カスタムスペル_テレポート.js",
+        "カスタムスペル_威嚇.js",
+        "カスタムスペル_エネルギー譲渡.js",
+    ];
+    let actual_totem_files: Vec<&str> = opt.scripts.iter().map(|s| s.file_name).collect();
+    assert_eq!(actual_totem_files, expected_totem_files);
+
+    for script in opt.scripts {
         assert!(
-            script.source.contains(class_name),
-            "missing synthetic spell class: {class_name}"
+            script.asset_bundle.is_none(),
+            "Option C pure-JS totem spells server script {} must not embed server-side .uasset bundles",
+            script.file_name
+        );
+        assert!(
+            !script.source.contains(CONTENT_MOD_ASSET_ROOT_TOKEN),
+            "Option C pure-JS totem spells script {} must not reference __CONTENT_MOD_ASSET_ROOT__",
+            script.file_name
+        );
+        assert!(
+            !script.source.contains("0x241FA20"),
+            "PackNetworkMovementMode (0x241FA20) swim disguise must stay absent from {}",
+            script.file_name
         );
     }
+
+    let base_script = &opt.scripts[0];
+    let bomb_mice_script = &opt.scripts[1];
+    let boom_ship_script = &opt.scripts[2];
+    let teleport_script = &opt.scripts[3];
+    let intimidate_script = &opt.scripts[4];
+    let transfer_script = &opt.scripts[5];
+
     assert!(
-        script.source.contains("intimidateRadiusUU: 5000.0"),
+        base_script.source.contains("globalThis.__dhTotemSpells")
+            && base_script.source.contains("synthesizeOrGetSpellClass"),
+        "base script must expose globalThis.__dhTotemSpells and UClass synthesizer"
+    );
+    assert!(bomb_mice_script.source.contains("TS_BombMice_C"));
+    assert!(boom_ship_script.source.contains("TS_BoomShip_C"));
+    assert!(teleport_script.source.contains("TS_Teleport_C"));
+    assert!(intimidate_script.source.contains("TS_Intimidate_C"));
+    assert!(transfer_script.source.contains("TS_Transfer_C"));
+
+    assert!(
+        intimidate_script
+            .source
+            .contains("intimidateRadiusUU: 5000.0"),
         "TS_Intimidate radius must be 50m (5000.0 UU)"
     );
     assert!(
-        script.source.contains("0x2AA7C70")
-            && script.source.contains("0xD5E0D0")
-            && script.source.contains("intimidateCameraFadeAlpha: 0.74")
-            && script.source.contains("intimidateStaminaRegenDelayByTier")
-            && script.source.contains("intimidateCleanupRetryDelaysSec"),
+        intimidate_script.source.contains("0x2AA7C70")
+            && intimidate_script.source.contains("0xD5E0D0")
+            && intimidate_script
+                .source
+                .contains("intimidateCameraFadeAlpha: 0.74")
+            && intimidate_script
+                .source
+                .contains("intimidateStaminaRegenDelayByTier")
+            && intimidate_script
+                .source
+                .contains("intimidateCleanupRetryDelaysSec"),
         "TS_Intimidate must bind ClientSetCameraFade (0x2AA7C70, alpha 0.74), ModifyStamina (0xD5E0D0) with tiered regen delay, and bounded cleanup retries"
     );
     assert!(
-        script.source.contains("bombMiceExplosionDamage: 7.0")
-            && script.source.contains("0x25570C0")
-            && script.source.contains("0x255FCF0"),
+        !intimidate_script.source.contains("!isFistsInventory("),
+        "TS_Intimidate must block fist use and fist melee damage (no !isFistsInventory exemption)"
+    );
+    assert!(
+        bomb_mice_script
+            .source
+            .contains("bombMiceExplosionDamage: 7.0")
+            && bomb_mice_script.source.contains("0x25570C0")
+            && bomb_mice_script.source.contains("0x255FCF0"),
         "TS_BombMice must use damage 7.0 with zero-CDO-mutation deferred explosion spawn (0x25570C0 / 0x255FCF0)"
     );
     assert!(
-        script.source.contains("0xE84190")
-            && script.source.contains("0x2DE69C0")
-            && script.source.contains("0x2D70720")
-            && script.source.contains("0x2C91A40")
-            && script.source.contains("0x242E4E0")
-            && script.source.contains("0x22E1260")
-            && script.source.contains("0x241D1E0")
-            && script.source.contains("0x241D5A0")
-            && script.source.contains("0x2400340"),
+        bomb_mice_script.source.contains("0xE84190")
+            && bomb_mice_script.source.contains("0x2DE69C0")
+            && bomb_mice_script.source.contains("0x2D70720")
+            && bomb_mice_script.source.contains("0x2C91A40")
+            && bomb_mice_script.source.contains("0x242E4E0")
+            && bomb_mice_script.source.contains("0x22E1260")
+            && bomb_mice_script.source.contains("0x241D1E0")
+            && bomb_mice_script.source.contains("0x241D5A0")
+            && bomb_mice_script.source.contains("0x2400340"),
         "TS_BombMice must hook SpawnAI (0xE84190) and use pure-JS AAIController NavMesh pathfinding + vertical wall climbing + 3-layer ship/gangway guard (0x2DE69C0 / 0x2D70720 / 0x2C91A40 / 0x242E4E0 / 0x22E1260 / 0x241D1E0 / 0x241D5A0 / 0x2400340)"
     );
+
     assert!(
-        !script.source.contains("0x241FA20"),
-        "PackNetworkMovementMode (0x241FA20) swim disguise must stay absent from カスタムスペル.js"
+        bomb_mice_script
+            .source
+            .contains("defuseBombMouse(entry, 'died')")
+            && bomb_mice_script
+                .source
+                .contains("defuseBombMouse(mEntry, 'not_alive')"),
+        "TS_BombMice must defuse without exploding when killed or dead"
     );
 
     let temp_cache: PathBuf =
         std::env::temp_dir().join(format!("dh_content_mod_test_{}", std::process::id()));
     let _ = fs::remove_dir_all(&temp_cache);
 
-    // Injection order: 5 default -> Client-required JS MODs -> Server-only JS MODs
+    // Injection order: 5 default -> Client-required JS MODs (base first, then 5 spells) -> Server-only JS MODs
     // (C2 injects dh_voice_server.dll via OEP rather than a JS script)
     let plan = prepare_injection_plan(&[1, 2], &[1, 13], 7893, Some(&temp_cache))
         .expect("prepare_injection_plan must succeed");
@@ -287,7 +334,12 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
             "死亡切断通知.js",
             "接続保護_乱入防止.js",
             "食人鬼登攀補強.js",
-            "カスタムスペル.js",
+            "カスタムスペル_基盤.js",
+            "カスタムスペル_爆弾ネズミ.js",
+            "カスタムスペル_船体爆破.js",
+            "カスタムスペル_テレポート.js",
+            "カスタムスペル_威嚇.js",
+            "カスタムスペル_エネルギー譲渡.js",
             "役職ランダム.js",
             "銃_弓同時所持.js",
         ]

@@ -13,7 +13,7 @@ name = "dh_client_launcher"
 path = "src/lib.rs"
 
 [[bin]]
-name = "DH_ClientLauncher_JA"
+name = "DH_TOOL_JA_ClientLauncher"
 path = "src/main.rs"
 
 [dependencies]
@@ -30,7 +30,7 @@ zstd = { version = "0.14", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
 
 [build-dependencies]

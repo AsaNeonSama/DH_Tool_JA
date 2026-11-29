@@ -109,6 +109,11 @@ pub const VTABLE_OFF_VOICE_CHAT_SET_OUTPUT_MUTED: usize = 0x40;
 pub const VTABLE_OFF_VOICE_CHAT_GET_INPUT_MUTED: usize = 0x48;
 /// `IVoiceChatUser::GetAudioOutputDeviceMuted` vtable byte offset (`0x50`).
 pub const VTABLE_OFF_VOICE_CHAT_GET_OUTPUT_MUTED: usize = 0x50;
+/// `IVoiceChatUser::GetInputDeviceInfo` vtable byte offset (`0x88`, verified at `0xEAC162` & `0xA45B40`).
+pub const VTABLE_OFF_VOICE_CHAT_GET_INPUT_DEVICE_INFO: usize = 0x88;
+
+/// Maximum UTF-16 code units permitted when reading UE4 audio device IDs / display names.
+pub const MAX_DEVICE_NAME_UTF16_LEN: usize = 512;
 
 /// Active speaker indicator hold window (`350 ms`) after receiving non-silent decoded PCM.
 pub const SPEAKER_ACTIVE_WINDOW_MS: u64 = 350;

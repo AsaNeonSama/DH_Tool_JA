@@ -1,3 +1,5 @@
+pub mod lobby_travel;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
@@ -6,9 +8,17 @@ use windows::Win32::Foundation::HMODULE;
 #[cfg(windows)]
 use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
 
+pub use crate::console::lobby_travel::parse_open_network_target;
+#[cfg(windows)]
+use crate::console::lobby_travel::{
+    detour_uengine_handle_open_command, detour_uengine_handle_travel_command,
+    set_orig_uengine_handle_open_command, set_orig_uengine_handle_travel_command,
+    verify_lobby_travel_helper_signatures,
+};
 #[cfg(windows)]
 use crate::consts::patch::{
-    DETOUR_APLAYERCONTROLLER_BEGINPLAY, DETOUR_UGAMEENGINE_INIT,
+    DETOUR_APLAYERCONTROLLER_BEGINPLAY, DETOUR_UENGINE_HANDLE_OPEN_COMMAND,
+    DETOUR_UENGINE_HANDLE_TRAVEL_COMMAND, DETOUR_UGAMEENGINE_INIT,
     PATCH_APLAYERCONTROLLER_ENABLECHEATS,
 };
 #[cfg(windows)]
@@ -47,6 +57,12 @@ static ORIG_UGAMEENGINE_INIT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_APLAYERCONTROLLER_BEGINPLAY: AtomicUsize = AtomicUsize::new(0);
 /// Cached one-time hook installation report.
 static INSTALL_REPORT: OnceLock<PatchReport> = OnceLock::new();
+
+/// Returns the loaded base virtual address of `DreadHunger-Win64-Shipping.exe`, or `0` if unset.
+#[cfg(windows)]
+pub(crate) fn loaded_module_base() -> usize {
+    MODULE_BASE.load(Ordering::Acquire)
+}
 
 /// Returns true when `addr` falls within canonical Windows x64 user-mode virtual address space.
 #[must_use]
@@ -121,7 +137,7 @@ fn install_once() -> PatchReport {
     }
 
     MODULE_BASE.store(module_base, Ordering::Release);
-    let bindings: [DetourBinding; 2] = [
+    let mut bindings: Vec<DetourBinding> = vec![
         DetourBinding {
             spec: &DETOUR_UGAMEENGINE_INIT,
             handler_addr: detour_ugameengine_init as *const () as usize,
@@ -133,6 +149,23 @@ fn install_once() -> PatchReport {
             register_orig: set_orig_aplayercontroller_beginplay,
         },
     ];
+    if verify_lobby_travel_helper_signatures(module_base, image_size) {
+        bindings.push(DetourBinding {
+            spec: &DETOUR_UENGINE_HANDLE_OPEN_COMMAND,
+            handler_addr: detour_uengine_handle_open_command as *const () as usize,
+            register_orig: set_orig_uengine_handle_open_command,
+        });
+        bindings.push(DetourBinding {
+            spec: &DETOUR_UENGINE_HANDLE_TRAVEL_COMMAND,
+            handler_addr: detour_uengine_handle_travel_command as *const () as usize,
+            register_orig: set_orig_uengine_handle_travel_command,
+        });
+    } else {
+        log_line(
+            "lobby travel helper signature verification failed; skipping open/travel EOS routing",
+        );
+        report.skipped += 2;
+    }
     install_console_detours(module_base, image_size, &bindings, &mut report);
     apply_byte_patch(
         module_base,

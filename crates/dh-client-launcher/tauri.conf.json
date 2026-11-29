@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DH_ClientLauncher_JA",
+  "productName": "DH_TOOL_JA_ClientLauncher",
   "version": "2.1.0",
   "identifier": "jp.asaneon.dh-client-launcher",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "DH_ClientLauncher_JA — Dread Hunger クライアントランチャー",
+        "title": "DH_TOOL_JA_ClientLauncher — クライアントランチャー",
         "width": 1100,
         "height": 720,
         "resizable": false,

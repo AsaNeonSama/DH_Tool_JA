@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 
 use crate::consts::engine::MAX_UE4_UID_UTF16_LEN;
 use crate::consts::ue4::{
-    MAX_SANE_DELEGATE_LISTENERS, OFFSET_CONTROLLER_PLAYER_STATE,
+    MAX_DEVICE_NAME_UTF16_LEN, MAX_SANE_DELEGATE_LISTENERS, OFFSET_CONTROLLER_PLAYER_STATE,
     OFFSET_DH_GAME_INSTANCE_MESSAGE_BUS, OFFSET_DH_GAME_INSTANCE_ONLINE_VOICE,
     OFFSET_DH_MESSAGE_BUS_ON_VOICE_CHAT_PARTICIPANT_CHANGED, OFFSET_DH_ONLINE_VOICE_WANTS_TO_TALK,
     OFFSET_MULTICAST_DELEGATE_NUM, OFFSET_NET_DRIVER_SERVER_CONNECTION,
@@ -17,9 +17,10 @@ use crate::consts::ue4::{
     RVA_UDH_GAMEINSTANCE_STATIC_CLASS, RVA_UGAMEENGINE_GET_GAME_WORLD,
     RVA_UGAMEINSTANCE_GET_FIRST_LOCAL_PC, RVA_UIPNETDRIVER_GET_SOCKET,
     RVA_UIPNETDRIVER_STATIC_CLASS, VTABLE_OFF_UNIQUE_NET_ID_IS_VALID,
-    VTABLE_OFF_UNIQUE_NET_ID_TO_STRING, VTABLE_OFF_VOICE_CHAT_GET_INPUT_MUTED,
-    VTABLE_OFF_VOICE_CHAT_GET_OUTPUT_MUTED, VTABLE_OFF_VOICE_CHAT_SET_INPUT_MUTED,
-    VTABLE_OFF_VOICE_CHAT_SET_INPUT_VOLUME, VTABLE_OFF_VOICE_CHAT_SET_OUTPUT_MUTED,
+    VTABLE_OFF_UNIQUE_NET_ID_TO_STRING, VTABLE_OFF_VOICE_CHAT_GET_INPUT_DEVICE_INFO,
+    VTABLE_OFF_VOICE_CHAT_GET_INPUT_MUTED, VTABLE_OFF_VOICE_CHAT_GET_OUTPUT_MUTED,
+    VTABLE_OFF_VOICE_CHAT_SET_INPUT_MUTED, VTABLE_OFF_VOICE_CHAT_SET_INPUT_VOLUME,
+    VTABLE_OFF_VOICE_CHAT_SET_OUTPUT_MUTED,
 };
 use crate::hooks::ptr_guard::{
     checked_member_addr, is_plausible_user_addr, is_plausible_user_ptr, read_i32_at, read_u8_at,
@@ -28,12 +29,13 @@ use crate::hooks::ptr_guard::{
 use crate::hooks::ORIG_SET_WANTS_TO_TALK;
 use crate::structs::state::MatchContext;
 use crate::structs::ue4::{
-    BeforeRecvAudioRenderedFn, FMemoryFreeFn, FString, GetAudioMutedFn,
-    GetDhPlayerStateFromUniqueIdFn, GetFirstLocalPcFn, GetGameWorldFn, GetLocalDhPlayerStateFn,
-    GetNetDriverSocketFn, GetPrivateStaticClassFn, GetVoiceChatUserFn, IsInVoipRangeFn,
-    ProcessMulticastDelegateFn, SetAudioInputVolumeFn, SetAudioMutedFn, SetWantsToTalkFn,
-    TArrayViewI16, UniqueNetIdIsValidFn, UniqueNetIdToStringFn,
+    BeforeRecvAudioRenderedFn, FMemoryFreeFn, FString, FVoiceChatDeviceInfo, GetAudioMutedFn,
+    GetDhPlayerStateFromUniqueIdFn, GetFirstLocalPcFn, GetGameWorldFn, GetInputDeviceInfoFn,
+    GetLocalDhPlayerStateFn, GetNetDriverSocketFn, GetPrivateStaticClassFn, GetVoiceChatUserFn,
+    IsInVoipRangeFn, ProcessMulticastDelegateFn, SetAudioInputVolumeFn, SetAudioMutedFn,
+    SetWantsToTalkFn, TArrayViewI16, UniqueNetIdIsValidFn, UniqueNetIdToStringFn,
 };
+use crate::structs::wasapi::PreferredCaptureDevice;
 
 /// Reads the local `ADH_PlayerState`'s `FUniqueNetId` string as UTF-8 on the game thread.
 pub(crate) unsafe fn query_local_player_uid_utf8(
@@ -63,6 +65,69 @@ pub(crate) unsafe fn query_local_player_uid_utf8(
         })
     };
     result
+}
+
+/// Queries Dread Hunger's in-game configured input microphone via `IVoiceChatUser::GetInputDeviceInfo`
+/// (`vtable[+0x88]`, verified at `0xEAC162` & `0xA45B40`) and frees both returned `FString` buffers
+/// via `FMemory::Free` (`0x10D50F0`).
+pub(crate) unsafe fn query_in_game_input_device(
+    base: usize,
+    online_voice: *mut c_void,
+) -> Option<PreferredCaptureDevice> {
+    // SAFETY: Querying `UDH_OnlineVoice::GetVoiceChatUser` on the UE4 Game Thread.
+    let user: *mut c_void = unsafe { call_get_voice_chat_user(base, online_voice) };
+    if !is_plausible_user_ptr(user, std::mem::align_of::<usize>()) {
+        return None;
+    }
+    // SAFETY: Reading verified `IVoiceChatUser::GetInputDeviceInfo` vtable slot (`+0x88`).
+    let get_dev_addr: usize =
+        unsafe { read_vtable_slot(user, VTABLE_OFF_VOICE_CHAT_GET_INPUT_DEVICE_INFO) }?;
+    // SAFETY: Verified `IVoiceChatUser::GetInputDeviceInfo(this, out FVoiceChatDeviceInfo*)` ABI.
+    let get_dev_fn: GetInputDeviceInfoFn =
+        unsafe { std::mem::transmute::<usize, GetInputDeviceInfoFn>(get_dev_addr) };
+
+    let mut info: FVoiceChatDeviceInfo = FVoiceChatDeviceInfo {
+        display_name: FString {
+            data: std::ptr::null_mut(),
+            num: 0,
+            max: 0,
+        },
+        id: FString {
+            data: std::ptr::null_mut(),
+            num: 0,
+            max: 0,
+        },
+    };
+    // SAFETY: Populates `info.display_name` (`+0x00`) and `info.id` (`+0x10`) using UE4 `FMemory`.
+    let _out: *mut FVoiceChatDeviceInfo = unsafe { get_dev_fn(user, &raw mut info) };
+
+    // SAFETY: Reading bounded UTF-16 slices before releasing UE4 allocations below.
+    let display_name: String =
+        unsafe { fstring_to_utf16_vec_bounded(&info.display_name, MAX_DEVICE_NAME_UTF16_LEN) }
+            .map_or_else(String::new, |u16s: Vec<u16>| {
+                String::from_utf16_lossy(&u16s)
+            });
+    // SAFETY: Reading bounded UTF-16 slice for MMDevice ID before releasing UE4 allocation.
+    let device_id: String =
+        unsafe { fstring_to_utf16_vec_bounded(&info.id, MAX_DEVICE_NAME_UTF16_LEN) }
+            .map_or_else(String::new, |u16s: Vec<u16>| {
+                String::from_utf16_lossy(&u16s)
+            });
+
+    // SAFETY: Freeing both `FString::data` buffers via UE4's `FMemory::Free` (`0x10D50F0`).
+    unsafe {
+        free_ue4_fstring(base, &info.id);
+        free_ue4_fstring(base, &info.display_name);
+    }
+
+    if device_id.trim().is_empty() && display_name.trim().is_empty() {
+        None
+    } else {
+        Some(PreferredCaptureDevice {
+            device_id,
+            display_name,
+        })
+    }
 }
 
 /// Mutes EOS RTC input/output devices and zeros input volume via `IVoiceChatUser`.
@@ -432,6 +497,15 @@ where
         func(&fstr);
     }
 
+    // SAFETY: Freeing UE4-allocated `FString::data` buffer exactly once via `FMemory::Free`.
+    unsafe {
+        free_ue4_fstring(base, &fstr);
+    }
+    valid
+}
+
+/// Releases an `FString`'s UE4 heap buffer via `FMemory::Free` (`0x10D50F0`) when non-null.
+unsafe fn free_ue4_fstring(base: usize, fstr: &FString) {
     if is_plausible_user_ptr(fstr.data, 1) {
         if let Some(free_addr) = base.checked_add(RVA_FMEMORY_FREE) {
             // SAFETY: Verified `FMemory::Free` signature.
@@ -443,7 +517,37 @@ where
             }
         }
     }
-    valid
+}
+
+/// Validates and copies a live UE4 `FString` into an owned UTF-16 `Vec<u16>` (excluding trailing NUL)
+/// bounded by `max_utf16_len`.
+///
+/// # Safety
+/// If `fstr.data` passes user-space pointer and length checks, it must point to at least
+/// `fstr.num` readable UTF-16 code units.
+#[must_use]
+pub unsafe fn fstring_to_utf16_vec_bounded(
+    fstr: &FString,
+    max_utf16_len: usize,
+) -> Option<Vec<u16>> {
+    if !is_plausible_user_ptr(fstr.data, std::mem::align_of::<u16>())
+        || fstr.num <= 1
+        || fstr.max < fstr.num
+    {
+        return None;
+    }
+    let char_len: usize = usize::try_from(fstr.num - 1).ok()?;
+    if char_len == 0 || char_len > max_utf16_len {
+        return None;
+    }
+    let byte_len: usize = char_len.checked_mul(std::mem::size_of::<u16>())?;
+    let end_addr: usize = (fstr.data as usize).checked_add(byte_len)?;
+    if !is_plausible_user_addr(end_addr, 1) {
+        return None;
+    }
+    // SAFETY: `fstr.data` holds `fstr.num` UTF-16 code units (last unit is trailing NUL).
+    let slice: &[u16] = unsafe { std::slice::from_raw_parts(fstr.data, char_len) };
+    Some(slice.to_vec())
 }
 
 /// Validates and copies a live UE4 `FString` into an owned UTF-16 `Vec<u16>` (excluding trailing NUL).
@@ -456,24 +560,8 @@ where
 /// `fstr.num` readable UTF-16 code units.
 #[must_use]
 pub unsafe fn fstring_to_utf16_vec(fstr: &FString) -> Option<Vec<u16>> {
-    if !is_plausible_user_ptr(fstr.data, std::mem::align_of::<u16>())
-        || fstr.num <= 1
-        || fstr.max < fstr.num
-    {
-        return None;
-    }
-    let char_len: usize = usize::try_from(fstr.num - 1).ok()?;
-    if char_len == 0 || char_len > MAX_UE4_UID_UTF16_LEN {
-        return None;
-    }
-    let byte_len: usize = char_len.checked_mul(std::mem::size_of::<u16>())?;
-    let end_addr: usize = (fstr.data as usize).checked_add(byte_len)?;
-    if !is_plausible_user_addr(end_addr, 1) {
-        return None;
-    }
-    // SAFETY: `fstr.data` holds `fstr.num` UTF-16 code units (last unit is trailing NUL).
-    let slice: &[u16] = unsafe { std::slice::from_raw_parts(fstr.data, char_len) };
-    Some(slice.to_vec())
+    // SAFETY: Forwarding to bounded UTF-16 validator with UID length cap.
+    unsafe { fstring_to_utf16_vec_bounded(fstr, MAX_UE4_UID_UTF16_LEN) }
 }
 
 /// Calls `UIpNetDriver::GetSocket()` to obtain the active game `FSocketBSD*`.

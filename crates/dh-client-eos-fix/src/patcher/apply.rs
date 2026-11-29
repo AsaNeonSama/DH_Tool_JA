@@ -1,8 +1,6 @@
 #[cfg(windows)]
 use std::ffi::c_void;
 
-#[cfg(all(windows, feature = "private-uri"))]
-use crate::consts::patch::ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE;
 #[cfg(windows)]
 use crate::consts::patch::{
     DEFAULT_ALLOC_GRANULARITY, DIRECT_PATCHES, ON_DESTROY_CLEAR_STARTED_TRAMPOLINE,
@@ -12,8 +10,6 @@ use crate::consts::patch::{
     SET_URI_START_TIME_TRAMPOLINE, TOTAL_PATCH_COUNT, TRAMPOLINE_ALLOC_SIZE,
     TRAMPOLINE_MAX_DISTANCE, X64_CALL_REL32_LEN, X64_INT3_BYTE, X64_NOP_BYTE,
 };
-#[cfg(all(windows, feature = "private-uri"))]
-use crate::patcher::asm::encode_add_lobby_attribute_private_uri_trampoline;
 #[cfg(windows)]
 use crate::patcher::asm::{
     encode_call_rel32, encode_on_destroy_clear_started_trampoline,
@@ -26,8 +22,6 @@ use crate::patcher::verify::{
     align_down, align_up, is_target_process_path, parse_pe_size_of_image, record_outcome,
     resolve_checked_image_range, resolve_checked_image_rva,
 };
-#[cfg(all(windows, feature = "private-uri"))]
-use crate::structs::patch::AddLobbyAttributePrivateUriSpec;
 use crate::structs::patch::PatchReport;
 #[cfg(windows)]
 use crate::structs::patch::{
@@ -267,17 +261,6 @@ pub fn apply_client_patches_if_target() -> PatchReport {
     record_outcome(&mut report, set_uri_start_time_outcome);
 
     apply_reconnect_trampolines(module_base, image_size, &mut report);
-
-    #[cfg(feature = "private-uri")]
-    {
-        let private_uri_outcome: PatchOutcome =
-            apply_live_add_lobby_attribute_private_uri_trampoline(
-                module_base,
-                image_size,
-                &ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE,
-            );
-        record_outcome(&mut report, private_uri_outcome);
-    }
 
     report
 }
@@ -632,33 +615,6 @@ fn apply_live_set_uri_start_time_trampoline(
     )
 }
 
-/// Installs the Plan B `AddLobbyAttribute` private-`URI` visibility trampoline.
-#[cfg(all(windows, feature = "private-uri"))]
-fn apply_live_add_lobby_attribute_private_uri_trampoline(
-    module_base: usize,
-    image_size: usize,
-    spec: &AddLobbyAttributePrivateUriSpec,
-) -> PatchOutcome {
-    let Some(iat_slot_addr): Option<usize> = resolve_checked_image_range(
-        module_base,
-        image_size,
-        spec.iat_slot_rva,
-        std::mem::size_of::<usize>(),
-    ) else {
-        return PatchOutcome::OutOfBounds;
-    };
-
-    apply_live_trampoline(
-        module_base,
-        image_size,
-        spec.call_site_rva,
-        &spec.expected_call_bytes,
-        |trampoline_addr: usize| {
-            encode_add_lobby_attribute_private_uri_trampoline(trampoline_addr, iat_slot_addr)
-        },
-    )
-}
-
 /// Installs the `SetLobbyAttributes` 1000-byte UTF-8 safe copy trampoline with a dedicated RW page.
 #[cfg(windows)]
 fn apply_live_set_lobby_attributes_max_len_trampoline(
@@ -720,7 +676,7 @@ fn apply_live_on_destroy_clear_started_trampoline(
     )
 }
 
-/// Installs the `OnJoinSessionComplete` `ResetURI` trampoline.
+/// Installs the `OnJoinInternalComplete` pre-join `ResetURI` trampoline.
 #[cfg(windows)]
 fn apply_live_on_join_reset_uri_trampoline(
     module_base: usize,
@@ -737,8 +693,8 @@ fn apply_live_on_join_reset_uri_trampoline(
     else {
         return PatchOutcome::OutOfBounds;
     };
-    let Some(update_addr): Option<usize> =
-        resolve_checked_image_rva(module_base, image_size, spec.update_session_rva)
+    let Some(get_subsystem_addr): Option<usize> =
+        resolve_checked_image_rva(module_base, image_size, spec.get_subsystem_rva)
     else {
         return PatchOutcome::OutOfBounds;
     };
@@ -753,7 +709,7 @@ fn apply_live_on_join_reset_uri_trampoline(
                 trampoline_addr,
                 get_gi_addr,
                 reset_uri_addr,
-                update_addr,
+                get_subsystem_addr,
             )
         },
     )

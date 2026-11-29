@@ -26,12 +26,20 @@ pub const HPF_80HZ_A2: f64 = 0.985_299_512_622_067_3;
 /// Initial AEC3 audio buffer delay estimate in milliseconds (Windows WASAPI shared-mode typical).
 pub const AEC3_INITIAL_DELAY_MS: i32 = 40;
 
-/// Minimum `RNNoise` speech probability (`0.0..=1.0`) required to open the VAD noise gate.
-pub const VAD_OPEN_PROB_THRESHOLD: f32 = 0.35;
+/// Minimum `RNNoise` speech probability (`0.0..=1.0`) required alongside [`VAD_MIN_RMS_THRESHOLD`]
+/// to open the VAD noise gate on soft/normal speech.
+pub const VAD_OPEN_PROB_THRESHOLD: f32 = 0.25;
 
 /// Minimum post-RNNoise normalized RMS required alongside VAD probability to avoid opening on
-/// digital zero/near-zero floor noise (`~ -54 dBFS`).
-pub const VAD_MIN_RMS_THRESHOLD: f32 = 0.002;
+/// digital zero/near-zero floor noise (`~ -58 dBFS`).
+pub const VAD_MIN_RMS_THRESHOLD: f32 = 0.0012;
+
+/// Post-RNNoise normalized RMS energy bypass threshold (`~ -48 dBFS`).
+///
+/// While Push-To-Talk / Toggle-To-Talk is actively engaged, any denoised signal at or above this
+/// level opens the gate even if `RNNoise`'s classifier under-scores quiet, whispered, or non-English
+/// speech — preventing both dead HUD mic bars and silent dropped voice packets.
+pub const VAD_ENERGY_BYPASS_RMS_THRESHOLD: f32 = 0.004;
 
 /// Number of `10 ms` frames the VAD gate remains open after speech ends (`240 ms` holdover).
 pub const VAD_HOLDOVER_FRAMES: u32 = 24;

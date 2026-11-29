@@ -103,3 +103,37 @@ pub const PATCH_APLAYERCONTROLLER_ENABLECHEATS: BytePatchSpec = BytePatchSpec {
     expected: EXPECTED_APLAYERCONTROLLER_ENABLECHEATS,
     replacement: PATCHED_APLAYERCONTROLLER_ENABLECHEATS,
 };
+
+/// Client RVA of `UEngine::HandleOpenCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld)`.
+pub const RVA_UENGINE_HANDLE_OPEN_COMMAND: usize = 0x02D0_B1A0;
+
+/// Expected RIP-independent 10-byte entry prologue of `UEngine::HandleOpenCommand` (`0x02D0_B1A0`):
+/// `mov [rsp+8], rbx` (`48 89 5C 24 08`) + `mov [rsp+10h], rbp` (`48 89 6C 24 10`).
+pub const PROLOGUE_UENGINE_HANDLE_OPEN_COMMAND: &[u8] = &[
+    0x48, 0x89, 0x5C, 0x24, 0x08, // mov qword ptr [rsp+8], rbx
+    0x48, 0x89, 0x6C, 0x24, 0x10, // mov qword ptr [rsp+10h], rbp
+];
+
+/// Detour specification for `UEngine::HandleOpenCommand`.
+pub const DETOUR_UENGINE_HANDLE_OPEN_COMMAND: DetourSpec = DetourSpec {
+    name: "UEngine::HandleOpenCommand",
+    rva: RVA_UENGINE_HANDLE_OPEN_COMMAND,
+    expected_prologue: PROLOGUE_UENGINE_HANDLE_OPEN_COMMAND,
+};
+
+/// Client RVA of `UEngine::HandleTravelCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld)`.
+pub const RVA_UENGINE_HANDLE_TRAVEL_COMMAND: usize = 0x02D0_BC40;
+
+/// Expected RIP-independent 10-byte entry prologue of `UEngine::HandleTravelCommand` (`0x02D0_BC40`):
+/// `mov [rsp+8], rbx` (`48 89 5C 24 08`) + `mov [rsp+10h], rbp` (`48 89 6C 24 10`).
+pub const PROLOGUE_UENGINE_HANDLE_TRAVEL_COMMAND: &[u8] = &[
+    0x48, 0x89, 0x5C, 0x24, 0x08, // mov qword ptr [rsp+8], rbx
+    0x48, 0x89, 0x6C, 0x24, 0x10, // mov qword ptr [rsp+10h], rbp
+];
+
+/// Detour specification for `UEngine::HandleTravelCommand`.
+pub const DETOUR_UENGINE_HANDLE_TRAVEL_COMMAND: DetourSpec = DetourSpec {
+    name: "UEngine::HandleTravelCommand",
+    rva: RVA_UENGINE_HANDLE_TRAVEL_COMMAND,
+    expected_prologue: PROLOGUE_UENGINE_HANDLE_TRAVEL_COMMAND,
+};

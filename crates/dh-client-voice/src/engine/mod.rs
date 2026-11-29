@@ -19,8 +19,9 @@ use crate::structs::opus::{OpusApiTable, OpusEncoder};
 use crate::structs::wasapi::{CaptureFrameFactory, CaptureFrameHandler, WasapiSession};
 
 pub use endpoint::{
-    on_dhv2_datagram_received, on_socket_close_observed, on_socket_send_to_observed,
-    parse_sockaddr_storage, send_raw_dhv2_packet,
+    cached_game_endpoint, endpoint_fingerprint, on_dhv2_datagram_received,
+    on_socket_close_observed, on_socket_send_to_observed, parse_sockaddr_storage,
+    send_raw_dhv2_packet,
 };
 pub use playout::{apply_plc_fade_in_place, encode_uid_utf16_nul};
 
@@ -64,6 +65,7 @@ fn session_state() -> &'static Mutex<ClientVoiceSession> {
             local_uid: None,
             last_hello_sent: None,
             logged_ack_slot: 0,
+            logged_first_hello: false,
         })
     })
 }
@@ -168,6 +170,7 @@ pub fn start_match_session(opus_api: OpusApiTable) {
     session.local_uid = None;
     session.last_hello_sent = None;
     session.logged_ack_slot = 0;
+    session.logged_first_hello = false;
 }
 
 /// Stops the Dedicated Server voice session cleanly: transmits `DHV2::Bye`, stops & joins
@@ -193,6 +196,7 @@ pub fn stop_match_session() {
         session.local_uid = None;
         session.last_hello_sent = None;
         session.logged_ack_slot = 0;
+        session.logged_first_hello = false;
     }
 
     {
@@ -219,7 +223,7 @@ pub fn shutdown_for_process_detach(process_terminating: bool) {
     LOCAL_WANTS_TO_TALK.store(false, Ordering::Release);
     MATCH_GAME_SOCKET_PTR.store(0, Ordering::Release);
     ASSIGNED_PEER_SLOT.store(0, Ordering::Release);
-    CACHED_ENDPOINT_SOCKET_PTR.store(0, Ordering::Release);
+    endpoint::clear_endpoint_mirrors_nonblocking();
     reset_local_mic_energy();
 
     if let Some(session_lock) = VOICE_SESSION.get() {
@@ -252,6 +256,10 @@ pub fn tick_hello_keepalive(discovered_local_uid: Option<&str>, now: Instant) {
 
     if let Some(uid) = discovered_local_uid {
         if !uid.is_empty() && session.local_uid.as_deref() != Some(uid) {
+            log_line(&format!(
+                "local player UID discovered (utf8_len={})",
+                uid.len()
+            ));
             session.local_uid = Some(uid.to_owned());
             session.last_hello_sent = None;
         }
@@ -280,6 +288,10 @@ pub fn tick_hello_keepalive(discovered_local_uid: Option<&str>, now: Instant) {
     let mut hello_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
     if let Ok(wire_len) = encode_hello_into(&mut hello_buf, uid_ref) {
         if send_raw_dhv2_packet(&hello_buf[..wire_len]) {
+            if !session.logged_first_hello {
+                session.logged_first_hello = true;
+                log_line(&format!("first DHV2 Hello sent (wire_bytes={wire_len})"));
+            }
             session.last_hello_sent = Some(now);
         }
     }

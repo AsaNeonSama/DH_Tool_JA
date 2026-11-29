@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 
 use dh_client_eos_fix::consts::patch::{
-    ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE, ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE_LEN,
     DIRECT_PATCHES, ON_DESTROY_CLEAR_STARTED_TRAMPOLINE, ON_DESTROY_CLEAR_STARTED_TRAMPOLINE_LEN,
     ON_JOIN_RESET_URI_TRAMPOLINE, ON_JOIN_RESET_URI_TRAMPOLINE_LEN,
     ON_PARTICIPANTS_KEEP_MEMBERS_TRAMPOLINE, ON_PARTICIPANTS_KEEP_MEMBERS_TRAMPOLINE_LEN,
@@ -12,16 +11,15 @@ use dh_client_eos_fix::consts::patch::{
     PE_SIZE_OF_IMAGE_OFFSET, POST_UPDATE_EMPTY_URI_RESET, POST_UPDATE_TRAMPOLINE_LEN,
     SET_LOBBY_ATTRIBUTES_MAX_LEN_TRAMPOLINE, SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN,
     SET_LOBBY_ATTR_SITE_LEN, SET_URI_START_TIME_TRAMPOLINE, SET_URI_START_TIME_TRAMPOLINE_LEN,
-    TOTAL_PATCH_COUNT, X64_CALL_MEM_REL32_LEN, X64_CALL_REL32_LEN, X64_CALL_REL32_OPCODE,
-    X64_JMP_MEM_REL32_OPCODES, X64_JMP_REL32_LEN, X64_JMP_REL32_OPCODE, X64_MOV_RCX_IMM64_PREFIX,
+    TOTAL_PATCH_COUNT, X64_CALL_REL32_LEN, X64_CALL_REL32_OPCODE, X64_JMP_REL32_LEN,
+    X64_JMP_REL32_OPCODE, X64_MOV_RCX_IMM64_PREFIX,
 };
 use dh_client_eos_fix::consts::proxy::{
     DSOUND_EXPORTS, DSOUND_EXPORT_COUNT, DSOUND_PROXY_THUNKS_ASM, WIN32_PATH_BUF_MAX,
 };
 use dh_client_eos_fix::{
-    align_down, align_up, apply_direct_patch_in_buffer, compute_rip_rel32,
-    encode_add_lobby_attribute_private_uri_trampoline, encode_call_rel32,
-    encode_jmp_indirect_rel32, encode_jmp_rel32, encode_on_destroy_clear_started_trampoline,
+    align_down, align_up, apply_direct_patch_in_buffer, compute_rip_rel32, encode_call_rel32,
+    encode_jmp_rel32, encode_on_destroy_clear_started_trampoline,
     encode_on_join_reset_uri_trampoline, encode_on_participants_keep_members_trampoline,
     encode_owner_reset_trampoline, encode_post_update_empty_uri_trampoline,
     encode_set_lobby_attributes_max_len_trampoline, encode_set_uri_start_time_trampoline,
@@ -44,8 +42,8 @@ fn target_process_name_matching_is_case_insensitive_and_strict() {
     assert!(!is_target_process_path(
         "DreadHungerServer-Win64-Shipping.exe"
     ));
-    assert!(!is_target_process_path("DH_ServerLauncher_JA.exe"));
-    assert!(!is_target_process_path("DH_ClientLauncher_JA.exe"));
+    assert!(!is_target_process_path("DH_TOOL_JA_ServerLauncher.exe"));
+    assert!(!is_target_process_path("DH_TOOL_JA_ClientLauncher.exe"));
     assert!(!is_target_process_path("notepad.exe"));
     assert!(!is_target_process_path(""));
 }
@@ -194,23 +192,6 @@ fn all_trampoline_expected_call_bytes_match_target_rvas() {
         SET_URI_START_TIME_TRAMPOLINE.expected_call_bytes
     );
 
-    let priv_call_bytes: [u8; X64_CALL_MEM_REL32_LEN] =
-        ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE.expected_call_bytes;
-    assert_eq!(&priv_call_bytes[0..2], &[0xFF, 0x15]);
-    let priv_rel32: i32 = i32::from_le_bytes([
-        priv_call_bytes[2],
-        priv_call_bytes[3],
-        priv_call_bytes[4],
-        priv_call_bytes[5],
-    ]);
-    let resolved_iat: usize = (ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE.call_site_rva
-        + X64_CALL_MEM_REL32_LEN)
-        .wrapping_add_signed(isize::try_from(priv_rel32).unwrap());
-    assert_eq!(
-        resolved_iat,
-        ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE.iat_slot_rva
-    );
-
     let destroy_encoded: [u8; X64_CALL_REL32_LEN] = encode_call_rel32(
         base + ON_DESTROY_CLEAR_STARTED_TRAMPOLINE.call_site_rva,
         base + ON_DESTROY_CLEAR_STARTED_TRAMPOLINE.original_callee_rva,
@@ -223,7 +204,7 @@ fn all_trampoline_expected_call_bytes_match_target_rvas() {
 
     let join_encoded: [u8; X64_CALL_REL32_LEN] = encode_call_rel32(
         base + ON_JOIN_RESET_URI_TRAMPOLINE.call_site_rva,
-        base + ON_JOIN_RESET_URI_TRAMPOLINE.update_session_rva,
+        base + ON_JOIN_RESET_URI_TRAMPOLINE.get_subsystem_rva,
     )
     .unwrap();
     assert_eq!(
@@ -259,10 +240,6 @@ fn all_trampoline_expected_call_bytes_match_target_rvas() {
     );
     assert_eq!(
         encode_jmp_rel32(base, too_far),
-        Err(TrampolineError::DisplacementOutOfRange)
-    );
-    assert_eq!(
-        encode_jmp_indirect_rel32(base, too_far),
         Err(TrampolineError::DisplacementOutOfRange)
     );
     assert_eq!(
@@ -319,10 +296,6 @@ fn trampoline_encoders_reject_address_overflow_and_out_of_range_targets() {
         Err(TrampolineError::AddressOverflow)
     );
     assert_eq!(
-        encode_add_lobby_attribute_private_uri_trampoline(near_max, base),
-        Err(TrampolineError::AddressOverflow)
-    );
-    assert_eq!(
         encode_on_destroy_clear_started_trampoline(near_max, base),
         Err(TrampolineError::AddressOverflow)
     );
@@ -346,12 +319,8 @@ fn trampoline_encoders_reject_address_overflow_and_out_of_range_targets() {
 }
 
 #[test]
-fn total_patch_count_matches_active_feature_plan() {
-    #[cfg(not(feature = "private-uri"))]
+fn total_patch_count_matches_unified_patch_set() {
     assert_eq!(TOTAL_PATCH_COUNT, 19);
-
-    #[cfg(feature = "private-uri")]
-    assert_eq!(TOTAL_PATCH_COUNT, 20);
 }
 
 #[test]
@@ -362,49 +331,6 @@ fn encoded_trampolines_resolve_all_internal_rel32_callees() {
     let get_gi: usize = base + POST_UPDATE_EMPTY_URI_RESET.get_game_instance_rva;
     let reset_uri: usize = base + POST_UPDATE_EMPTY_URI_RESET.reset_uri_rva;
     let is_owner: usize = base + OWNER_RESET_TRAMPOLINES[0].is_session_owner_rva;
-
-    let pu_stub: [u8; POST_UPDATE_TRAMPOLINE_LEN] =
-        encode_post_update_empty_uri_trampoline(tramp, get_fn, get_gi, reset_uri).unwrap();
-    assert_eq!(pu_stub[0x06], X64_CALL_REL32_OPCODE);
-    assert_eq!(pu_stub[0x21], X64_CALL_REL32_OPCODE);
-    assert_eq!(pu_stub[0x2E], X64_CALL_REL32_OPCODE);
-
-    let owner_stub: [u8; OWNER_RESET_TRAMPOLINE_LEN] =
-        encode_owner_reset_trampoline(tramp, is_owner, get_gi, reset_uri).unwrap();
-    assert_eq!(owner_stub[0x10], X64_CALL_REL32_OPCODE);
-    assert_eq!(owner_stub[0x1C], X64_CALL_REL32_OPCODE);
-    assert_eq!(owner_stub[0x29], X64_CALL_REL32_OPCODE);
-
-    let utc_now: usize = base + SET_URI_START_TIME_TRAMPOLINE.utc_now_rva;
-    let update_session: usize = base + SET_URI_START_TIME_TRAMPOLINE.update_session_rva;
-    let set_uri_stub: [u8; SET_URI_START_TIME_TRAMPOLINE_LEN] =
-        encode_set_uri_start_time_trampoline(tramp, utc_now, update_session).unwrap();
-    assert_eq!(set_uri_stub[0x17], X64_CALL_REL32_OPCODE);
-    assert_eq!(set_uri_stub[0x51], X64_CALL_REL32_OPCODE);
-
-    let iat_slot: usize = base + ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE.iat_slot_rva;
-    let priv_stub: [u8; ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE_LEN] =
-        encode_add_lobby_attribute_private_uri_trampoline(tramp, iat_slot).unwrap();
-    assert_eq!(&priv_stub[0x45..0x47], &X64_JMP_MEM_REL32_OPCODES);
-    let disp: i32 = i32::from_le_bytes([
-        priv_stub[0x47],
-        priv_stub[0x48],
-        priv_stub[0x49],
-        priv_stub[0x4A],
-    ]);
-    let resolved_iat: usize =
-        (tramp + 0x45 + X64_CALL_MEM_REL32_LEN).wrapping_add_signed(isize::try_from(disp).unwrap());
-    assert_eq!(resolved_iat, iat_slot);
-
-    let rw_buf: usize = 0x0000_0234_5678_9000usize;
-    let attr_stub: [u8; SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN] =
-        encode_set_lobby_attributes_max_len_trampoline(rw_buf).unwrap();
-    assert_eq!(&attr_stub[0x00..0x02], &X64_MOV_RCX_IMM64_PREFIX);
-    assert_eq!(
-        u64::from_le_bytes(attr_stub[0x02..0x0A].try_into().unwrap()),
-        u64::try_from(rw_buf).unwrap()
-    );
-    assert_eq!(attr_stub[SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN - 1], 0xC3);
 
     let resolve_rel32 = |stub: &[u8], offset: usize, expected_opcode: u8| -> usize {
         assert_eq!(stub[offset], expected_opcode);
@@ -417,6 +343,53 @@ fn encoded_trampolines_resolve_all_internal_rel32_callees() {
         (tramp + offset + X64_JMP_REL32_LEN).wrapping_add_signed(isize::try_from(rel).unwrap())
     };
 
+    let pu_stub: [u8; POST_UPDATE_TRAMPOLINE_LEN] =
+        encode_post_update_empty_uri_trampoline(tramp, get_fn, get_gi, reset_uri).unwrap();
+    assert_eq!(resolve_rel32(&pu_stub, 0x06, X64_CALL_REL32_OPCODE), get_fn);
+    assert_eq!(resolve_rel32(&pu_stub, 0x21, X64_CALL_REL32_OPCODE), get_gi);
+    assert_eq!(
+        resolve_rel32(&pu_stub, 0x5E, X64_CALL_REL32_OPCODE),
+        reset_uri
+    );
+
+    let owner_stub: [u8; OWNER_RESET_TRAMPOLINE_LEN] =
+        encode_owner_reset_trampoline(tramp, is_owner, get_gi, reset_uri).unwrap();
+    assert_eq!(
+        resolve_rel32(&owner_stub, 0x10, X64_CALL_REL32_OPCODE),
+        is_owner
+    );
+    assert_eq!(
+        resolve_rel32(&owner_stub, 0x1C, X64_CALL_REL32_OPCODE),
+        get_gi
+    );
+    assert_eq!(
+        resolve_rel32(&owner_stub, 0x29, X64_CALL_REL32_OPCODE),
+        reset_uri
+    );
+
+    let utc_now: usize = base + SET_URI_START_TIME_TRAMPOLINE.utc_now_rva;
+    let update_session: usize = base + SET_URI_START_TIME_TRAMPOLINE.update_session_rva;
+    let set_uri_stub: [u8; SET_URI_START_TIME_TRAMPOLINE_LEN] =
+        encode_set_uri_start_time_trampoline(tramp, utc_now, update_session).unwrap();
+    assert_eq!(
+        resolve_rel32(&set_uri_stub, 0x17, X64_CALL_REL32_OPCODE),
+        utc_now
+    );
+    assert_eq!(
+        resolve_rel32(&set_uri_stub, 0x51, X64_CALL_REL32_OPCODE),
+        update_session
+    );
+
+    let rw_buf: usize = 0x0000_0234_5678_9000usize;
+    let attr_stub: [u8; SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN] =
+        encode_set_lobby_attributes_max_len_trampoline(rw_buf).unwrap();
+    assert_eq!(&attr_stub[0x00..0x02], &X64_MOV_RCX_IMM64_PREFIX);
+    assert_eq!(
+        u64::from_le_bytes(attr_stub[0x02..0x0A].try_into().unwrap()),
+        u64::try_from(rw_buf).unwrap()
+    );
+    assert_eq!(attr_stub[SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN - 1], 0xC3);
+
     let destroy_callee: usize = base + ON_DESTROY_CLEAR_STARTED_TRAMPOLINE.original_callee_rva;
     let destroy_stub: [u8; ON_DESTROY_CLEAR_STARTED_TRAMPOLINE_LEN] =
         encode_on_destroy_clear_started_trampoline(tramp, destroy_callee).unwrap();
@@ -425,19 +398,20 @@ fn encoded_trampolines_resolve_all_internal_rel32_callees() {
         destroy_callee
     );
 
+    let get_subsystem: usize = base + ON_JOIN_RESET_URI_TRAMPOLINE.get_subsystem_rva;
     let join_stub: [u8; ON_JOIN_RESET_URI_TRAMPOLINE_LEN] =
-        encode_on_join_reset_uri_trampoline(tramp, get_gi, reset_uri, update_session).unwrap();
+        encode_on_join_reset_uri_trampoline(tramp, get_gi, reset_uri, get_subsystem).unwrap();
     assert_eq!(
-        resolve_rel32(&join_stub, 0x09, X64_CALL_REL32_OPCODE),
+        resolve_rel32(&join_stub, 0x11, X64_CALL_REL32_OPCODE),
         get_gi
     );
     assert_eq!(
-        resolve_rel32(&join_stub, 0x16, X64_CALL_REL32_OPCODE),
+        resolve_rel32(&join_stub, 0x1E, X64_CALL_REL32_OPCODE),
         reset_uri
     );
     assert_eq!(
-        resolve_rel32(&join_stub, 0x24, X64_JMP_REL32_OPCODE),
-        update_session
+        resolve_rel32(&join_stub, 0x2C, X64_JMP_REL32_OPCODE),
+        get_subsystem
     );
 
     let is_lobby_map: usize = base + ON_PARTICIPANTS_KEEP_MEMBERS_TRAMPOLINE.is_lobby_map_rva;
@@ -809,16 +783,6 @@ fn reference_client_binary_matches_all_expected_patch_signatures_if_present() {
         &SET_URI_START_TIME_TRAMPOLINE.expected_call_bytes
     );
 
-    let priv_uri_bytes: &[u8] = rva_to_file(
-        ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE.call_site_rva,
-        X64_CALL_MEM_REL32_LEN,
-    )
-    .expect("AddLobbyAttribute call site mapped");
-    assert_eq!(
-        priv_uri_bytes,
-        &ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE.expected_call_bytes
-    );
-
     let set_attr_bytes: &[u8] = rva_to_file(
         SET_LOBBY_ATTRIBUTES_MAX_LEN_TRAMPOLINE.site_rva,
         SET_LOBBY_ATTR_SITE_LEN,
@@ -843,7 +807,7 @@ fn reference_client_binary_matches_all_expected_patch_signatures_if_present() {
         ON_JOIN_RESET_URI_TRAMPOLINE.call_site_rva,
         X64_CALL_REL32_LEN,
     )
-    .expect("OnJoinSessionComplete call site mapped");
+    .expect("OnJoinInternalComplete call site mapped");
     assert_eq!(
         join_bytes,
         &ON_JOIN_RESET_URI_TRAMPOLINE.expected_call_bytes

@@ -96,7 +96,7 @@ fn harden_windows_webview(app: &App) {
     }
 }
 
-/// Launches the Tauri v2 desktop application for `DH_ServerLauncher_JA` with zero HTTP listening ports.
+/// Launches the Tauri v2 desktop application for `DH_TOOL_JA_ServerLauncher` with zero HTTP listening ports.
 pub fn run_tauri_app() -> Result<(), String> {
     let app_state: GuiAppState = GuiAppState::initialize();
 

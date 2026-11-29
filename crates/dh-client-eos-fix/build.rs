@@ -10,7 +10,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", def_path.display());
-    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_PRIVATE_URI");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let Some(def_str): Option<&str> = def_path.to_str() else {
@@ -23,17 +22,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Compiles Plan A/Plan B Windows version metadata into the DLL resource section.
+/// Compiles Windows version metadata into the DLL resource section.
 #[cfg(windows)]
 fn embed_windows_resources() -> Result<(), Box<dyn Error>> {
     let mut res: winresource::WindowsResource = winresource::WindowsResource::new();
     res.set("ProductName", "DH_Tool_JA");
-    let file_description: &str = if env::var_os("CARGO_FEATURE_PRIVATE_URI").is_some() {
-        "Dread Hunger Client EOS & Reconnect Fix (Plan B: Private URI)"
-    } else {
-        "Dread Hunger Client EOS & Reconnect Fix (Plan A: Standard)"
-    };
-    res.set("FileDescription", file_description);
+    res.set("FileDescription", "Dread Hunger Client EOS & Reconnect Fix");
     res.set("CompanyName", "アサネオン / Build With Antigravity");
     res.set("LegalCopyright", "アサネオン / Build With Antigravity");
     res.set("OriginalFilename", "eos_fix.dll");

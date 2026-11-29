@@ -16,8 +16,8 @@ use crate::consts::relay::{
 };
 use crate::relay::endpoint::is_valid_server_uid;
 use crate::structs::relay::{
-    OutboundControlPacket, PeerEndpoint, RelayDispatch, RelayEngine, SocketRelayState, TokenBucket,
-    VoicePeerEntry,
+    OutboundControlPacket, PeerEndpoint, PeerKey, RelayDispatch, RelayEngine, SocketRelayState,
+    TokenBucket, VoicePeerEntry,
 };
 
 impl RelayEngine {
@@ -38,8 +38,9 @@ impl RelayEngine {
         peer: PeerEndpoint,
         now_ms: u64,
     ) {
+        let peer_key: PeerKey = peer.canonical_key();
         let state: &mut SocketRelayState = self.sockets.entry(socket_handle).or_default();
-        if let Some(seen) = state.authorized_game_peers.get_mut(&peer) {
+        if let Some(seen) = state.authorized_game_peers.get_mut(&peer_key) {
             *seen = now_ms;
             return;
         }
@@ -47,29 +48,29 @@ impl RelayEngine {
         if state.authorized_game_peers.len() >= MAX_AUTHORIZED_GAME_PEERS {
             state
                 .authorized_game_peers
-                .retain(|_ep: &PeerEndpoint, seen: &mut u64| {
+                .retain(|_key: &PeerKey, seen: &mut u64| {
                     now_ms.saturating_sub(*seen) <= GAME_PEER_AUTH_TTL_MS
                 });
             state
                 .hello_limiters
-                .retain(|ep: &PeerEndpoint, _b: &mut TokenBucket| {
-                    state.authorized_game_peers.contains_key(ep)
+                .retain(|key: &PeerKey, _b: &mut TokenBucket| {
+                    state.authorized_game_peers.contains_key(key)
                 });
         }
 
         if state.authorized_game_peers.len() >= MAX_AUTHORIZED_GAME_PEERS {
-            let oldest: Option<PeerEndpoint> = state
+            let oldest: Option<PeerKey> = state
                 .authorized_game_peers
                 .iter()
-                .min_by_key(|(_ep, seen): &(&PeerEndpoint, &u64)| **seen)
-                .map(|(ep, _seen): (&PeerEndpoint, &u64)| *ep);
-            if let Some(evict_ep) = oldest {
-                state.authorized_game_peers.remove(&evict_ep);
-                state.hello_limiters.remove(&evict_ep);
+                .min_by_key(|(_key, seen): &(&PeerKey, &u64)| **seen)
+                .map(|(key, _seen): (&PeerKey, &u64)| *key);
+            if let Some(evict_key) = oldest {
+                state.authorized_game_peers.remove(&evict_key);
+                state.hello_limiters.remove(&evict_key);
             }
         }
 
-        state.authorized_game_peers.insert(peer, now_ms);
+        state.authorized_game_peers.insert(peer_key, now_ms);
     }
 
     /// Processes an incoming `DHV2` datagram on `socket_handle` from `sender`.
@@ -77,7 +78,7 @@ impl RelayEngine {
     /// Rejects any endpoint that has not completed UE4's post-handshake `UNetConnection::ReceivedPacket`
     /// within the last 30s (`0x` amplification against spoofed IPs), enforces per-peer & global
     /// token-bucket rate limits, enforces `<= 16` voice peers, `<= 256` B Opus payload, and strict
-    /// printable-ASCII `<= 96` B UIDs.
+    /// printable-ASCII `<= 128` B UIDs.
     #[must_use]
     pub fn handle_dhv2_packet(
         &mut self,
@@ -91,7 +92,8 @@ impl RelayEngine {
             return RelayDispatch::Drop;
         };
 
-        if !is_authorized_game_peer(state, sender, now_ms) {
+        let sender_key: PeerKey = sender.canonical_key();
+        if !is_authorized_game_peer(state, sender_key, now_ms) {
             return RelayDispatch::Drop;
         }
 
@@ -106,13 +108,14 @@ impl RelayEngine {
             MsgType::VoiceFrame => handle_voice_frame(
                 state,
                 sender,
+                sender_key,
                 packet_buf,
                 header.payload_len,
                 now_ms,
                 evicted,
             ),
-            MsgType::Hello => handle_hello(state, sender, packet_buf, now_ms, evicted),
-            MsgType::Bye => handle_bye(state, sender, packet_buf, evicted),
+            MsgType::Hello => handle_hello(state, sender, sender_key, packet_buf, now_ms, evicted),
+            MsgType::Bye => handle_bye(state, sender_key, packet_buf, evicted),
             MsgType::HelloAck | MsgType::PeerMap => eviction_control_or_drop(state, evicted),
         }
     }
@@ -131,11 +134,11 @@ impl RelayEngine {
     }
 }
 
-/// Returns `true` if `peer` passed post-handshake UE4 packet authentication within the 30s TTL.
-fn is_authorized_game_peer(state: &SocketRelayState, peer: PeerEndpoint, now_ms: u64) -> bool {
+/// Returns `true` if `peer_key` passed post-handshake UE4 packet authentication within the 30s TTL.
+fn is_authorized_game_peer(state: &SocketRelayState, peer_key: PeerKey, now_ms: u64) -> bool {
     state
         .authorized_game_peers
-        .get(&peer)
+        .get(&peer_key)
         .is_some_and(|seen: &u64| now_ms.saturating_sub(*seen) <= GAME_PEER_AUTH_TTL_MS)
 }
 
@@ -148,19 +151,19 @@ fn sweep_stale_peers(state: &mut SocketRelayState, now_ms: u64, force: bool) -> 
 
     state
         .authorized_game_peers
-        .retain(|_ep: &PeerEndpoint, seen: &mut u64| {
+        .retain(|_key: &PeerKey, seen: &mut u64| {
             now_ms.saturating_sub(*seen) <= GAME_PEER_AUTH_TTL_MS
         });
     state
         .hello_limiters
-        .retain(|ep: &PeerEndpoint, _b: &mut TokenBucket| {
-            state.authorized_game_peers.contains_key(ep)
+        .retain(|key: &PeerKey, _b: &mut TokenBucket| {
+            state.authorized_game_peers.contains_key(key)
         });
 
     let before_count: usize = state.voice_peers.len();
     state
         .voice_peers
-        .retain(|_ep: &PeerEndpoint, entry: &mut VoicePeerEntry| {
+        .retain(|_key: &PeerKey, entry: &mut VoicePeerEntry| {
             now_ms.saturating_sub(entry.last_seen_ms) <= VOICE_PEER_TIMEOUT_MS
         });
     state.voice_peers.len() != before_count
@@ -244,6 +247,7 @@ fn eviction_control_or_drop(state: &SocketRelayState, evicted: bool) -> RelayDis
 fn handle_voice_frame(
     state: &mut SocketRelayState,
     sender: PeerEndpoint,
+    sender_key: PeerKey,
     packet_buf: &mut [u8],
     payload_len: u16,
     now_ms: u64,
@@ -253,10 +257,12 @@ fn handle_voice_frame(
         return eviction_control_or_drop(state, evicted);
     }
 
-    let Some(sender_entry): Option<&mut VoicePeerEntry> = state.voice_peers.get_mut(&sender) else {
+    let Some(sender_entry): Option<&mut VoicePeerEntry> = state.voice_peers.get_mut(&sender_key)
+    else {
         return eviction_control_or_drop(state, evicted);
     };
     sender_entry.last_seen_ms = now_ms;
+    sender_entry.endpoint = sender;
 
     if !sender_entry
         .voice_limiter
@@ -272,9 +278,9 @@ fn handle_voice_frame(
 
     let recipients: Vec<PeerEndpoint> = state
         .voice_peers
-        .keys()
-        .copied()
-        .filter(|ep: &PeerEndpoint| *ep != sender)
+        .iter()
+        .filter(|(key, _entry): &(&PeerKey, &VoicePeerEntry)| **key != sender_key)
+        .map(|(_key, entry): (&PeerKey, &VoicePeerEntry)| entry.endpoint)
         .collect();
 
     if !recipients.is_empty() {
@@ -312,6 +318,7 @@ fn handle_voice_frame(
 fn handle_hello(
     state: &mut SocketRelayState,
     sender: PeerEndpoint,
+    sender_key: PeerKey,
     packet_buf: &[u8],
     now_ms: u64,
     evicted: bool,
@@ -328,29 +335,30 @@ fn handle_hello(
 
     let hello_bucket: &mut TokenBucket = state
         .hello_limiters
-        .entry(sender)
+        .entry(sender_key)
         .or_insert_with(|| TokenBucket::new_full(HELLO_BURST_PACKETS, now_ms));
     if !hello_bucket.try_consume(1, now_ms, HELLO_RATE_PER_SEC, HELLO_BURST_PACKETS) {
         return eviction_control_or_drop(state, evicted);
     }
 
     let mut roster_changed: bool = evicted;
-    let assigned_slot: u16 = if let Some(existing) = state.voice_peers.get_mut(&sender) {
+    let assigned_slot: u16 = if let Some(existing) = state.voice_peers.get_mut(&sender_key) {
         existing.last_seen_ms = now_ms;
+        existing.endpoint = sender;
         if existing.uid != uid {
             existing.uid = uid;
             roster_changed = true;
         }
         existing.peer_slot
     } else {
-        let existing_same_uid: Option<(PeerEndpoint, u16)> = state
+        let existing_same_uid: Option<(PeerKey, u16)> = state
             .voice_peers
             .iter()
-            .find(|(_ep, entry): &(&PeerEndpoint, &VoicePeerEntry)| entry.uid == uid)
-            .map(|(ep, entry): (&PeerEndpoint, &VoicePeerEntry)| (*ep, entry.peer_slot));
+            .find(|(_key, entry): &(&PeerKey, &VoicePeerEntry)| entry.uid == uid)
+            .map(|(key, entry): (&PeerKey, &VoicePeerEntry)| (*key, entry.peer_slot));
 
-        let slot: u16 = if let Some((old_ep, reused_slot)) = existing_same_uid {
-            state.voice_peers.remove(&old_ep);
+        let slot: u16 = if let Some((old_key, reused_slot)) = existing_same_uid {
+            state.voice_peers.remove(&old_key);
             reused_slot
         } else {
             let first_try: Option<u16> = allocate_free_slot(state);
@@ -369,7 +377,7 @@ fn handle_hello(
         };
 
         state.voice_peers.insert(
-            sender,
+            sender_key,
             VoicePeerEntry {
                 peer_slot: slot,
                 endpoint: sender,
@@ -409,7 +417,7 @@ fn handle_hello(
 /// Removes a departing voice peer on `Bye` and broadcasts the updated `PeerMap`.
 fn handle_bye(
     state: &mut SocketRelayState,
-    sender: PeerEndpoint,
+    sender_key: PeerKey,
     packet_buf: &[u8],
     evicted: bool,
 ) -> RelayDispatch {
@@ -419,6 +427,6 @@ fn handle_bye(
         return eviction_control_or_drop(state, evicted);
     };
 
-    let removed: bool = state.voice_peers.remove(&sender).is_some();
+    let removed: bool = state.voice_peers.remove(&sender_key).is_some();
     eviction_control_or_drop(state, removed || evicted)
 }

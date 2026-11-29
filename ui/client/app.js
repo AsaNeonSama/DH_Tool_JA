@@ -1,5 +1,5 @@
 /**
- * @fileoverview DH_ClientLauncher_JA フロントエンド制御スクリプト。
+ * @fileoverview DH_TOOL_JA_ClientLauncher フロントエンド制御スクリプト。
  * Tauri IPC を通じた設定永続化、内蔵 DLL トグル切替、ゲーム起動・強制終了、
  * リアルタイムログ表示およびライセンスモーダル制御を担う。
  */
@@ -13,14 +13,15 @@
   /** ログ表示設定を保存する localStorage キー。 */
   const VIEW_PREFS_STORAGE_KEY = "dh_client_launcher_view_prefs_v1";
   /** 許可されたログフィルター種別集合。 */
-  const VALID_LOG_FILTERS = new Set(["ALL", "DLL", "ERR"]);
+  const VALID_LOG_FILTERS = new Set(["ALL", "DLL", "PAK", "ERR"]);
 
   /** アプリケーション全体で共有するフロントエンド状態。 */
   const state = {
+    activeTab: "launch",
     config: {
       exePath: "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
       builtin: {
-        eosFixPlan: "plan_b",
+        eosFix: true,
         clientConsole: true,
         voiceChat: false,
       },
@@ -28,6 +29,17 @@
     statuses: {
       exeExists: false,
     },
+    pakMods: {
+      gameRootValid: false,
+      baseSigValid: false,
+      managedDir: null,
+      attentionCount: 0,
+      mods: [],
+    },
+    pakProgress: {},
+    pakBusy: {},
+    pendingDeleteMod: null,
+    isDeletingPak: false,
     licenseUrl: "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE",
     licenseText: null,
     process: {
@@ -49,14 +61,15 @@
     headerStatusBadge: document.getElementById("headerStatusBadge"),
     winMinBtn: document.getElementById("winMinBtn"),
     winCloseBtn: document.getElementById("winCloseBtn"),
+    tabLaunchBadge: document.getElementById("tabLaunchBadge"),
+    tabPakModsBadge: document.getElementById("tabPakModsBadge"),
     exePathInput: document.getElementById("exePathInput"),
     exeStatusPill: document.getElementById("exeStatusPill"),
     pickExeBtn: document.getElementById("pickExeBtn"),
     autoDetectExeBtn: document.getElementById("autoDetectExeBtn"),
     refreshStatusBtn: document.getElementById("refreshStatusBtn"),
     builtinCountPill: document.getElementById("builtinCountPill"),
-    builtinPlanABtn: document.getElementById("builtinPlanABtn"),
-    builtinPlanBBtn: document.getElementById("builtinPlanBBtn"),
+    builtinEosFixBtn: document.getElementById("builtinEosFixBtn"),
     builtinConsoleBtn: document.getElementById("builtinConsoleBtn"),
     builtinVoiceBtn: document.getElementById("builtinVoiceBtn"),
     launchModeBadge: document.getElementById("launchModeBadge"),
@@ -68,11 +81,23 @@
     autoScrollToggle: document.getElementById("autoScrollToggle"),
     copyLogBtn: document.getElementById("copyLogBtn"),
     clearLogBtn: document.getElementById("clearLogBtn"),
+    pakSummaryPill: document.getElementById("pakSummaryPill"),
+    openPakFolderBtn: document.getElementById("openPakFolderBtn"),
+    reverifyAllPaksBtn: document.getElementById("reverifyAllPaksBtn"),
+    pakManagedDirText: document.getElementById("pakManagedDirText"),
+    pakModList: document.getElementById("pakModList"),
     footerLicenseBtn: document.getElementById("footerLicenseBtn"),
     footerVersion: document.getElementById("footerVersion"),
     licenseModalBackdrop: document.getElementById("licenseModalBackdrop"),
     licenseModalText: document.getElementById("licenseModalText"),
     licenseCloseBtn: document.getElementById("licenseCloseBtn"),
+    pakDeleteModalBackdrop: document.getElementById("pakDeleteModalBackdrop"),
+    pakDeleteCloseBtn: document.getElementById("pakDeleteCloseBtn"),
+    pakDeleteTargetName: document.getElementById("pakDeleteTargetName"),
+    pakDeletePakFile: document.getElementById("pakDeletePakFile"),
+    pakDeleteSigFile: document.getElementById("pakDeleteSigFile"),
+    pakDeleteCancelBtn: document.getElementById("pakDeleteCancelBtn"),
+    pakDeleteConfirmBtn: document.getElementById("pakDeleteConfirmBtn"),
     toastContainer: document.getElementById("toastContainer"),
   };
 
@@ -267,14 +292,20 @@
 
   /**
    * `state.config.builtin` が未初期化の場合に既定値で補完して返す。
-   * @returns {{ eosFixPlan: string, clientConsole: boolean, voiceChat: boolean }} 内蔵パッチ設定
+   * @returns {{ eosFix: boolean, clientConsole: boolean, voiceChat: boolean }} 内蔵パッチ設定
    */
   function ensureBuiltinConfig() {
     if (!state.config.builtin || typeof state.config.builtin !== "object") {
-      state.config.builtin = { eosFixPlan: "plan_b", clientConsole: true, voiceChat: false };
+      state.config.builtin = { eosFix: true, clientConsole: true, voiceChat: false };
+    }
+    if (typeof state.config.builtin.eosFix !== "boolean") {
+      state.config.builtin.eosFix = true;
     }
     if (typeof state.config.builtin.clientConsole !== "boolean") {
       state.config.builtin.clientConsole = true;
+    }
+    if (typeof state.config.builtin.voiceChat !== "boolean") {
+      state.config.builtin.voiceChat = false;
     }
     return state.config.builtin;
   }
@@ -286,7 +317,7 @@
   function countEnabledBuiltins() {
     const b = ensureBuiltinConfig();
     let count = 0;
-    if (b.eosFixPlan === "plan_a" || b.eosFixPlan === "plan_b") {
+    if (b.eosFix) {
       count += 1;
     }
     if (b.clientConsole) {
@@ -333,19 +364,20 @@
    */
   function renderBuiltinSection() {
     const b = ensureBuiltinConfig();
-    const planAActive = b.eosFixPlan === "plan_a";
-    const planBActive = b.eosFixPlan === "plan_b";
+    const eosFixActive = Boolean(b.eosFix);
     const consoleActive = Boolean(b.clientConsole);
     const voiceActive = Boolean(b.voiceChat);
 
-    updateBuiltinTile(els.builtinPlanABtn, "eos_fix_plan_a", planAActive);
-    updateBuiltinTile(els.builtinPlanBBtn, "eos_fix_plan_b", planBActive);
+    updateBuiltinTile(els.builtinEosFixBtn, "eos_fix", eosFixActive);
     updateBuiltinTile(els.builtinConsoleBtn, "client_console", consoleActive);
     updateBuiltinTile(els.builtinVoiceBtn, "voice_chat", voiceActive);
 
     const enabledCount = countEnabledBuiltins();
     if (els.builtinCountPill) {
       els.builtinCountPill.textContent = "有効 " + enabledCount + " / 3";
+    }
+    if (els.tabLaunchBadge) {
+      els.tabLaunchBadge.textContent = "パッチ/Mods 3";
     }
   }
 
@@ -478,12 +510,587 @@
   }
 
   /**
+   * バイト数を人間が読みやすい単位 (B / KB / MB / GB) へ整形する。
+   * @param {number | null | undefined} bytes バイト数
+   * @returns {string} 整形済みサイズ文字列
+   */
+  function formatBytes(bytes) {
+    if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) {
+      return "—";
+    }
+    if (bytes >= 1024 * 1024 * 1024) {
+      return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+    }
+    if (bytes >= 1024 * 1024) {
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+    if (bytes >= 1024) {
+      return (bytes / 1024).toFixed(1) + " KB";
+    }
+    return bytes + " B";
+  }
+
+  /**
+   * ダウンロード速度 (bytes/sec) を読みやすい単位文字列へ整形する。
+   * @param {number} bps 秒間バイト数
+   * @returns {string} 速度文字列
+   */
+  function formatSpeed(bps) {
+    if (typeof bps !== "number" || !Number.isFinite(bps) || bps <= 0) {
+      return "";
+    }
+    return formatBytes(bps) + "/s";
+  }
+
+  /**
+   * 128桁 SHA-512 ハッシュを先頭・末尾の短縮プレビューへ整形する。
+   * @param {string | null | undefined} hash SHA-512 文字列
+   * @returns {string} 短縮ハッシュ
+   */
+  function formatShortSha512(hash) {
+    if (typeof hash !== "string" || hash.length <= 20) {
+      return hash || "—";
+    }
+    return hash.slice(0, 12) + "..." + hash.slice(-8);
+  }
+
+  /**
+   * PAK MOD の状態コードに対応する日本語バッジ文言を返す。
+   * @param {string} status 状態コード
+   * @returns {string} バッジ表示文字列
+   */
+  function pakStatusLabel(status) {
+    switch (status) {
+      case "verified":
+        return "検証済 OK";
+      case "not_installed":
+        return "未導入";
+      case "hash_mismatch":
+        return "SHA-512 不一致";
+      case "sig_mismatch":
+        return "署名修復が必要";
+      case "url_unconfigured":
+        return "配布URL未設定";
+      case "game_path_invalid":
+        return "ゲームパス未検出";
+      default:
+        return status || "不明";
+    }
+  }
+
+  /**
+   * 画面上部のタブを切り替える。
+   * @param {"launch" | "pak_mods"} tabId 表示対象タブ識別子
+   */
+  function switchTab(tabId) {
+    state.activeTab = tabId;
+    const wraps = document.querySelectorAll(".nav-tab-wrap");
+    for (let i = 0; i < wraps.length; i++) {
+      const wrap = wraps[i];
+      const active = wrap.getAttribute("data-tab-wrap") === tabId;
+      wrap.classList.toggle("is-active", active);
+      const btn = wrap.querySelector(".nav-tab");
+      if (btn) {
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      }
+    }
+    const panels = document.querySelectorAll(".tab-panel");
+    for (let j = 0; j < panels.length; j++) {
+      const panel = panels[j];
+      panel.classList.toggle("is-active", panel.id === "tab-" + tabId);
+    }
+  }
+
+  /**
+   * MOD管理タブのバッジおよびヘッダー集計表示を更新する。
+   */
+  function renderPakTabBadge() {
+    const overview = state.pakMods || { mods: [], attentionCount: 0 };
+    const mods = Array.isArray(overview.mods) ? overview.mods : [];
+    const verifiedCount = mods.filter(function (m) {
+      return m.status === "verified";
+    }).length;
+    const attentionCount = Number(overview.attentionCount || 0);
+
+    let activeProgress = null;
+    const progKeys = Object.keys(state.pakProgress);
+    for (let i = 0; i < progKeys.length; i++) {
+      const ev = state.pakProgress[progKeys[i]];
+      if (
+        ev &&
+        ev.stage !== "completed" &&
+        ev.stage !== "cancelled" &&
+        ev.stage !== "failed"
+      ) {
+        activeProgress = ev;
+        break;
+      }
+    }
+
+    if (els.tabPakModsBadge) {
+      els.tabPakModsBadge.classList.remove("is-attention", "is-downloading");
+      if (activeProgress) {
+        const pctLabel =
+          typeof activeProgress.percent === "number" ? activeProgress.percent + "%" : "...";
+        els.tabPakModsBadge.textContent = "DL中 " + pctLabel;
+        els.tabPakModsBadge.classList.add("is-downloading");
+      } else if (attentionCount > 0) {
+        els.tabPakModsBadge.textContent = "要確認 " + attentionCount + "件";
+        els.tabPakModsBadge.classList.add("is-attention");
+      } else {
+        els.tabPakModsBadge.textContent = "導入 " + verifiedCount + " / " + mods.length;
+      }
+    }
+
+    if (els.pakSummaryPill) {
+      if (attentionCount > 0) {
+        els.pakSummaryPill.textContent = "要確認 " + attentionCount + "件";
+      } else {
+        els.pakSummaryPill.textContent = "検証済 " + verifiedCount + " / " + mods.length;
+      }
+    }
+  }
+
+  /**
+   * MOD管理タブのディレクトリ情報および全 PAK MOD カードを描画する。
+   */
+  function renderPakModsSection() {
+    renderPakTabBadge();
+    const overview = state.pakMods || {
+      gameRootValid: false,
+      baseSigValid: false,
+      managedDir: null,
+      attentionCount: 0,
+      mods: [],
+    };
+
+    if (els.pakManagedDirText) {
+      els.pakManagedDirText.textContent = overview.managedDir
+        ? overview.managedDir
+        : "ゲーム実行ファイル未検出 (「起動・設定」タブでパスを指定してください)";
+    }
+    if (els.openPakFolderBtn) {
+      els.openPakFolderBtn.disabled = !overview.gameRootValid;
+    }
+
+    if (!els.pakModList) {
+      return;
+    }
+    els.pakModList.textContent = "";
+
+    const mods = Array.isArray(overview.mods) ? overview.mods : [];
+    if (mods.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "pak-mod-empty";
+      empty.textContent = "管理対象のクライアント PAK MOD は登録されていません。";
+      els.pakModList.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    mods.forEach(function (mod) {
+      const progress = state.pakProgress[mod.id] || null;
+      const isDownloading = Boolean(
+        state.pakBusy[mod.id] ||
+          (progress &&
+            progress.stage !== "completed" &&
+            progress.stage !== "cancelled" &&
+            progress.stage !== "failed")
+      );
+      const effectiveStatusClass = isDownloading ? "downloading" : mod.status;
+
+      const card = document.createElement("article");
+      card.className = "pak-mod-card status-" + effectiveStatusClass;
+
+      const stripe = document.createElement("div");
+      stripe.className = "pak-card-stripe";
+      stripe.setAttribute("aria-hidden", "true");
+      card.appendChild(stripe);
+
+      const header = document.createElement("div");
+      header.className = "pak-card-header";
+
+      const titleGroup = document.createElement("div");
+      titleGroup.className = "pak-card-title-group";
+
+      const titleEl = document.createElement("h3");
+      titleEl.className = "pak-card-title";
+      titleEl.textContent = mod.name;
+
+      const fileChip = document.createElement("span");
+      fileChip.className = "pak-file-chip";
+      fileChip.textContent = mod.pakFilename;
+
+      titleGroup.appendChild(titleEl);
+      titleGroup.appendChild(fileChip);
+
+      const badge = document.createElement("span");
+      badge.className = "pak-status-badge badge-" + effectiveStatusClass;
+      badge.textContent = isDownloading ? "処理中..." : pakStatusLabel(mod.status);
+
+      header.appendChild(titleGroup);
+      header.appendChild(badge);
+      card.appendChild(header);
+
+      const desc = document.createElement("p");
+      desc.className = "pak-card-desc";
+      desc.textContent = mod.description;
+      card.appendChild(desc);
+
+      const metaRow = document.createElement("div");
+      metaRow.className = "pak-meta-row";
+
+      const hashEl = document.createElement("span");
+      hashEl.className = "pak-hash-preview";
+      hashEl.title = "期待 SHA-512: " + mod.expectedSha512;
+      const sizeSuffix =
+        typeof mod.installedBytes === "number" ? " (" + formatBytes(mod.installedBytes) + ")" : "";
+      hashEl.textContent = "SHA-512: " + formatShortSha512(mod.expectedSha512) + sizeSuffix;
+
+      const detailEl = document.createElement("span");
+      detailEl.className = "pak-detail-text" + (mod.needsAttention ? " is-error" : "");
+      detailEl.textContent = mod.statusDetail;
+
+      metaRow.appendChild(hashEl);
+      metaRow.appendChild(detailEl);
+      card.appendChild(metaRow);
+
+      if (progress && isDownloading) {
+        const progBox = document.createElement("div");
+        progBox.className = "pak-progress-box";
+
+        const track = document.createElement("div");
+        track.className = "pak-progress-track";
+        const fill = document.createElement("div");
+        const hasPercent = typeof progress.percent === "number";
+        fill.className = "pak-progress-fill" + (hasPercent ? "" : " is-indeterminate");
+        if (hasPercent) {
+          fill.style.width = Math.max(0, Math.min(100, progress.percent)) + "%";
+        }
+        track.appendChild(fill);
+
+        const progMeta = document.createElement("div");
+        progMeta.className = "pak-progress-meta";
+
+        const stageEl = document.createElement("span");
+        stageEl.className = "pak-progress-stage";
+        stageEl.textContent = progress.message || "処理中...";
+
+        const statsParts = [];
+        if (hasPercent) {
+          statsParts.push(progress.percent + "%");
+        }
+        if (typeof progress.downloadedBytes === "number" && progress.downloadedBytes > 0) {
+          if (typeof progress.totalBytes === "number" && progress.totalBytes > 0) {
+            statsParts.push(
+              formatBytes(progress.downloadedBytes) + " / " + formatBytes(progress.totalBytes)
+            );
+          } else {
+            statsParts.push(formatBytes(progress.downloadedBytes));
+          }
+        }
+        const spd = formatSpeed(progress.speedBps);
+        if (spd) {
+          statsParts.push(spd);
+        }
+
+        const statsEl = document.createElement("span");
+        statsEl.className = "pak-progress-stats";
+        statsEl.textContent = statsParts.join(" ・ ");
+
+        progMeta.appendChild(stageEl);
+        progMeta.appendChild(statsEl);
+
+        progBox.appendChild(track);
+        progBox.appendChild(progMeta);
+        card.appendChild(progBox);
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "pak-card-actions";
+
+      if (isDownloading) {
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "nb-btn nb-btn-red";
+        cancelBtn.textContent = "キャンセル";
+        cancelBtn.addEventListener("click", function () {
+          cancelPakModDownload(mod.id);
+        });
+        actions.appendChild(cancelBtn);
+      } else {
+        if (mod.status === "sig_mismatch") {
+          const repairBtn = document.createElement("button");
+          repairBtn.type = "button";
+          repairBtn.className = "nb-btn nb-btn-yellow";
+          repairBtn.textContent = "署名修復";
+          repairBtn.disabled = !overview.gameRootValid;
+          repairBtn.addEventListener("click", function () {
+            repairPakModSig(mod.id);
+          });
+          actions.appendChild(repairBtn);
+        }
+
+        const dlBtn = document.createElement("button");
+        dlBtn.type = "button";
+        dlBtn.className =
+          mod.status === "hash_mismatch" ? "nb-btn nb-btn-yellow" : "nb-btn nb-btn-blue";
+        if (mod.status === "verified") {
+          dlBtn.textContent = "再ダウンロード";
+        } else if (mod.status === "hash_mismatch") {
+          dlBtn.textContent = "更新・再ダウンロード";
+        } else {
+          dlBtn.textContent = "ダウンロード";
+        }
+        dlBtn.disabled = !overview.gameRootValid || !mod.downloadConfigured;
+        if (!mod.downloadConfigured) {
+          dlBtn.title = "Google Drive 配布リンクが未設定です";
+        } else if (!overview.gameRootValid) {
+          dlBtn.title = "ゲーム実行ファイルパスを先に設定してください";
+        }
+        dlBtn.addEventListener("click", function () {
+          startPakModDownload(mod.id);
+        });
+        actions.appendChild(dlBtn);
+
+        const reverifyBtn = document.createElement("button");
+        reverifyBtn.type = "button";
+        reverifyBtn.className = "nb-btn nb-btn-cyan";
+        reverifyBtn.textContent = "再検証";
+        reverifyBtn.addEventListener("click", function () {
+          refreshPakModsStatus(true);
+        });
+        actions.appendChild(reverifyBtn);
+
+        if (mod.installed) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "nb-btn nb-btn-red";
+          delBtn.textContent = "削除";
+          delBtn.addEventListener("click", function () {
+            openPakDeleteModal(mod);
+          });
+          actions.appendChild(delBtn);
+        }
+      }
+
+      card.appendChild(actions);
+      frag.appendChild(card);
+    });
+
+    els.pakModList.appendChild(frag);
+  }
+
+  /**
+   * バックエンドから最新の PAK MOD 検証状態を取得して再描画する。
+   * @param {boolean} showDoneToast 完了トーストを表示する場合 true
+   */
+  async function refreshPakModsStatus(showDoneToast) {
+    if (!hasTauri()) {
+      return;
+    }
+    try {
+      const overview = await invokeCmd("get_pak_mods_status");
+      if (overview) {
+        state.pakMods = overview;
+        renderPakModsSection();
+        if (showDoneToast) {
+          if (overview.attentionCount > 0) {
+            showToast(
+              "再検証完了: 要確認の PAK MOD が " + overview.attentionCount + " 件あります。",
+              "warn"
+            );
+          } else {
+            showToast("PAK MOD の SHA-512 再検証が完了しました。", "success");
+          }
+        }
+      }
+    } catch (err) {
+      showToast("PAK MOD 検証エラー: " + String(err), "error");
+    }
+  }
+
+  /**
+   * 指定された PAK MOD の Google Drive ダウンロード・SHA-512 検証・公式署名配置を実行する。
+   * @param {string} modId 対象 MOD 識別子
+   */
+  async function startPakModDownload(modId) {
+    if (!hasTauri() || state.pakBusy[modId]) {
+      return;
+    }
+    state.pakBusy[modId] = true;
+    state.pakProgress[modId] = {
+      modId: modId,
+      stage: "connecting",
+      downloadedBytes: 0,
+      totalBytes: null,
+      percent: null,
+      speedBps: 0,
+      message: "Google Drive へ接続中...",
+    };
+    renderPakModsSection();
+    try {
+      const overview = await invokeCmd("download_pak_mod", { modId: modId });
+      delete state.pakBusy[modId];
+      delete state.pakProgress[modId];
+      if (overview) {
+        state.pakMods = overview;
+      }
+      renderPakModsSection();
+      showToast("PAK MOD のダウンロードと検証が完了しました。", "success");
+    } catch (err) {
+      delete state.pakBusy[modId];
+      delete state.pakProgress[modId];
+      const msg = String(err);
+      showToast(msg, msg.indexOf("キャンセル") >= 0 ? "warn" : "error");
+      await refreshPakModsStatus(false);
+    }
+  }
+
+  /**
+   * 進行中の PAK MOD ダウンロードへキャンセルシグナルを送信する。
+   * @param {string} modId 対象 MOD 識別子
+   */
+  async function cancelPakModDownload(modId) {
+    if (!hasTauri()) {
+      return;
+    }
+    try {
+      const signaled = await invokeCmd("cancel_pak_mod_download", { modId: modId });
+      if (signaled) {
+        showToast("ダウンロードのキャンセルを要求しました。", "warn");
+      }
+    } catch (err) {
+      showToast("キャンセル要求エラー: " + String(err), "error");
+    }
+  }
+
+  /**
+   * 公式署名ファイルから対象 PAK MOD の `.sig` をローカル修復する。
+   * @param {string} modId 対象 MOD 識別子
+   */
+  async function repairPakModSig(modId) {
+    if (!hasTauri() || state.pakBusy[modId]) {
+      return;
+    }
+    state.pakBusy[modId] = true;
+    renderPakModsSection();
+    try {
+      const overview = await invokeCmd("repair_pak_mod_sig", { modId: modId });
+      delete state.pakBusy[modId];
+      if (overview) {
+        state.pakMods = overview;
+      }
+      renderPakModsSection();
+      showToast("公式署名ファイルを修復しました。", "success");
+    } catch (err) {
+      delete state.pakBusy[modId];
+      renderPakModsSection();
+      showToast("署名修復エラー: " + String(err), "error");
+    }
+  }
+
+  /**
+   * 削除確認モーダル内のボタン状態と文言を削除処理中フラグに応じて同期する。
+   */
+  function syncPakDeleteModalButtons() {
+    const busy = Boolean(state.isDeletingPak);
+    if (els.pakDeleteCancelBtn) {
+      els.pakDeleteCancelBtn.disabled = busy;
+    }
+    if (els.pakDeleteCloseBtn) {
+      els.pakDeleteCloseBtn.disabled = busy;
+    }
+    if (els.pakDeleteConfirmBtn) {
+      els.pakDeleteConfirmBtn.disabled = busy;
+      els.pakDeleteConfirmBtn.textContent = busy ? "削除中..." : "削除する";
+    }
+  }
+
+  /**
+   * 選択された PAK MOD の削除確認モーダルを表示する。
+   * @param {{ id: string, name: string, pakFilename: string, sigFilename: string }} mod 削除対象 MOD 情報
+   */
+  function openPakDeleteModal(mod) {
+    if (!mod || state.isDeletingPak || state.pakBusy[mod.id] || !els.pakDeleteModalBackdrop) {
+      return;
+    }
+    state.pendingDeleteMod = {
+      id: mod.id,
+      name: mod.name,
+      pakFilename: mod.pakFilename,
+      sigFilename: mod.sigFilename,
+    };
+    if (els.pakDeleteTargetName) {
+      els.pakDeleteTargetName.textContent = mod.name;
+    }
+    if (els.pakDeletePakFile) {
+      els.pakDeletePakFile.textContent = mod.pakFilename;
+    }
+    if (els.pakDeleteSigFile) {
+      els.pakDeleteSigFile.textContent = mod.sigFilename;
+    }
+    syncPakDeleteModalButtons();
+    els.pakDeleteModalBackdrop.classList.add("is-open");
+    els.pakDeleteModalBackdrop.setAttribute("aria-hidden", "false");
+    if (els.pakDeleteCancelBtn) {
+      els.pakDeleteCancelBtn.focus();
+    }
+  }
+
+  /**
+   * PAK MOD 削除確認モーダルを閉じる（削除処理実行中は閉じない）。
+   */
+  function closePakDeleteModal() {
+    if (state.isDeletingPak) {
+      return;
+    }
+    state.pendingDeleteMod = null;
+    if (els.pakDeleteModalBackdrop) {
+      els.pakDeleteModalBackdrop.classList.remove("is-open");
+      els.pakDeleteModalBackdrop.setAttribute("aria-hidden", "true");
+    }
+  }
+
+  /**
+   * 削除確認モーダルで確定された PAK MOD を `~dh_tool_mods` から削除する。
+   */
+  async function confirmDeletePakMod() {
+    const target = state.pendingDeleteMod;
+    if (!hasTauri() || !target || state.isDeletingPak || state.pakBusy[target.id]) {
+      return;
+    }
+    state.isDeletingPak = true;
+    state.pakBusy[target.id] = true;
+    syncPakDeleteModalButtons();
+    renderPakModsSection();
+    try {
+      const overview = await invokeCmd("delete_pak_mod", { modId: target.id });
+      delete state.pakBusy[target.id];
+      state.isDeletingPak = false;
+      closePakDeleteModal();
+      if (overview) {
+        state.pakMods = overview;
+      }
+      renderPakModsSection();
+      showToast("「" + target.name + "」を ~dh_tool_mods から削除しました。", "warn");
+    } catch (err) {
+      delete state.pakBusy[target.id];
+      state.isDeletingPak = false;
+      syncPakDeleteModalButtons();
+      renderPakModsSection();
+      showToast("削除エラー: " + String(err), "error");
+    }
+  }
+
+  /**
    * ランチャー画面のすべての UI セクションを一括で再描画する。
    */
   function renderAll() {
     renderExeSection();
     renderBuiltinSection();
     renderProcessStatus();
+    renderPakModsSection();
     renderLogs();
   }
 
@@ -500,7 +1107,7 @@
       state.config = {
         exePath: payload.config.exePath || "",
         builtin: payload.config.builtin || {
-          eosFixPlan: "plan_b",
+          eosFix: true,
           clientConsole: true,
           voiceChat: false,
         },
@@ -509,6 +1116,9 @@
     }
     if (payload.statuses) {
       state.statuses = payload.statuses;
+    }
+    if (payload.pakMods) {
+      state.pakMods = payload.pakMods;
     }
     if (payload.licenseUrl) {
       state.licenseUrl = payload.licenseUrl;
@@ -521,28 +1131,17 @@
       state.logs = payload.logs.slice(-MAX_LOG_ENTRIES);
     }
     if (payload.version && els.footerVersion) {
-      els.footerVersion.textContent = "DH_ClientLauncher_JA v" + payload.version;
+      els.footerVersion.textContent = "DH_TOOL_JA_ClientLauncher v" + payload.version;
     }
     renderAll();
   }
 
   /**
-   * EOS 修復 Plan A / Plan B の排他選択を切り替え、設定を即時保存する。
-   * @param {"plan_a" | "plan_b"} targetPlan 選択対象の EOS プラン
+   * EOS 修復 DLL の ON/OFF を切り替え、設定を即時保存する。
    */
-  function toggleBuiltinEosPlan(targetPlan) {
+  function toggleBuiltinEosFix() {
     const b = ensureBuiltinConfig();
-    const prev = b.eosFixPlan;
-    if (prev === targetPlan) {
-      b.eosFixPlan = "none";
-    } else {
-      b.eosFixPlan = targetPlan;
-      if (prev === "plan_a" && targetPlan === "plan_b") {
-        showToast("EOS修復 Plan B に切り替えました (Plan A を自動OFF)。", "warn");
-      } else if (prev === "plan_b" && targetPlan === "plan_a") {
-        showToast("EOS修復 Plan A に切り替えました (Plan B を自動OFF)。", "warn");
-      }
-    }
+    b.eosFix = !b.eosFix;
     persistConfigNow();
   }
 
@@ -704,9 +1303,40 @@
       });
     }
 
+    if (els.pakDeleteCloseBtn) {
+      els.pakDeleteCloseBtn.addEventListener("click", closePakDeleteModal);
+    }
+
+    if (els.pakDeleteCancelBtn) {
+      els.pakDeleteCancelBtn.addEventListener("click", closePakDeleteModal);
+    }
+
+    if (els.pakDeleteConfirmBtn) {
+      els.pakDeleteConfirmBtn.addEventListener("click", function () {
+        confirmDeletePakMod();
+      });
+    }
+
+    if (els.pakDeleteModalBackdrop) {
+      els.pakDeleteModalBackdrop.addEventListener("click", function (event) {
+        if (event.target === els.pakDeleteModalBackdrop) {
+          closePakDeleteModal();
+        }
+      });
+    }
+
     window.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") {
+        return;
+      }
       if (
-        event.key === "Escape" &&
+        els.pakDeleteModalBackdrop &&
+        els.pakDeleteModalBackdrop.classList.contains("is-open")
+      ) {
+        closePakDeleteModal();
+        return;
+      }
+      if (
         els.licenseModalBackdrop &&
         els.licenseModalBackdrop.classList.contains("is-open")
       ) {
@@ -730,6 +1360,32 @@
       });
     }
 
+    const tabBtns = document.querySelectorAll(".nav-tab");
+    for (let t = 0; t < tabBtns.length; t++) {
+      tabBtns[t].addEventListener("click", function () {
+        const targetTab = this.getAttribute("data-tab");
+        if (targetTab === "launch" || targetTab === "pak_mods") {
+          switchTab(targetTab);
+        }
+      });
+    }
+
+    if (els.openPakFolderBtn) {
+      els.openPakFolderBtn.addEventListener("click", async function () {
+        try {
+          await invokeCmd("open_pak_mods_folder");
+        } catch (err) {
+          showToast("フォルダ表示エラー: " + String(err), "error");
+        }
+      });
+    }
+
+    if (els.reverifyAllPaksBtn) {
+      els.reverifyAllPaksBtn.addEventListener("click", function () {
+        refreshPakModsStatus(true);
+      });
+    }
+
     els.exePathInput.addEventListener("input", function () {
       state.config.exePath = els.exePathInput.value;
       scheduleSaveConfig();
@@ -739,14 +1395,9 @@
       persistConfigNow();
     });
 
-    if (els.builtinPlanABtn) {
-      els.builtinPlanABtn.addEventListener("click", function () {
-        toggleBuiltinEosPlan("plan_a");
-      });
-    }
-    if (els.builtinPlanBBtn) {
-      els.builtinPlanBBtn.addEventListener("click", function () {
-        toggleBuiltinEosPlan("plan_b");
+    if (els.builtinEosFixBtn) {
+      els.builtinEosFixBtn.addEventListener("click", function () {
+        toggleBuiltinEosFix();
       });
     }
     if (els.builtinConsoleBtn) {
@@ -964,6 +1615,21 @@
           state.process = event.payload;
           state.isLaunching = event.payload.status === "injecting";
           renderProcessStatus();
+        }
+      });
+
+      await window.__TAURI__.event.listen("launcher://pak-mod-progress", function (event) {
+        if (event && event.payload && event.payload.modId) {
+          const ev = event.payload;
+          state.pakProgress[ev.modId] = ev;
+          if (
+            ev.stage === "completed" ||
+            ev.stage === "cancelled" ||
+            ev.stage === "failed"
+          ) {
+            delete state.pakBusy[ev.modId];
+          }
+          renderPakModsSection();
         }
       });
 

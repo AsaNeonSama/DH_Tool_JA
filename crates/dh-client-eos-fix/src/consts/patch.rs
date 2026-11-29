@@ -1,7 +1,7 @@
 use crate::structs::patch::{
-    AddLobbyAttributePrivateUriSpec, BytePatch, OnDestroyClearStartedSpec, OnJoinResetUriSpec,
-    OnParticipantsKeepMembersSpec, OwnerResetTrampolineSpec, PostUpdateUriResetSpec,
-    SetLobbyAttributesMaxLenSpec, SetUriStartTimeTrampolineSpec,
+    BytePatch, OnDestroyClearStartedSpec, OnJoinResetUriSpec, OnParticipantsKeepMembersSpec,
+    OwnerResetTrampolineSpec, PostUpdateUriResetSpec, SetLobbyAttributesMaxLenSpec,
+    SetUriStartTimeTrampolineSpec,
 };
 
 /// Target client executable basename that receives in-memory patches.
@@ -14,24 +14,12 @@ pub const DIRECT_PATCH_COUNT: usize = 11;
 pub const OWNER_RESET_TRAMPOLINE_COUNT: usize = 2;
 
 /// Number of reconnect & session-hygiene trampoline patches (`SetLobbyAttributes`,
-/// `OnDestroySessionComplete`, `OnJoinSessionComplete`, `OnSessionParticipantsChange`).
+/// `OnDestroySessionComplete`, `OnJoinInternalComplete`, `OnSessionParticipantsChange`).
 pub const RECONNECT_TRAMPOLINE_COUNT: usize = 4;
 
-/// Number of optional `private-uri` (Plan B) trampoline patches enabled in this build.
-#[cfg(feature = "private-uri")]
-pub const PRIVATE_URI_PATCH_COUNT: usize = 1;
-
-/// Number of optional `private-uri` (Plan B) trampoline patches enabled in this build.
-#[cfg(not(feature = "private-uri"))]
-pub const PRIVATE_URI_PATCH_COUNT: usize = 0;
-
-/// Total number of patches enabled in this build (Plan A: 19 patches; Plan B `private-uri`: 20 patches).
-pub const TOTAL_PATCH_COUNT: usize = DIRECT_PATCH_COUNT
-    + 1
-    + OWNER_RESET_TRAMPOLINE_COUNT
-    + 1
-    + RECONNECT_TRAMPOLINE_COUNT
-    + PRIVATE_URI_PATCH_COUNT;
+/// Total number of unified patches enabled in this build (11 direct + 8 trampolines = 19).
+pub const TOTAL_PATCH_COUNT: usize =
+    DIRECT_PATCH_COUNT + 1 + OWNER_RESET_TRAMPOLINE_COUNT + 1 + RECONNECT_TRAMPOLINE_COUNT;
 
 /// Expected DOS magic (`MZ`) at offset `0x00`.
 pub const PE_DOS_MAGIC: u16 = 0x5A4D;
@@ -58,7 +46,7 @@ pub const PE_MIN_DOS_BYTES: usize = 0x40;
 pub const PE_MIN_NT_BYTES: usize = PE_OPTIONAL_HEADER_OFFSET + PE_SIZE_OF_IMAGE_OFFSET + 4;
 
 /// Size in bytes of the `PostUpdate` empty-URI conditional `ResetURI` trampoline stub.
-pub const POST_UPDATE_TRAMPOLINE_LEN: usize = 61;
+pub const POST_UPDATE_TRAMPOLINE_LEN: usize = 109;
 
 /// Size in bytes of the owner-gated `ResetURI` + `bHasGameStarted` reset trampoline stub
 /// (`OnMatchEnded` / `ResetCurrentData`).
@@ -66,9 +54,6 @@ pub const OWNER_RESET_TRAMPOLINE_LEN: usize = 53;
 
 /// Size in bytes of the `SetURI` `StartUTCDateTime` trampoline stub (`0xE7E386`).
 pub const SET_URI_START_TIME_TRAMPOLINE_LEN: usize = 91;
-
-/// Size in bytes of the Plan B `AddLobbyAttribute` private-URI trampoline stub (`0x9CA894`).
-pub const ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE_LEN: usize = 75;
 
 /// Byte length of the original `strncpy(..., 0x101)` sequence in
 /// `FOnlineSessionEOS::SetLobbyAttributes` (`0xA03820..0xA0383A`).
@@ -84,8 +69,8 @@ pub const SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN: usize = 98;
 /// Size in bytes of the `OnDestroySessionComplete` `bHasGameStarted` clear trampoline (`0xE7EDC9`).
 pub const ON_DESTROY_CLEAR_STARTED_TRAMPOLINE_LEN: usize = 17;
 
-/// Size in bytes of the `OnJoinSessionComplete` `ResetURI` trampoline (`0xE815D7`).
-pub const ON_JOIN_RESET_URI_TRAMPOLINE_LEN: usize = 41;
+/// Size in bytes of the `OnJoinInternalComplete` pre-join `ResetURI` trampoline (`0xE80E35`).
+pub const ON_JOIN_RESET_URI_TRAMPOLINE_LEN: usize = 49;
 
 /// Size in bytes of the `OnSessionParticipantsChange` `IsLobbyMap` guard trampoline (`0xE85B28`).
 pub const ON_PARTICIPANTS_KEEP_MEMBERS_TRAMPOLINE_LEN: usize = 20;
@@ -115,13 +100,6 @@ pub const X64_JMP_REL32_OPCODE: u8 = 0xE9;
 /// Length in bytes of an x86-64 `jmp rel32` instruction.
 pub const X64_JMP_REL32_LEN: usize = 5;
 
-/// Length in bytes of an x86-64 RIP-relative indirect `call qword ptr [rip + rel32]` (`FF 15`)
-/// or `jmp qword ptr [rip + rel32]` (`FF 25`) instruction.
-pub const X64_CALL_MEM_REL32_LEN: usize = 6;
-
-/// x86-64 `jmp qword ptr [rip + rel32]` opcode prefix (`FF 25`).
-pub const X64_JMP_MEM_REL32_OPCODES: [u8; 2] = [0xFF, 0x25];
-
 /// x86-64 `mov rcx, imm64` opcode prefix (`48 B9`).
 pub const X64_MOV_RCX_IMM64_PREFIX: [u8; 2] = [0x48, 0xB9];
 
@@ -135,13 +113,45 @@ pub const X64_INT3_BYTE: u8 = 0xCC;
 /// `push r8; sub rsp, 0x20` — preserves `&SessionURI` and reserves aligned 32-byte shadow space.
 pub const POST_UPDATE_PROLOGUE: [u8; 6] = [0x41, 0x50, 0x48, 0x83, 0xEC, 0x20];
 
-/// `mov rcx, [rsp+0x20]; test al, al; je +6; cmp dword ptr [rcx+8], 1; jg +30`
-pub const POST_UPDATE_CHECK_EMPTY: [u8; 15] = [
-    0x48, 0x8B, 0x4C, 0x24, 0x20, 0x84, 0xC0, 0x74, 0x06, 0x83, 0x79, 0x08, 0x01, 0x7F, 0x1E,
+/// Saves the `Get<FString>` return byte `al` into `[rsp+0x20]`, skips to epilogue (`+0x63`) when
+/// the EOS `URI` attribute is non-empty (`al != 0 && SessionURI.ArrayNum > 1`), otherwise loads
+/// `rcx = rsi` (`UDH_OnlineSession* this`) for `UDH_GameInstance::GetInstance`.
+pub const POST_UPDATE_CHECK_EMPTY_AND_PREP: [u8; 22] = [
+    0x48, 0x8B, 0x4C, 0x24, 0x20, // 0x0B: mov rcx, qword ptr [rsp+0x20]
+    0x88, 0x44, 0x24, 0x20, // 0x10: mov byte ptr [rsp+0x20], al
+    0x84, 0xC0, // 0x14: test al, al
+    0x74, 0x06, // 0x16: je +0x06 (-> 0x1E)
+    0x83, 0x79, 0x08, 0x01, // 0x18: cmp dword ptr [rcx+0x08], 1
+    0x7F, 0x45, // 0x1C: jg +0x45 (-> 0x63 epilogue)
+    0x48, 0x89, 0xF1, // 0x1E: mov rcx, rsi
 ];
 
-/// `mov [rsp+0x20], al; mov rcx, rsi` — preserves `al` and loads `UDH_OnlineSession* this` (`rsi`).
-pub const POST_UPDATE_PREP_GET_GI: [u8; 7] = [0x88, 0x44, 0x24, 0x20, 0x48, 0x89, 0xF1];
+/// Guards null `UDH_GameInstance*` (`rax`), then inspects `gi->LastConnectedURI` (`FString` at
+/// `[rax+0x570]`, `ArrayNum` at `[rax+0x578]`): scans up to `ArrayNum` UTF-16 code units (stopping
+/// at NUL) for `L'.'` (`0x002E`), matching `UDH_GameInstance::ConnectToURI`'s (`0xE007E3`)
+/// dedicated-server URI discriminator. Only dedicated-server URIs (`IP:Port` / `host.domain:Port`)
+/// fall through to `mov rcx, rax; call ResetURI`; empty or P2P listen-server URIs (`EOS:...` /
+/// `STEAM:...`) jump straight to epilogue (`0x63`), preventing waiting-lobby reload loops.
+pub const POST_UPDATE_SCAN_DEDICATED_URI: [u8; 56] = [
+    0x48, 0x85, 0xC0, // 0x26: test rax, rax
+    0x74, 0x38, // 0x29: je +0x38 (-> 0x63 epilogue)
+    0x48, 0x8B, 0x90, 0x70, 0x05, 0x00, 0x00, // 0x2B: mov rdx, qword ptr [rax+0x570]
+    0x48, 0x85, 0xD2, // 0x32: test rdx, rdx
+    0x74, 0x2C, // 0x35: je +0x2C (-> 0x63 epilogue)
+    0x8B, 0x88, 0x78, 0x05, 0x00, 0x00, // 0x37: mov ecx, dword ptr [rax+0x578]
+    0x83, 0xF9, 0x01, // 0x3D: cmp ecx, 1
+    0x7E, 0x21, // 0x40: jle +0x21 (-> 0x63 epilogue)
+    0x44, 0x0F, 0xB7, 0x02, // 0x42: scan_loop: movzx r8d, word ptr [rdx]
+    0x45, 0x85, 0xC0, // 0x46: test r8d, r8d
+    0x74, 0x18, // 0x49: je +0x18 (-> 0x63 epilogue)
+    0x41, 0x83, 0xF8, 0x2E, // 0x4B: cmp r8d, 0x2E (L'.')
+    0x74, 0x0A, // 0x4F: je +0x0A (-> 0x5B do_reset)
+    0x48, 0x83, 0xC2, 0x02, // 0x51: add rdx, 2
+    0xFF, 0xC9, // 0x55: dec ecx
+    0x75, 0xE9, // 0x57: jne -0x17 (-> 0x42 scan_loop)
+    0xEB, 0x08, // 0x59: jmp +0x08 (-> 0x63 epilogue)
+    0x48, 0x89, 0xC1, // 0x5B: do_reset: mov rcx, rax
+];
 
 /// `test rax, rax; je +8; mov rcx, rax` — guards null `UDH_GameInstance*` before `ResetURI`.
 pub const TRAMPOLINE_CHECK_GI_NONNULL: [u8; 8] = [0x48, 0x85, 0xC0, 0x74, 0x08, 0x48, 0x89, 0xC1];
@@ -196,37 +206,6 @@ pub const SET_URI_START_TIME_CONVERT_AND_STORE: [u8; 53] = [
 /// `add rsp, 0x38; ret` — restores stack frame and returns to `UDH_OnlineSession::SetURI`.
 pub const SET_URI_START_TIME_EPILOGUE: [u8; 5] = [0x48, 0x83, 0xC4, 0x38, 0xC3];
 
-/// Inspects `EOS_LobbyModification_AddAttributeOptions*` (`rdx`) -> `Attribute` (`[rdx+0x08]`) ->
-/// `Key` (`[attr+0x08]`) byte-by-byte without reading past NUL. When `Key` matches ASCII `"URI"`
-/// case-insensitively (`'U'|'u'`, `'R'|'r'`, `'I'|'i'`, `'\0'`), writes `Visibility = 1`
-/// (`EOS_LAT_PRIVATE`) at `[rdx+0x10]`; otherwise leaves `Visibility = 0` (`EOS_LAT_PUBLIC`).
-/// Preserves `rcx`, `rdx`, `rsp`, and all callee-saved registers before tail-jumping at `+0x45`.
-pub const ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_CHECK: [u8; 69] = [
-    0x48, 0x85, 0xD2, // 0x00: test rdx, rdx
-    0x74, 0x40, // 0x03: je +0x40 (-> 0x45)
-    0x4C, 0x8B, 0x42, 0x08, // 0x05: mov r8, [rdx+0x08]
-    0x4D, 0x85, 0xC0, // 0x09: test r8, r8
-    0x74, 0x37, // 0x0C: je +0x37 (-> 0x45)
-    0x4D, 0x8B, 0x40, 0x08, // 0x0E: mov r8, [r8+0x08]
-    0x4D, 0x85, 0xC0, // 0x12: test r8, r8
-    0x74, 0x2E, // 0x15: je +0x2E (-> 0x45)
-    0x41, 0x0F, 0xB6, 0x00, // 0x17: movzx eax, byte ptr [r8]
-    0x0C, 0x20, // 0x1B: or al, 0x20
-    0x3C, 0x75, // 0x1D: cmp al, 'u'
-    0x75, 0x24, // 0x1F: jne +0x24 (-> 0x45)
-    0x41, 0x0F, 0xB6, 0x40, 0x01, // 0x21: movzx eax, byte ptr [r8+1]
-    0x0C, 0x20, // 0x26: or al, 0x20
-    0x3C, 0x72, // 0x28: cmp al, 'r'
-    0x75, 0x19, // 0x2A: jne +0x19 (-> 0x45)
-    0x41, 0x0F, 0xB6, 0x40, 0x02, // 0x2C: movzx eax, byte ptr [r8+2]
-    0x0C, 0x20, // 0x31: or al, 0x20
-    0x3C, 0x69, // 0x33: cmp al, 'i'
-    0x75, 0x0E, // 0x35: jne +0x0E (-> 0x45)
-    0x41, 0x80, 0x78, 0x03, 0x00, // 0x37: cmp byte ptr [r8+3], 0
-    0x75, 0x07, // 0x3C: jne +0x07 (-> 0x45)
-    0xC7, 0x42, 0x10, 0x01, 0x00, 0x00, 0x00, // 0x3E: mov dword ptr [rdx+0x10], 1
-];
-
 /// Body of the `SetLobbyAttributes_MembersMax1000` trampoline following `mov rcx, <rw_buf>`
 /// (`0x0A..0x62`): stores `rcx` into `EOS_Lobby_AttributeData::Value.AsUtf8` (`[rbp+0x80]`),
 /// copies up to `1000` (`0x3E8`) bytes from `[rax+0x88]` (`FTCHARToUTF8::Get()`) without
@@ -272,15 +251,19 @@ pub const ON_DESTROY_CLEAR_STARTED_PREFIX: [u8; 12] = [
     0xC6, 0x81, 0x6E, 0x01, 0x00, 0x00, 0x00, // mov byte ptr [rcx+0x16E], 0
 ];
 
-/// `sub rsp, 0x28; mov [rsp+0x20], rcx` — aligns stack and preserves `UDH_OnlineSession* this`
-/// across `GetInstance` / `ResetURI` inside `OnJoinSessionComplete` (`0xE815D7`).
-pub const ON_JOIN_RESET_URI_PROLOGUE: [u8; 9] = [
-    0x48, 0x83, 0xEC, 0x28, // sub rsp, 0x28
-    0x48, 0x89, 0x4C, 0x24, 0x20, // mov qword ptr [rsp+0x20], rcx
+/// Aligns stack, saves `&SubsystemName` (`rcx`) for `IOnlineSubsystem::Get`, guards non-null
+/// `UDH_OnlineSession* this` (`rdi`), and loads `rcx = rdi` for `UDH_GameInstance::GetInstance`
+/// inside `OnJoinInternalComplete` (`0xE80E35`).
+pub const ON_JOIN_RESET_URI_PROLOGUE: [u8; 17] = [
+    0x48, 0x83, 0xEC, 0x28, // 0x00: sub rsp, 0x28
+    0x48, 0x89, 0x4C, 0x24, 0x20, // 0x04: mov qword ptr [rsp+0x20], rcx
+    0x48, 0x85, 0xFF, // 0x09: test rdi, rdi
+    0x74, 0x15, // 0x0C: je +0x15 (-> 0x23 restore)
+    0x48, 0x89, 0xF9, // 0x0E: mov rcx, rdi
 ];
 
-/// `mov rcx, [rsp+0x20]; add rsp, 0x28` — restores `UDH_OnlineSession* this` and original stack
-/// before tail-jumping to `UDH_OnlineSession::Update`.
+/// `mov rcx, [rsp+0x20]; add rsp, 0x28` — restores `&SubsystemName` (`rcx`) and original stack
+/// before tail-jumping to `IOnlineSubsystem::Get`.
 pub const ON_JOIN_RESET_URI_RESTORE: [u8; 9] = [
     0x48, 0x8B, 0x4C, 0x24, 0x20, // mov rcx, qword ptr [rsp+0x20]
     0x48, 0x83, 0xC4, 0x28, // add rsp, 0x28
@@ -321,8 +304,9 @@ pub const CLIENT_DESTROY_GET_GAME_INSTANCE_RVA: usize = 0x00F0_72B0;
 /// `UDH_OnlineSession::OnSessionParticipantsChange` (`0xE85B28`).
 pub const CLIENT_IS_LOBBY_MAP_RVA: usize = 0x00F0_AF50;
 
-/// Client RVA of the `EOS_LobbyModification_AddAttribute` IAT pointer slot.
-pub const CLIENT_EOS_ADD_LOBBY_ATTRIBUTE_IAT_RVA: usize = 0x04A6_A5E0;
+/// Client RVA of `IOnlineSubsystem::Get(const FName&)` called inside
+/// `UDH_OnlineSession::OnJoinInternalComplete` (`0xE80E35`).
+pub const CLIENT_ONLINE_SUBSYSTEM_GET_RVA: usize = 0x0086_1AE0;
 
 /// Direct in-place EOS patches verified against vanilla `DreadHunger-Win64-Shipping.exe`.
 ///
@@ -400,8 +384,10 @@ pub const DIRECT_PATCHES: [BytePatch; DIRECT_PATCH_COUNT] = [
 ];
 
 /// Detours `FOnlineSessionSettings::Get<FString>(SessionSettingURIName, SessionURI)` inside
-/// `UDH_OnlineSession::PostUpdate` (`0xE8894B`) to call `UDH_GameInstance::ResetURI()` whenever
-/// the EOS lobby reports no active game-server URI (empty/unset).
+/// `UDH_OnlineSession::PostUpdate` (`0xE8894B`) to call `UDH_GameInstance::ResetURI()` when the
+/// EOS lobby reports no active dedicated-server URI (empty/unset) AND `UDH_GameInstance + 0x570`
+/// currently holds a dedicated-server URI (contains `L'.'`). Leaves P2P listen-server URIs
+/// (`EOS:...` / `STEAM:...`) intact so pre-match waiting lobbies never loop `SetClientTravel`.
 pub const POST_UPDATE_EMPTY_URI_RESET: PostUpdateUriResetSpec = PostUpdateUriResetSpec {
     name: "PostUpdate_ResetUriWhenSessionUriEmpty",
     call_site_rva: 0x00E8_894B,
@@ -446,18 +432,6 @@ pub const SET_URI_START_TIME_TRAMPOLINE: SetUriStartTimeTrampolineSpec =
         update_session_rva: CLIENT_ONLINE_SESSION_UPDATE_RVA,
     };
 
-/// Detours `call qword ptr [EOS_LobbyModification_AddAttribute]` inside
-/// `FOnlineSessionEOS::AddLobbyAttribute` (`0x9CA894`) so Plan B (`feature = "private-uri"`)
-/// switches `EOS_LobbyModification_AddAttributeOptions::Visibility` from `0 (EOS_LAT_PUBLIC)` to
-/// `1 (EOS_LAT_PRIVATE)` exclusively when `Attribute->Key` is `"URI"`.
-pub const ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE: AddLobbyAttributePrivateUriSpec =
-    AddLobbyAttributePrivateUriSpec {
-        name: "AddLobbyAttribute_PrivateURI",
-        call_site_rva: 0x009C_A894,
-        expected_call_bytes: [0xFF, 0x15, 0x46, 0xFD, 0x09, 0x04],
-        iat_slot_rva: CLIENT_EOS_ADD_LOBBY_ATTRIBUTE_IAT_RVA,
-    };
-
 /// Replaces the 26-byte `strncpy(..., 0x101)` sequence in `FOnlineSessionEOS::SetLobbyAttributes`
 /// (`0xA03820..0xA0383A`) so string lobby attributes (`MEMBERS` for up to 8 players) are copied
 /// up to `1000` UTF-8 bytes without truncating at `256` bytes or splitting multi-byte UTF-8
@@ -484,17 +458,17 @@ pub const ON_DESTROY_CLEAR_STARTED_TRAMPOLINE: OnDestroyClearStartedSpec =
         original_callee_rva: CLIENT_DESTROY_GET_GAME_INSTANCE_RVA,
     };
 
-/// Detours `UDH_OnlineSession::Update()` (`0xE95760`) inside
-/// `UDH_OnlineSession::OnJoinSessionComplete` (`0xE815D7`) so reconnecting players clear stale
-/// `UDH_GameInstance + 0x570` (`ResetURI`) once when joining a session before `PostUpdate`
-/// evaluates `CanTravelToURI`.
+/// Detours `IOnlineSubsystem::Get(const FName&)` (`0x861AE0`) inside
+/// `UDH_OnlineSession::OnJoinInternalComplete` (`0xE80E35`) right before `JoinSession` runs,
+/// clearing any stale `UDH_GameInstance + 0x570` (`ResetURI`) before `JoinLobbySession` invokes
+/// `OnLobbyUpdateReceived -> PostUpdate -> ConnectToURI`.
 pub const ON_JOIN_RESET_URI_TRAMPOLINE: OnJoinResetUriSpec = OnJoinResetUriSpec {
-    name: "OnJoinSessionComplete_ResetUri",
-    call_site_rva: 0x00E8_15D7,
-    expected_call_bytes: [0xE8, 0x84, 0x41, 0x01, 0x00],
+    name: "OnJoinInternalComplete_ResetUri",
+    call_site_rva: 0x00E8_0E35,
+    expected_call_bytes: [0xE8, 0xA6, 0x0C, 0x9E, 0xFF],
     get_game_instance_rva: CLIENT_GET_GAME_INSTANCE_RVA,
     reset_uri_rva: CLIENT_RESET_URI_RVA,
-    update_session_rva: CLIENT_ONLINE_SESSION_UPDATE_RVA,
+    get_subsystem_rva: CLIENT_ONLINE_SUBSYSTEM_GET_RVA,
 };
 
 /// Detours `IsLobbyMap` (`0xF0AF50`) inside `UDH_OnlineSession::OnSessionParticipantsChange`

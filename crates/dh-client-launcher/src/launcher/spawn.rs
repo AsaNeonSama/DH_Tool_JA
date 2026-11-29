@@ -18,8 +18,8 @@ use crate::consts::app::{
     DREAD_HUNGER_STEAM_APP_ID, ENV_STEAM_APP_ID, ENV_STEAM_GAME_ID, LAUNCH_MUTEX_WAIT_MS,
 };
 use crate::consts::events::{
-    CATEGORY_DLL, CATEGORY_JS, CATEGORY_PROC, CATEGORY_SYS, LEVEL_ERR, LEVEL_INFO, LEVEL_OK,
-    LEVEL_WARN,
+    CATEGORY_DLL, CATEGORY_JS, CATEGORY_PAK, CATEGORY_PROC, CATEGORY_SYS, LEVEL_ERR, LEVEL_INFO,
+    LEVEL_OK, LEVEL_WARN,
 };
 use crate::consts::messages::{ERR_EXE_PATH_EMPTY, ERR_LAUNCH_IN_PROGRESS, MODE_EXTERNAL_RUNNING};
 use crate::instance_guard::{detect_running_game_process, try_acquire_named_mutex};
@@ -30,6 +30,7 @@ use crate::launcher::lifecycle::{
 use crate::launcher::logging::{
     emit_status, lock_mutex_recover, make_log_event, record_and_emit_log,
 };
+use crate::pak_mods::pre_launch_verify_pak_mods;
 use crate::structs::builtin_dlls::{BuiltinDllId, ExtractedBuiltinDll};
 use crate::structs::config::LauncherConfig;
 use crate::structs::launcher::{PreparedLaunchInputs, ProcessLifecycle, ProcessSnapshot};
@@ -316,6 +317,30 @@ pub async fn launch_client_process(
 
     if let Some(dead_prev) = previous_session {
         dead_prev.detach().await;
+    }
+
+    // 4. Verify installed managed PAK MODs under `~dh_tool_mods` (auto-repair missing/bad `.sig`,
+    //    block launch with clear Japanese guidance on SHA-512 mismatch, allow vanilla when absent).
+    match pre_launch_verify_pak_mods(&base_dir, &config.exe_path) {
+        Ok(repair_notices) => {
+            for notice in repair_notices {
+                record_and_emit_log(
+                    &app,
+                    &logs,
+                    make_log_event(LEVEL_OK, CATEGORY_PAK, "verify", notice),
+                );
+            }
+        }
+        Err(err_msg) => {
+            record_and_emit_log(
+                &app,
+                &logs,
+                make_log_event(LEVEL_ERR, CATEGORY_PAK, "verify", err_msg.clone()),
+            );
+            reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
+            slot_guard.disarm();
+            return Err(err_msg);
+        }
     }
 
     let extracted_builtins: Vec<ExtractedBuiltinDll> =

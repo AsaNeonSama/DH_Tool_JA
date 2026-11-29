@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 #[cfg(windows)]
 use windows::Win32::Foundation::HANDLE;
 #[cfg(windows)]
-use windows::Win32::Media::Audio::WAVEFORMATEX;
+use windows::Win32::Media::Audio::{IMMDevice, WAVEFORMATEX};
 
 use crate::consts::dsp::DSP_FRAME_SAMPLES_10MS;
 
@@ -81,6 +81,37 @@ pub(crate) struct ComInitGuard {
 #[cfg(windows)]
 pub(crate) struct CoTaskMemWaveFormatGuard {
     pub(crate) ptr: *mut WAVEFORMATEX,
+}
+
+/// In-game selected capture microphone preference queried from Dread Hunger's `IVoiceChatUser`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PreferredCaptureDevice {
+    /// Platform `MMDevice` endpoint ID (`FVoiceChatDeviceInfo::Id`), if configured.
+    pub device_id: String,
+    /// Human-readable friendly device name (`FVoiceChatDeviceInfo::DisplayName`), if configured.
+    pub display_name: String,
+}
+
+/// Active WASAPI capture initialization mode negotiated with the audio driver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureInitMode {
+    /// Shared-mode `EVENTCALLBACK` with `hnsBufferDuration = 0` (native driver-aligned period).
+    EventDrivenDefaultBuffer,
+    /// Shared-mode `EVENTCALLBACK` with explicit `40 ms` buffer duration.
+    EventDrivenExplicitBuffer,
+    /// Shared-mode timer-polled fallback (`flags = 0`, `10 ms` poll) for drivers rejecting `EVENTCALLBACK`.
+    PollingFallback,
+}
+
+/// Resolved Windows capture endpoint together with selection provenance for diagnostics.
+#[cfg(windows)]
+pub(crate) struct SelectedCaptureDevice {
+    /// Activated `IMMDevice` handle for the chosen microphone.
+    pub(crate) device: IMMDevice,
+    /// Selection tier (`in-game-id`, `in-game-name-exact`, `in-game-name-partial`, `default-console`, `default-communications`).
+    pub(crate) source: &'static str,
+    /// Windows `PKEY_Device_FriendlyName` (if readable).
+    pub(crate) friendly_name: String,
 }
 
 /// RAII guard owning a Win32 event `HANDLE` created via `CreateEventW`.

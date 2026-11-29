@@ -4,7 +4,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512};
+
+const EXPECTED_OFFICIAL_BASE_SIG_SHA512: &str = "5118022f304a23c1cb6d24d1be5703cdb32e9b843e9d997baf0ef722e71cb84b94004b380a65ef503797d732d9dc093575c05176f87f8b235b3fae8062665a3b";
 
 fn format_usize_literal(value: usize) -> String {
     let digits: String = value.to_string();
@@ -30,6 +32,50 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
+fn sha512_hex(bytes: &[u8]) -> String {
+    let mut hasher: Sha512 = Sha512::new();
+    hasher.update(bytes);
+    let digest: [u8; 64] = hasher.finalize().into();
+    let mut out: String = String::with_capacity(128);
+    for b in digest {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn embed_official_base_sig(
+    src_path: &Path,
+    out_dir: &Path,
+) -> Result<(usize, usize, bool), Box<dyn Error>> {
+    println!("cargo:rerun-if-changed={}", src_path.display());
+
+    let raw_bytes: Vec<u8> = fs::read(src_path).map_err(|err: std::io::Error| {
+        format!(
+            "Failed to read official base .sig asset at {}: {err}",
+            src_path.display()
+        )
+    })?;
+    let actual_sha512: String = sha512_hex(&raw_bytes);
+    if !actual_sha512.eq_ignore_ascii_case(EXPECTED_OFFICIAL_BASE_SIG_SHA512) {
+        return Err(format!(
+            "Official base .sig SHA-512 mismatch at {}: expected {EXPECTED_OFFICIAL_BASE_SIG_SHA512}, got {actual_sha512}",
+            src_path.display()
+        )
+        .into());
+    }
+
+    let raw_len: usize = raw_bytes.len();
+    let compressed: Vec<u8> = zstd::stream::encode_all(&raw_bytes[..], 19)?;
+    let out_path: PathBuf = out_dir.join("official_base.sig.bin");
+    if compressed.len() < raw_len {
+        fs::write(&out_path, &compressed)?;
+        Ok((raw_len, compressed.len(), true))
+    } else {
+        fs::write(&out_path, &raw_bytes)?;
+        Ok((raw_len, raw_len, false))
+    }
+}
+
 fn compress_builtin_dll(
     src_path: &Path,
     out_dir: &Path,
@@ -40,7 +86,7 @@ fn compress_builtin_dll(
     let raw_bytes: Vec<u8> = fs::read(src_path).map_err(|err: std::io::Error| {
         format!(
             "Failed to read staged built-in client DLL at {}: {err}. \
-             Build dh-client-eos-fix (default + private-uri), dh-client-console, and dh-client-voice first.",
+             Build dh-client-eos-fix, dh-client-console, and dh-client-voice first.",
             src_path.display()
         )
     })?;
@@ -69,15 +115,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let icon_path: PathBuf = manifest_dir.join("icons").join("icon.ico");
     let assets_dir: PathBuf = manifest_dir.join("..").join("..").join("assets");
 
-    let standard_eos_src: PathBuf = assets_dir
+    let eos_fix_src: PathBuf = assets_dir
         .join("client_fix")
         .join("eos_fix")
-        .join("plan_a")
-        .join("eos_fix.dll");
-    let private_uri_eos_src: PathBuf = assets_dir
-        .join("client_fix")
-        .join("eos_fix")
-        .join("plan_b")
         .join("eos_fix.dll");
     let client_console_src: PathBuf = assets_dir
         .join("client_fix")
@@ -87,36 +127,50 @@ fn main() -> Result<(), Box<dyn Error>> {
         .join("voice_chat")
         .join("client")
         .join("dh_voice_client.dll");
+    let official_sig_src: PathBuf = assets_dir
+        .join("client_fix")
+        .join("pak_sig")
+        .join("official_base.sig");
 
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=tauri.conf.json");
+    println!("cargo:rerun-if-changed=pak_manifest.json");
     println!("cargo:rerun-if-changed={}", icon_path.display());
 
-    let (standard_sha, standard_len): (String, usize) =
-        compress_builtin_dll(&standard_eos_src, &out_dir, "eos_fix_plan_a.dll.zst")?;
-    let (private_sha, private_len): (String, usize) =
-        compress_builtin_dll(&private_uri_eos_src, &out_dir, "eos_fix_plan_b.dll.zst")?;
+    let (eos_sha, eos_len): (String, usize) =
+        compress_builtin_dll(&eos_fix_src, &out_dir, "eos_fix.dll.zst")?;
     let (console_sha, console_len): (String, usize) =
         compress_builtin_dll(&client_console_src, &out_dir, "client_console.dll.zst")?;
     let (voice_sha, voice_len): (String, usize) =
         compress_builtin_dll(&voice_src, &out_dir, "dh_voice_client.dll.zst")?;
+    let (sig_raw_len, sig_embedded_len, sig_is_compressed): (usize, usize, bool) =
+        embed_official_base_sig(&official_sig_src, &out_dir)?;
 
-    let standard_len_lit: String = format_usize_literal(standard_len);
-    let private_len_lit: String = format_usize_literal(private_len);
+    let eos_len_lit: String = format_usize_literal(eos_len);
     let console_len_lit: String = format_usize_literal(console_len);
     let voice_len_lit: String = format_usize_literal(voice_len);
+    let sig_raw_len_lit: String = format_usize_literal(sig_raw_len);
+    let sig_embedded_len_lit: String = format_usize_literal(sig_embedded_len);
 
     let meta_rs: String = format!(
-        "pub const EOS_FIX_PLAN_A_SHA256: &str = \"{standard_sha}\";\n\
-         pub const EOS_FIX_PLAN_A_RAW_LEN: usize = {standard_len_lit};\n\
-         pub const EOS_FIX_PLAN_B_SHA256: &str = \"{private_sha}\";\n\
-         pub const EOS_FIX_PLAN_B_RAW_LEN: usize = {private_len_lit};\n\
+        "pub const EOS_FIX_SHA256: &str = \"{eos_sha}\";\n\
+         pub const EOS_FIX_RAW_LEN: usize = {eos_len_lit};\n\
          pub const CLIENT_CONSOLE_SHA256: &str = \"{console_sha}\";\n\
          pub const CLIENT_CONSOLE_RAW_LEN: usize = {console_len_lit};\n\
          pub const VOICE_CLIENT_SHA256: &str = \"{voice_sha}\";\n\
          pub const VOICE_CLIENT_RAW_LEN: usize = {voice_len_lit};\n"
     );
     fs::write(out_dir.join("builtin_dlls_meta.rs"), meta_rs)?;
+
+    let sig_meta_rs: String = format!(
+        "/// Exact uncompressed byte size of the embedded official UE4 `.sig` payload.\n\
+         pub const OFFICIAL_SIG_RAW_LEN: usize = {sig_raw_len_lit};\n\
+         /// Embedded byte size stored in the launcher binary.\n\
+         pub const OFFICIAL_SIG_EMBEDDED_LEN: usize = {sig_embedded_len_lit};\n\
+         /// Whether [`EMBEDDED_OFFICIAL_BASE_SIG_BYTES`] is zstd-compressed.\n\
+         pub const OFFICIAL_SIG_IS_COMPRESSED: bool = {sig_is_compressed};\n"
+    );
+    fs::write(out_dir.join("pak_sig_meta.rs"), sig_meta_rs)?;
 
     let win_attrs: tauri_build::WindowsAttributes =
         tauri_build::WindowsAttributes::new().window_icon_path(&icon_path);

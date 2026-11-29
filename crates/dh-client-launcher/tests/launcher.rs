@@ -13,9 +13,7 @@ use dh_client_launcher::launcher::{
     push_buffered_log, reconcile_running_game_state, snapshot_buffered_logs,
     steam_launch_env_overrides, try_begin_launch_slot,
 };
-use dh_client_launcher::structs::builtin_dlls::{
-    BuiltinDllConfig, BuiltinDllId, BuiltinEosFixPlan,
-};
+use dh_client_launcher::structs::builtin_dlls::{BuiltinDllConfig, BuiltinDllId};
 use dh_client_launcher::structs::config::LauncherConfig;
 use dh_client_launcher::structs::launcher::ProcessLifecycle;
 use dh_client_launcher::structs::state::{LaunchSlotGuard, LogBuffer, TrackedProcess};
@@ -94,7 +92,7 @@ fn prepare_launch_inputs_rejects_empty_and_missing_exe() {
     let empty_exe_cfg: LauncherConfig = LauncherConfig {
         exe_path: "   ".to_string(),
         builtin: BuiltinDllConfig {
-            eos_fix_plan: BuiltinEosFixPlan::None,
+            eos_fix: false,
             client_console: false,
             voice_chat: false,
         },
@@ -122,7 +120,7 @@ fn prepare_launch_inputs_uses_default_empty_args_steam_env_and_zero_frida_mods()
     assert_eq!(prepared.mods.len(), 0);
     assert_eq!(
         prepared.builtin_ids,
-        vec![BuiltinDllId::EosFixPlanB, BuiltinDllId::ClientConsole]
+        vec![BuiltinDllId::EosFix, BuiltinDllId::ClientConsole]
     );
     assert_eq!(prepared.env_overrides, steam_launch_env_overrides());
     assert!(prepared.mode_label.contains("内蔵DLL"));
@@ -138,7 +136,7 @@ fn prepare_launch_inputs_supports_plain_mode_when_all_builtins_disabled() {
     let cfg: LauncherConfig = LauncherConfig {
         exe_path: "./game.exe".to_string(),
         builtin: BuiltinDllConfig {
-            eos_fix_plan: BuiltinEosFixPlan::None,
+            eos_fix: false,
             client_console: false,
             voice_chat: false,
         },
@@ -160,7 +158,7 @@ fn count_enabled_builtins_and_log_event_helpers_work() {
     let all_cfg: LauncherConfig = LauncherConfig {
         exe_path: "./game.exe".to_string(),
         builtin: BuiltinDllConfig {
-            eos_fix_plan: BuiltinEosFixPlan::PlanA,
+            eos_fix: true,
             client_console: true,
             voice_chat: true,
         },
@@ -170,7 +168,7 @@ fn count_enabled_builtins_and_log_event_helpers_work() {
     let none_cfg: LauncherConfig = LauncherConfig {
         exe_path: "./game.exe".to_string(),
         builtin: BuiltinDllConfig {
-            eos_fix_plan: BuiltinEosFixPlan::None,
+            eos_fix: false,
             client_console: false,
             voice_chat: false,
         },

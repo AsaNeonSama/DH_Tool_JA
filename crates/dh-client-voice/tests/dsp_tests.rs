@@ -10,10 +10,13 @@ use dh_voice_client::consts::wasapi::{
     HRESULT_AUDCLNT_E_SERVICE_NOT_RUNNING,
 };
 use dh_voice_client::{
-    decay_meter_energy, decode_interleaved_to_mono_f32, is_recoverable_device_error,
-    normalized_f32_to_i16, pcm_i16_rms_energy, rms_to_meter_energy, smooth_meter_energy,
+    capture_device_name_matches, decay_meter_energy, decode_interleaved_to_mono_f32,
+    is_recoverable_device_error, normalize_device_pref_value, normalized_f32_to_i16,
+    pcm_i16_rms_energy, preferred_capture_device_generation, rms_to_meter_energy,
+    set_preferred_capture_device, smooth_meter_energy, snapshot_preferred_capture_device,
     soft_knee_limit, AgcLimiterState, BiquadHpfState, DspFrameResult, DspPipeline, LinearResampler,
-    RenderReferenceRing, VadGateState, WasapiSampleFormat, WasapiStreamFormat,
+    PreferredCaptureDevice, RenderReferenceRing, VadGateState, WasapiSampleFormat,
+    WasapiStreamFormat,
 };
 
 #[test]
@@ -284,4 +287,80 @@ fn perceptual_mic_energy_meter_maps_smooths_and_decays_cleanly() {
     assert!((full - 0.8).abs() < 1.0e-5);
     assert!((half - 0.4).abs() < 0.02);
     assert_eq!(expired, 0.0);
+}
+
+#[test]
+fn vad_gate_energy_bypass_opens_for_low_vad_speech_while_keeping_silence_closed() {
+    // Low RNNoise VAD probability (e.g. quiet/whispered/non-English speech) with audible denoised RMS
+    // >= VAD_ENERGY_BYPASS_RMS_THRESHOLD must open immediately instead of dropping TX / zeroing HUD bar.
+    let mut vad_bypass: VadGateState = VadGateState::default();
+    let (_p0, g0, open0): (f32, f32, bool) = vad_bypass.update(0.05, 0.008);
+    assert!(open0, "energy bypass should open gate for audible speech");
+    assert!(g0 > 0.5);
+
+    // Soft speech with moderate RNNoise probability (>= 0.25) and low RMS (>= 0.0012) opens cleanly.
+    let mut vad_soft: VadGateState = VadGateState::default();
+    let (_p1, g1, open1): (f32, f32, bool) = vad_soft.update(0.28, 0.0015);
+    assert!(open1, "soft speech should open gate");
+    assert!(g1 > 0.5);
+
+    // Low stationary noise floor and non-finite inputs remain strictly closed.
+    let mut vad_quiet: VadGateState = VadGateState::default();
+    let (_p2, g2, open2): (f32, f32, bool) = vad_quiet.update(0.05, 0.0005);
+    assert!(!open2);
+    assert_eq!(g2, 0.0);
+
+    let (_p3, g3, open3): (f32, f32, bool) = vad_quiet.update(f32::NAN, f32::INFINITY);
+    assert!(!open3);
+    assert_eq!(g3, 0.0);
+}
+
+#[test]
+fn preferred_capture_device_normalization_matching_and_generation_bump() {
+    assert_eq!(normalize_device_pref_value(""), "");
+    assert_eq!(normalize_device_pref_value("   "), "");
+    assert_eq!(normalize_device_pref_value("Default"), "");
+    assert_eq!(normalize_device_pref_value("  default  "), "");
+    assert_eq!(
+        normalize_device_pref_value("  Headset Mic (HyperX)  "),
+        "Headset Mic (HyperX)"
+    );
+
+    assert!(capture_device_name_matches(
+        "Microphone (HyperX Cloud II)",
+        "microphone (hyperx cloud ii)"
+    ));
+    assert!(capture_device_name_matches(
+        "Microphone (HyperX Cloud",
+        "Microphone (HyperX Cloud II Wireless)"
+    ));
+    assert!(!capture_device_name_matches("Default", "Realtek Mic"));
+    assert!(!capture_device_name_matches("", "Realtek Mic"));
+    assert!(!capture_device_name_matches("Blue Yeti", "Webcam C920 Mic"));
+
+    // Generation bumps ONLY when normalized preference actually changes.
+    set_preferred_capture_device(None);
+    let gen0: u64 = preferred_capture_device_generation();
+    set_preferred_capture_device(Some(PreferredCaptureDevice {
+        device_id: "default".to_owned(),
+        display_name: "  ".to_owned(),
+    }));
+    assert_eq!(preferred_capture_device_generation(), gen0);
+
+    set_preferred_capture_device(Some(PreferredCaptureDevice {
+        device_id: "{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}".to_owned(),
+        display_name: "HyperX Mic".to_owned(),
+    }));
+    let gen1: u64 = preferred_capture_device_generation();
+    assert!(gen1 > gen0);
+    let (snap_gen, snap_pref): (u64, PreferredCaptureDevice) = snapshot_preferred_capture_device();
+    assert_eq!(snap_gen, gen1);
+    assert_eq!(snap_pref.display_name, "HyperX Mic");
+
+    // Identical update does not bump generation again.
+    set_preferred_capture_device(Some(snap_pref));
+    assert_eq!(preferred_capture_device_generation(), gen1);
+
+    // Clean reset for other tests.
+    set_preferred_capture_device(None);
 }

@@ -61,18 +61,70 @@ pub const SELECTABLE_CONTENT_MOD_OPTIONS: &[ModMenuOption] = &[
         id: "content_totem_spells",
         number: 1,
         label_code: ModLabelCode::ContentTotemSpells,
-        kind: ModKind::Single,
+        kind: ModKind::Mode,
         conflicts_with: &[],
-        scripts: &[PatchScript {
-            id: "content:totem_spells_win64",
-            file_name: "カスタムスペル.js",
-            label_code: ModLabelCode::ContentTotemSpells,
-            group: ModGroup::ContentMod,
-            source: include_str!(
-                "../../../../assets/advanced_content/server/totem_spells/カスタムスペル.js"
-            ),
-            asset_bundle: None,
-        }],
+        scripts: &[
+            PatchScript {
+                id: "content:totem_spells_base_win64",
+                file_name: "カスタムスペル_基盤.js",
+                label_code: ModLabelCode::ContentTotemSpellsScriptBase,
+                group: ModGroup::ContentMod,
+                source: include_str!(
+                    "../../../../assets/advanced_content/server/totem_spells/カスタムスペル_基盤.js"
+                ),
+                asset_bundle: None,
+            },
+            PatchScript {
+                id: "content:totem_spells_bomb_mice_win64",
+                file_name: "カスタムスペル_爆弾ネズミ.js",
+                label_code: ModLabelCode::ContentTotemSpellsScriptBombMice,
+                group: ModGroup::ContentMod,
+                source: include_str!(
+                    "../../../../assets/advanced_content/server/totem_spells/カスタムスペル_爆弾ネズミ.js"
+                ),
+                asset_bundle: None,
+            },
+            PatchScript {
+                id: "content:totem_spells_boom_ship_win64",
+                file_name: "カスタムスペル_船体爆破.js",
+                label_code: ModLabelCode::ContentTotemSpellsScriptBoomShip,
+                group: ModGroup::ContentMod,
+                source: include_str!(
+                    "../../../../assets/advanced_content/server/totem_spells/カスタムスペル_船体爆破.js"
+                ),
+                asset_bundle: None,
+            },
+            PatchScript {
+                id: "content:totem_spells_teleport_win64",
+                file_name: "カスタムスペル_テレポート.js",
+                label_code: ModLabelCode::ContentTotemSpellsScriptTeleport,
+                group: ModGroup::ContentMod,
+                source: include_str!(
+                    "../../../../assets/advanced_content/server/totem_spells/カスタムスペル_テレポート.js"
+                ),
+                asset_bundle: None,
+            },
+            PatchScript {
+                id: "content:totem_spells_intimidate_win64",
+                file_name: "カスタムスペル_威嚇.js",
+                label_code: ModLabelCode::ContentTotemSpellsScriptIntimidate,
+                group: ModGroup::ContentMod,
+                source: include_str!(
+                    "../../../../assets/advanced_content/server/totem_spells/カスタムスペル_威嚇.js"
+                ),
+                asset_bundle: None,
+            },
+            PatchScript {
+                id: "content:totem_spells_transfer_win64",
+                file_name: "カスタムスペル_エネルギー譲渡.js",
+                label_code: ModLabelCode::ContentTotemSpellsScriptTransfer,
+                group: ModGroup::ContentMod,
+                source: include_str!(
+                    "../../../../assets/advanced_content/server/totem_spells/カスタムスペル_エネルギー譲渡.js"
+                ),
+                asset_bundle: None,
+            },
+        ],
         dlls: &[],
     },
     ModMenuOption {

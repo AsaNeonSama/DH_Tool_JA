@@ -1225,6 +1225,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   const impFInventorySelection = ensureImport("/Script/CoreUObject", "ScriptStruct", impPkgDH, "InventorySelection");
 
   const impFnReceiveTick = ensureImport("/Script/CoreUObject", "Function", impClsActor, "ReceiveTick");
+  const impFnReceiveDestroyed = ensureImport("/Script/CoreUObject", "Function", impClsActor, "ReceiveDestroyed");
   const impFnK2DestroyActor = ensureImport("/Script/CoreUObject", "Function", impClsActor, "K2_DestroyActor");
   const impFnIsLocalPlayerThrall = ensureImport("/Script/CoreUObject", "Function", impClsDHStatics, "IsLocalPlayerThrall");
   const impFnGetLocalHuman = ensureImport("/Script/CoreUObject", "Function", impClsDHStatics, "GetLocalHuman");
@@ -1252,17 +1253,23 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   const nmPrimaryActorTick = ensureName("PrimaryActorTick");
   const nmActorTickFunction = ensureName("ActorTickFunction");
   const nmBCanEverTick = ensureName("bCanEverTick");
+  const nmBCanBeUsed = ensureName("bCanBeUsed");
+  const nmBCanBeAimed = ensureName("bCanBeAimed");
   const nmReturnValue = ensureName("ReturnValue");
   const nmSlotIndex = ensureName("SlotIndex");
   const nmInventory = ensureName("Inventory");
   const nmDeltaSeconds = ensureName("DeltaSeconds");
   const nmReceiveTick = ensureName("ReceiveTick");
   const nmResetWatch = ensureName("ResetWatch");
+  const nmReceiveDestroyed = ensureName("ReceiveDestroyed");
   const nmWatcherClass = ensureName("BP_IntimidateWatcher_C");
   const nmWatcherCdo = ensureName("Default__BP_IntimidateWatcher_C");
   const nmElapsedSec = ensureName("ElapsedSec");
   const nmBSawSignal = ensureName("bSawSignal");
   const nmCachedFists = ensureName("CachedFists");
+  const nmBLockedFists = ensureName("bLockedFists");
+  const nmOrigFistsCanUse = ensureName("OrigFistsCanUse");
+  const nmOrigFistsCanAim = ensureName("OrigFistsCanAim");
   const nmLocalHuman = ensureName("LocalHuman");
   const nmLocalInvMgr = ensureName("LocalInvMgr");
   const nmLocalCurInv = ensureName("LocalCurInv");
@@ -1270,15 +1277,44 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   const nmLocalSig = ensureName("LocalSig");
   const nmLocalCond = ensureName("LocalCond");
 
-  // 1-based export layout (4 exports):
-  //   1 = ReceiveTick (overrides AActor::ReceiveTick, runs every rendered frame)
-  //   2 = ResetWatch  (0-param helper called by TS_Intimidate::OnCast on overlapping cast)
-  //   3 = BP_IntimidateWatcher_C (UBlueprintGeneratedClass, Super = AActor)
-  //   4 = Default__BP_IntimidateWatcher_C (CDO with PrimaryActorTick.bCanEverTick = true)
+  // 1-based export layout (5 exports):
+  //   1 = ReceiveTick      (overrides AActor::ReceiveTick, runs every rendered frame)
+  //   2 = ResetWatch       (0-param helper called by TS_Intimidate::OnCast on overlapping cast)
+  //   3 = ReceiveDestroyed (overrides AActor::ReceiveDestroyed, belt-and-suspenders restore on external destroy)
+  //   4 = BP_IntimidateWatcher_C (UBlueprintGeneratedClass, Super = AActor)
+  //   5 = Default__BP_IntimidateWatcher_C (CDO with PrimaryActorTick.bCanEverTick = true)
   const EXP_TICK = 1;
   const EXP_RESET = 2;
-  const EXP_CLASS = 3;
-  const EXP_CDO = 4;
+  const EXP_DESTROYED = 3;
+  const EXP_CLASS = 4;
+  const EXP_CDO = 5;
+
+  // Helper to emit idempotent restoration of CachedFists->bCanBeUsed / bCanBeAimed if currently locked
+  function emitUnlockFists(kb, funcExpIdx, endLabel) {
+    kb.jumpIfNot(endLabel, () => kb.instVar(nmBLockedFists, EXP_CLASS));
+    kb.letBool(() => kb.instVar(nmBLockedFists, EXP_CLASS), () => kb.u8(KISMET_EX.False));
+    kb.letBool(
+      () => kb.localVar(nmLocalCond, funcExpIdx),
+      () => kb.callMath(impFnIsValid, () => kb.instVar(nmCachedFists, EXP_CLASS)),
+    );
+    kb.jumpIfNot(endLabel, () => kb.localVar(nmLocalCond, funcExpIdx));
+    kb.letBool(
+      () => kb.context(
+        () => kb.instVar(nmCachedFists, EXP_CLASS),
+        null, 0,
+        () => kb.instVar(nmBCanBeUsed, impClsDHInv),
+      ),
+      () => kb.instVar(nmOrigFistsCanUse, EXP_CLASS),
+    );
+    kb.letBool(
+      () => kb.context(
+        () => kb.instVar(nmCachedFists, EXP_CLASS),
+        null, 0,
+        () => kb.instVar(nmBCanBeAimed, impClsDHInv),
+      ),
+      () => kb.instVar(nmOrigFistsCanAim, EXP_CLASS),
+    );
+  }
 
   // --- Export 1: ReceiveTick(float DeltaSeconds) ---
   const kbTick = new KismetBuilder();
@@ -1347,7 +1383,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
     }),
   );
   kbTick.jumpIfNot("L_NO_SIGNAL", () => kbTick.localVar(nmLocalCond, EXP_TICK));
-  // 6) Signal active (< -0.5f): mark bSawSignal=true and enforce empty hands every rendered frame
+  // 6) Signal active (< -0.5f): mark bSawSignal=true and enforce empty hands + no attacking every rendered frame
   kbTick.letBool(() => kbTick.instVar(nmBSawSignal, EXP_CLASS), () => kbTick.u8(KISMET_EX.True));
   kbTick.letObj(
     () => kbTick.localVar(nmLocalInvMgr, EXP_TICK),
@@ -1403,7 +1439,46 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   );
   kbTick.jumpIfNot("L_RET", () => kbTick.localVar(nmLocalCond, EXP_TICK));
   kbTick.label("L_HAS_FISTS");
-  // 6c) If SelectedInventory != CachedFists -> immediately force switch to BP_Fists_Inventory
+  // 6c) Every frame while intimidated: save original BP_Fists_Inventory flags once, then lock bCanBeUsed=false & bCanBeAimed=false
+  //     so ADH_Inventory::CanUse_Implementation (0xe37890) & CanAim_Implementation (0xe37080) reject all client attacks/punches!
+  kbTick.jumpIfNot("L_SAVE_FISTS_ORIG", () => kbTick.instVar(nmBLockedFists, EXP_CLASS));
+  kbTick.jump("L_LOCK_FISTS");
+  kbTick.label("L_SAVE_FISTS_ORIG");
+  kbTick.letBool(
+    () => kbTick.instVar(nmOrigFistsCanUse, EXP_CLASS),
+    () => kbTick.context(
+      () => kbTick.instVar(nmCachedFists, EXP_CLASS),
+      nmBCanBeUsed, impClsDHInv,
+      () => kbTick.instVar(nmBCanBeUsed, impClsDHInv),
+    ),
+  );
+  kbTick.letBool(
+    () => kbTick.instVar(nmOrigFistsCanAim, EXP_CLASS),
+    () => kbTick.context(
+      () => kbTick.instVar(nmCachedFists, EXP_CLASS),
+      nmBCanBeAimed, impClsDHInv,
+      () => kbTick.instVar(nmBCanBeAimed, impClsDHInv),
+    ),
+  );
+  kbTick.letBool(() => kbTick.instVar(nmBLockedFists, EXP_CLASS), () => kbTick.u8(KISMET_EX.True));
+  kbTick.label("L_LOCK_FISTS");
+  kbTick.letBool(
+    () => kbTick.context(
+      () => kbTick.instVar(nmCachedFists, EXP_CLASS),
+      null, 0,
+      () => kbTick.instVar(nmBCanBeUsed, impClsDHInv),
+    ),
+    () => kbTick.u8(KISMET_EX.False),
+  );
+  kbTick.letBool(
+    () => kbTick.context(
+      () => kbTick.instVar(nmCachedFists, EXP_CLASS),
+      null, 0,
+      () => kbTick.instVar(nmBCanBeAimed, impClsDHInv),
+    ),
+    () => kbTick.u8(KISMET_EX.False),
+  );
+  // 6d) If SelectedInventory != CachedFists -> immediately force switch to BP_Fists_Inventory
   kbTick.letObj(
     () => kbTick.localVar(nmLocalCurInv, EXP_TICK),
     () => kbTick.context(
@@ -1442,12 +1517,15 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   kbTick.jump("L_RET");
 
   // 7) Signal inactive (>= -0.5f):
-  //    - If we previously saw the signal -> server ended Intimidate -> destroy immediately
-  //    - Else wait up to 1.5s arming grace for SanityBoostRemaining replication packet -> then destroy (out of 5000 UU range)
+  //    - If we previously saw the signal -> server ended Intimidate -> restore & destroy immediately
+  //    - Else (arming grace after spawn or ResetWatch): immediately restore fists if previously locked,
+  //      then wait up to 1.5s arming grace for SanityBoostRemaining replication packet -> then destroy
   kbTick.label("L_NO_SIGNAL");
   kbTick.jumpIfNot("L_CHECK_GRACE", () => kbTick.instVar(nmBSawSignal, EXP_CLASS));
   kbTick.jump("L_DESTROY");
   kbTick.label("L_CHECK_GRACE");
+  emitUnlockFists(kbTick, EXP_TICK, "L_GRACE_TIME");
+  kbTick.label("L_GRACE_TIME");
   kbTick.letBool(
     () => kbTick.localVar(nmLocalCond, EXP_TICK),
     () => kbTick.callMath(impFnGreaterEqualFloat, () => {
@@ -1458,6 +1536,8 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   kbTick.jumpIfNot("L_RET", () => kbTick.localVar(nmLocalCond, EXP_TICK));
 
   kbTick.label("L_DESTROY");
+  emitUnlockFists(kbTick, EXP_TICK, "L_DO_DESTROY");
+  kbTick.label("L_DO_DESTROY");
   kbTick.finalFunc(impFnK2DestroyActor, () => {});
   kbTick.label("L_RET");
   kbTick.retNothing();
@@ -1479,6 +1559,8 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   );
 
   // --- Export 2: ResetWatch() (refreshes failsafe & arming window on overlapping or back-to-back Intimidate) ---
+  //     Note: Intentionally preserves bLockedFists / OrigFistsCanUse / OrigFistsCanAim so overlapping casts
+  //     never overwrite the saved original flags with false.
   const kbReset = new KismetBuilder();
   kbReset.letProp(
     nmElapsedSec, EXP_CLASS,
@@ -1498,27 +1580,47 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
     0x04020001, // FUNC_Final | FUNC_Public | FUNC_BlueprintCallable
   );
 
-  // --- Export 3: BP_IntimidateWatcher_C (UBlueprintGeneratedClass, Super = /Script/Engine.Actor) ---
+  // --- Export 3: ReceiveDestroyed() (overrides AActor::ReceiveDestroyed, belt-and-suspenders restore on external teardown) ---
+  const kbDestroyed = new KismetBuilder();
+  emitUnlockFists(kbDestroyed, EXP_DESTROYED, "L_DESTROYED_RET");
+  kbDestroyed.label("L_DESTROYED_RET");
+  kbDestroyed.retNothing();
+  const destroyedBuf = buildUFunctionPayload(
+    nmNone,
+    impFnReceiveDestroyed,
+    [
+      { kind: "Bool", typeNameIdx: nmBoolProperty, nameIdx: nmLocalCond, elemSize: 1, propFlags: 0 },
+    ],
+    kbDestroyed,
+    0x08020800, // FUNC_Event | FUNC_Public | FUNC_BlueprintEvent
+  );
+
+  // --- Export 4: BP_IntimidateWatcher_C (UBlueprintGeneratedClass, Super = /Script/Engine.Actor) ---
   const clsWriter = new Writer();
   clsWriter.i32(nmNone); clsWriter.i32(0); // empty tagged properties (no SimpleConstructionScript needed)
   clsWriter.i32(0); // bHasGuid = false
   clsWriter.i32(impClsActor); // SuperStruct = AActor
-  // Children = [ReceiveTick(1), ResetWatch(2)]
-  clsWriter.i32(2);
+  // Children = [ReceiveTick(1), ResetWatch(2), ReceiveDestroyed(3)]
+  clsWriter.i32(3);
   clsWriter.i32(EXP_TICK);
   clsWriter.i32(EXP_RESET);
-  // ChildProperties (3 non-replicated instance properties)
-  clsWriter.i32(3);
+  clsWriter.i32(EXP_DESTROYED);
+  // ChildProperties (6 non-replicated instance properties)
+  clsWriter.i32(6);
   writeFProp(clsWriter, nmNone, { kind: "Float", typeNameIdx: nmFloatProperty, nameIdx: nmElapsedSec, objFlags: 0x00200001, elemSize: 4, propFlags: 0x2000 });
   writeFProp(clsWriter, nmNone, { kind: "Bool", typeNameIdx: nmBoolProperty, nameIdx: nmBSawSignal, objFlags: 0x00200001, elemSize: 1, propFlags: 0x2000 });
   writeFProp(clsWriter, nmNone, { kind: "Object", typeNameIdx: nmObjectProperty, nameIdx: nmCachedFists, objFlags: 0x00200001, elemSize: 8, propFlags: 0x2000, propClassIdx: impClsDHInv });
+  writeFProp(clsWriter, nmNone, { kind: "Bool", typeNameIdx: nmBoolProperty, nameIdx: nmBLockedFists, objFlags: 0x00200001, elemSize: 1, propFlags: 0x2000 });
+  writeFProp(clsWriter, nmNone, { kind: "Bool", typeNameIdx: nmBoolProperty, nameIdx: nmOrigFistsCanUse, objFlags: 0x00200001, elemSize: 1, propFlags: 0x2000 });
+  writeFProp(clsWriter, nmNone, { kind: "Bool", typeNameIdx: nmBoolProperty, nameIdx: nmOrigFistsCanAim, objFlags: 0x00200001, elemSize: 1, propFlags: 0x2000 });
   // Script (0, 0)
   clsWriter.i32(0);
   clsWriter.i32(0);
-  // FuncMap (2 entries)
-  clsWriter.i32(2);
+  // FuncMap (3 entries)
+  clsWriter.i32(3);
   clsWriter.i32(nmReceiveTick); clsWriter.i32(0); clsWriter.i32(EXP_TICK);
   clsWriter.i32(nmResetWatch); clsWriter.i32(0); clsWriter.i32(EXP_RESET);
+  clsWriter.i32(nmReceiveDestroyed); clsWriter.i32(0); clsWriter.i32(EXP_DESTROYED);
   // UClass 44-byte binary footer (verified byte-exact against cooked UE 4.26.1 BP_Fire_C / BP_BlackHole_C / TS_Intimidate_C)
   clsWriter.u32(0x00040814); // CLASS_Config | CLASS_Parsed | CLASS_MatchedSerializers | CLASS_CompiledFromBlueprint
   clsWriter.i32(impClsObject); // ClassWithin = /Script/CoreUObject.Object
@@ -1531,7 +1633,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   clsWriter.i32(EXP_CDO); // ClassDefaultObject = Default__BP_IntimidateWatcher_C
   const clsBuf = clsWriter.toBuffer();
 
-  // --- Export 4: Default__BP_IntimidateWatcher_C (PrimaryActorTick.bCanEverTick = true, bReplicates = false) ---
+  // --- Export 5: Default__BP_IntimidateWatcher_C (PrimaryActorTick.bCanEverTick = true, bReplicates = false) ---
   const patInner = new Writer();
   patInner.i32(nmBCanEverTick); patInner.i32(0);
   patInner.i32(nmBoolProperty); patInner.i32(0);
@@ -1554,7 +1656,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   // writing a trailing u32(0) causes FLinkerLoad::Preload "Serial size mismatch: Got 91, Expected 95".
   const cdoBuf = cdoWriter.toBuffer();
 
-  const exportPayloads = [tickBuf, resetBuf, clsBuf, cdoBuf];
+  const exportPayloads = [tickBuf, resetBuf, destroyedBuf, clsBuf, cdoBuf];
   const uexpTail = Buffer.alloc(4);
   uexpTail.writeUInt32LE(0x9e2a83c1, 0);
   const outUexp = Buffer.concat([...exportPayloads, uexpTail]);
@@ -1564,7 +1666,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   const expDepSpecs = [
     // 1: ReceiveTick
     {
-      sbs: [impFnReceiveTick, impFInventorySelection],
+      sbs: [impFnReceiveTick, impFInventorySelection, impClsDHInv],
       cbs: uniq([
         EXP_TICK, impClsActor, impClsDHHuman, impClsDHChar,
         impClsDHInvMgr, impClsDHInv, impClsDHStatics, impClsKSL, impClsKML, impBPFistsC,
@@ -1583,14 +1685,21 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
       sbc: [],
       cbc: [EXP_CLASS],
     },
-    // 3: BP_IntimidateWatcher_C
+    // 3: ReceiveDestroyed
+    {
+      sbs: [impFnReceiveDestroyed, impClsDHInv],
+      cbs: uniq([EXP_DESTROYED, impClsActor, impClsDHInv, impClsKSL, impFnIsValid]),
+      sbc: [],
+      cbc: [EXP_CLASS, impFnReceiveDestroyed],
+    },
+    // 4: BP_IntimidateWatcher_C
     {
       sbs: [impClsActor, impDefActor],
-      cbs: uniq([EXP_TICK, EXP_RESET, impClsObject, impClsDHInv]),
+      cbs: uniq([EXP_TICK, EXP_RESET, EXP_DESTROYED, impClsObject, impClsDHInv]),
       sbc: [impClsBPGC, impDefBPGC],
       cbc: [impClsActor],
     },
-    // 4: Default__BP_IntimidateWatcher_C
+    // 5: Default__BP_IntimidateWatcher_C
     {
       sbs: [],
       cbs: [],
@@ -1618,7 +1727,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   const origCdoFlags = templateSpellUasset.readUInt32LE(ts.exports[2].startOff + 24);
 
   const summaryBytes = Buffer.from(templateSpellUasset.subarray(0, ts.nameOffset));
-  sha1(Buffer.from("DH_JP_BP_IntimidateWatcher_V1")).subarray(0, 16).copy(summaryBytes, ts.offThumbOffset + 4);
+  sha1(Buffer.from("DH_JP_BP_IntimidateWatcher_V2")).subarray(0, 16).copy(summaryBytes, ts.offThumbOffset + 4);
 
   const nameWriter = new Writer();
   for (const str of names) {
@@ -1637,7 +1746,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   }
   const newImpBuf = impWriter.toBuffer();
 
-  const newExportCount = 4;
+  const newExportCount = 5;
   const newDependsBuf = Buffer.alloc(newExportCount * 4, 0);
   const newAssetRegBuf = Buffer.alloc(4, 0);
   const pdepWriter = new Writer();
@@ -1654,6 +1763,7 @@ function buildIntimidateWatcherAsset(templateSpellUasset) {
   const expDefs = [
     { cls: impClsFunction, sup: impFnReceiveTick, tmpl: impDefFunction, out: EXP_CLASS, nameIdx: nmReceiveTick, flags: origFnFlags, misc: origFnMisc },
     { cls: impClsFunction, sup: 0, tmpl: impDefFunction, out: EXP_CLASS, nameIdx: nmResetWatch, flags: origFnFlags, misc: origFnMisc },
+    { cls: impClsFunction, sup: impFnReceiveDestroyed, tmpl: impDefFunction, out: EXP_CLASS, nameIdx: nmReceiveDestroyed, flags: origFnFlags, misc: origFnMisc },
     { cls: impClsBPGC, sup: impClsActor, tmpl: impDefBPGC, out: 0, nameIdx: nmWatcherClass, flags: origClsFlags, misc: origClsMisc },
     { cls: EXP_CLASS, sup: 0, tmpl: impDefActor, out: 0, nameIdx: nmWatcherCdo, flags: origCdoFlags, misc: origCdoMisc },
   ];
@@ -2730,7 +2840,7 @@ function main() {
   console.log(`Client Raw : ${OUT_CLIENT_UNPACKED_DIR} (${clientFiles.size} files, ${(clientUnpackedBytes / (1024 * 1024)).toFixed(2)} MB)`);
   console.log(`Client PAK : ${OUT_CLIENT_PAK} (${clientPakBuf.length} B / ${(clientPakBuf.length / (1024 * 1024)).toFixed(2)} MB, SHA-256: ${sha256Hex(clientPakBuf)})`);
   console.log(`Client SIG : ${OUT_CLIENT_SIG} (${sigBuf.length} B)`);
-  console.log("Server Assets: NONE (pure-JS runtime UClass synthesis in カスタムスペル.js)");
+  console.log("Server Assets: NONE (pure-JS runtime UClass synthesis in カスタムスペル_*.js 6-script bundle)");
 }
 
 main();

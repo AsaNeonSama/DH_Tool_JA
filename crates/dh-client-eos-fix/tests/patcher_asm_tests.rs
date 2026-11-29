@@ -4,18 +4,16 @@ use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicUsize, Ordering};
 
 use dh_client_eos_fix::consts::patch::{
-    ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE_LEN, EOS_LOBBY_MAX_ATTRIBUTE_LEN,
-    ON_DESTROY_CLEAR_STARTED_TRAMPOLINE_LEN, ON_JOIN_RESET_URI_TRAMPOLINE_LEN,
-    ON_PARTICIPANTS_KEEP_MEMBERS_TRAMPOLINE_LEN, OWNER_RESET_TRAMPOLINE_LEN,
-    POST_UPDATE_TRAMPOLINE_LEN, SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN,
+    EOS_LOBBY_MAX_ATTRIBUTE_LEN, ON_DESTROY_CLEAR_STARTED_TRAMPOLINE_LEN,
+    ON_JOIN_RESET_URI_TRAMPOLINE_LEN, ON_PARTICIPANTS_KEEP_MEMBERS_TRAMPOLINE_LEN,
+    OWNER_RESET_TRAMPOLINE_LEN, POST_UPDATE_TRAMPOLINE_LEN, SET_LOBBY_ATTR_MAX_LEN_TRAMPOLINE_LEN,
     SET_URI_START_TIME_TRAMPOLINE_LEN,
 };
 use dh_client_eos_fix::{
-    encode_add_lobby_attribute_private_uri_trampoline, encode_on_destroy_clear_started_trampoline,
-    encode_on_join_reset_uri_trampoline, encode_on_participants_keep_members_trampoline,
-    encode_owner_reset_trampoline, encode_post_update_empty_uri_trampoline,
-    encode_set_lobby_attributes_max_len_trampoline, encode_set_uri_start_time_trampoline,
-    TrampolineError,
+    encode_on_destroy_clear_started_trampoline, encode_on_join_reset_uri_trampoline,
+    encode_on_participants_keep_members_trampoline, encode_owner_reset_trampoline,
+    encode_post_update_empty_uri_trampoline, encode_set_lobby_attributes_max_len_trampoline,
+    encode_set_uri_start_time_trampoline, TrampolineError,
 };
 use windows::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows::Win32::System::Memory::{
@@ -80,16 +78,23 @@ where
 }
 
 #[test]
-fn post_update_trampoline_resets_only_when_session_uri_is_empty_and_preserves_return() {
+fn post_update_trampoline_resets_only_dedicated_uri_when_session_uri_empty_and_preserves_lobby() {
     #[repr(C)]
     struct MockFString {
-        data: usize,
+        data: *const u16,
         array_num: i32,
         array_max: i32,
     }
 
+    #[repr(C)]
+    struct MockGameInstance {
+        pad: [u8; 0x570],
+        last_connected_uri: MockFString,
+    }
+
     static NEXT_GET_FOUND: AtomicBool = AtomicBool::new(false);
     static NEXT_URI_LEN: AtomicI32 = AtomicI32::new(0);
+    static NEXT_GI_PTR: AtomicUsize = AtomicUsize::new(0);
     static RESET_CALL_COUNT: AtomicUsize = AtomicUsize::new(0);
     static CAPTURED_SESSION_CTX: AtomicUsize = AtomicUsize::new(0);
     static CAPTURED_GI: AtomicUsize = AtomicUsize::new(0);
@@ -104,13 +109,18 @@ fn post_update_trampoline_resets_only_when_session_uri_is_empty_and_preserves_re
 
     extern "C" fn mock_get_gi(ctx: usize) -> usize {
         CAPTURED_SESSION_CTX.store(ctx, Ordering::SeqCst);
-        0x7777_8888usize
+        NEXT_GI_PTR.load(Ordering::SeqCst)
     }
 
     extern "C" fn mock_reset_uri(gi: usize) {
         CAPTURED_GI.store(gi, Ordering::SeqCst);
         RESET_CALL_COUNT.fetch_add(1, Ordering::SeqCst);
     }
+
+    assert_eq!(
+        std::mem::offset_of!(MockGameInstance, last_connected_uri),
+        0x570
+    );
 
     let get_addr: usize = mock_get_setting as *const () as usize;
     let gi_addr: usize = mock_get_gi as *const () as usize;
@@ -124,17 +134,18 @@ fn post_update_trampoline_resets_only_when_session_uri_is_empty_and_preserves_re
     );
     let tramp_addr: usize = page_ptr as usize;
 
-    let invoke = |found: bool, uri_len: i32| -> u8 {
+    let invoke_raw = |found: bool, uri_len: i32, gi_ptr: usize| -> u8 {
         NEXT_GET_FOUND.store(found, Ordering::SeqCst);
         NEXT_URI_LEN.store(uri_len, Ordering::SeqCst);
+        NEXT_GI_PTR.store(gi_ptr, Ordering::SeqCst);
         let mut out_uri: MockFString = MockFString {
-            data: 0,
+            data: std::ptr::null(),
             array_num: 0,
             array_max: 0,
         };
         let session_this: usize = 0x1234_5678usize;
         let ret_val: usize;
-        // SAFETY: Invokes our verified 61-byte `RX` trampoline with `rsi = session_this`
+        // SAFETY: Invokes our verified 109-byte `RX` trampoline with `rsi = session_this`
         // matching `UDH_OnlineSession::PostUpdate` at `0xE8894B`.
         unsafe {
             core::arch::asm!(
@@ -156,21 +167,104 @@ fn post_update_trampoline_resets_only_when_session_uri_is_empty_and_preserves_re
         u8::try_from(ret_val & 0xFF).unwrap()
     };
 
+    let invoke_with_last_uri = |found: bool, uri_len: i32, last_uri_wide: &[u16]| -> (u8, usize) {
+        let mut gi: MockGameInstance = MockGameInstance {
+            pad: [0xA5u8; 0x570],
+            last_connected_uri: MockFString {
+                data: if last_uri_wide.is_empty() {
+                    std::ptr::null()
+                } else {
+                    last_uri_wide.as_ptr()
+                },
+                array_num: i32::try_from(last_uri_wide.len()).unwrap(),
+                array_max: i32::try_from(last_uri_wide.len()).unwrap(),
+            },
+        };
+        let gi_ptr: usize = (&raw mut gi) as usize;
+        let ret: u8 = invoke_raw(found, uri_len, gi_ptr);
+        (ret, gi_ptr)
+    };
+
+    let to_ue_wide = |s: &str| -> Vec<u16> {
+        let mut w: Vec<u16> = s.encode_utf16().collect();
+        w.push(0u16);
+        w
+    };
+
     RESET_CALL_COUNT.store(0, Ordering::SeqCst);
 
-    // Case 1: Active match URI present ("1.2.3.4:7895", len=13) -> MUST NOT reset!
-    assert_eq!(invoke(true, 13), 1);
+    // 1. Active match EOS URI present ("1.2.3.4:7895", len=13) with dedicated IP cached -> MUST NOT reset!
+    let dedicated_ip: Vec<u16> = to_ue_wide("127.0.0.1:7777");
+    let (ret1, _) = invoke_with_last_uri(true, 13, &dedicated_ip);
+    assert_eq!(ret1, 1);
     assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 0);
 
-    // Case 2: Attribute absent (found=false) -> MUST reset and return 0!
-    assert_eq!(invoke(false, 0), 0);
+    // 2. Waiting lobby (URI absent) while cached URI is EOS Listen Server -> MUST NOT reset (prevents reload loop!).
+    let eos_p2p: Vec<u16> = to_ue_wide("EOS:0002abcdef0123456789abcdef012345:GameNetDriver:26");
+    let (ret2, _) = invoke_with_last_uri(false, 0, &eos_p2p);
+    assert_eq!(ret2, 0);
+    assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 0);
+
+    // 3. Waiting lobby (URI empty "") while cached URI is EOS Listen Server -> MUST NOT reset!
+    let (ret3, _) = invoke_with_last_uri(true, 1, &eos_p2p);
+    assert_eq!(ret3, 1);
+    assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 0);
+
+    // 4. Waiting lobby while cached URI is Steam Listen Server -> MUST NOT reset!
+    let steam_p2p: Vec<u16> = to_ue_wide("76561198000000000:7777");
+    let (ret4, _) = invoke_with_last_uri(false, 0, &steam_p2p);
+    assert_eq!(ret4, 0);
+    assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 0);
+
+    // 5. Empty cached URI ("", ArrayNum=1), ArrayNum=0 / NULL Data, negative ArrayNum, NULL GI -> MUST NOT reset!
+    let empty_wide: Vec<u16> = vec![0u16];
+    assert_eq!(invoke_with_last_uri(false, 0, &empty_wide).0, 0);
+    assert_eq!(invoke_with_last_uri(false, 0, &[]).0, 0);
+    let mut neg_gi: MockGameInstance = MockGameInstance {
+        pad: [0u8; 0x570],
+        last_connected_uri: MockFString {
+            data: dedicated_ip.as_ptr(),
+            array_num: -1,
+            array_max: 0,
+        },
+    };
+    assert_eq!(invoke_raw(false, 0, (&raw mut neg_gi) as usize), 0);
+    assert_eq!(invoke_raw(false, 0, 0), 0);
+    assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 0);
+
+    // 6. Post-match return (URI absent) while cached URI is Dedicated Server IPv4 -> MUST reset!
+    let (ret6, gi_ptr6) = invoke_with_last_uri(false, 0, &dedicated_ip);
+    assert_eq!(ret6, 0);
     assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 1);
     assert_eq!(CAPTURED_SESSION_CTX.load(Ordering::SeqCst), 0x1234_5678);
-    assert_eq!(CAPTURED_GI.load(Ordering::SeqCst), 0x7777_8888);
+    assert_eq!(CAPTURED_GI.load(Ordering::SeqCst), gi_ptr6);
 
-    // Case 3: Attribute present but empty ("", ArrayNum=1) -> MUST reset and return 1!
-    assert_eq!(invoke(true, 1), 1);
+    // 7. Post-match return (URI empty "") while cached URI is Dedicated Server FQDN -> MUST reset!
+    let fqdn_uri: Vec<u16> = to_ue_wide("dh.example.com:7777");
+    let (ret7, gi_ptr7) = invoke_with_last_uri(true, 1, &fqdn_uri);
+    assert_eq!(ret7, 1);
     assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 2);
+    assert_eq!(CAPTURED_GI.load(Ordering::SeqCst), gi_ptr7);
+
+    // 8. Boundaries: single dot "." resets; single non-dot "a" skips; dot after NUL skips!
+    let dot_only: Vec<u16> = to_ue_wide(".");
+    assert_eq!(invoke_with_last_uri(false, 0, &dot_only).0, 0);
+    assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 3);
+
+    let no_dot_single: Vec<u16> = to_ue_wide("a");
+    assert_eq!(invoke_with_last_uri(false, 0, &no_dot_single).0, 0);
+    assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 3);
+
+    let dot_after_nul: [u16; 6] = [
+        u16::from(b'E'),
+        u16::from(b'O'),
+        u16::from(b'S'),
+        0,
+        u16::from(b'.'),
+        0,
+    ];
+    assert_eq!(invoke_with_last_uri(false, 0, &dot_after_nul).0, 0);
+    assert_eq!(RESET_CALL_COUNT.load(Ordering::SeqCst), 3);
 
     // SAFETY: Release the test page.
     unsafe {
@@ -379,157 +473,6 @@ fn owner_reset_trampoline_resets_only_for_session_owner_and_preserves_return() {
 
     // Null rdi safety check (does not crash on null session pointer).
     assert_eq!(invoke(false, 0), 0);
-
-    // SAFETY: Release the test page.
-    unsafe {
-        VirtualFree(page_ptr, 0, MEM_RELEASE).expect("VirtualFree");
-    }
-}
-
-#[test]
-fn add_lobby_attribute_private_uri_trampoline_hides_only_uri_key_and_preserves_abi() {
-    #[repr(C)]
-    struct MockEosAttributeData {
-        api_version: i32,
-        pad0: i32,
-        key: *const u8,
-        value: *const u8,
-        value_type: i32,
-        pad1: i32,
-    }
-
-    #[repr(C)]
-    struct MockEosAddAttributeOptions {
-        api_version: i32,
-        pad0: i32,
-        attribute: *const MockEosAttributeData,
-        visibility: i32,
-        pad1: i32,
-    }
-
-    static MOCK_IAT_SLOT: AtomicUsize = AtomicUsize::new(0);
-    static CALL_COUNT: AtomicUsize = AtomicUsize::new(0);
-    static CAPTURED_HANDLE: AtomicUsize = AtomicUsize::new(0);
-    static CAPTURED_OPTIONS: AtomicUsize = AtomicUsize::new(0);
-    static CAPTURED_VISIBILITY: AtomicI32 = AtomicI32::new(-1);
-
-    extern "C" fn mock_eos_add_attribute(
-        handle: usize,
-        options: *const MockEosAddAttributeOptions,
-    ) -> i32 {
-        CAPTURED_HANDLE.store(handle, Ordering::SeqCst);
-        CAPTURED_OPTIONS.store(options as usize, Ordering::SeqCst);
-        if options.is_null() {
-            CAPTURED_VISIBILITY.store(-99, Ordering::SeqCst);
-        } else {
-            // SAFETY: `options` points to our valid stack `MockEosAddAttributeOptions`.
-            let vis: i32 = unsafe { (*options).visibility };
-            CAPTURED_VISIBILITY.store(vis, Ordering::SeqCst);
-        }
-        CALL_COUNT.fetch_add(1, Ordering::SeqCst);
-        0x1234
-    }
-
-    let mock_addr: usize = mock_eos_add_attribute as *const () as usize;
-    MOCK_IAT_SLOT.store(mock_addr, Ordering::SeqCst);
-    let iat_slot_addr: usize = (&raw const MOCK_IAT_SLOT) as usize;
-
-    let page_ptr: *mut c_void = alloc_and_encode_rx_trampoline::<
-        ADD_LOBBY_ATTRIBUTE_PRIVATE_URI_TRAMPOLINE_LEN,
-        _,
-    >(iat_slot_addr, |tramp_addr: usize| {
-        encode_add_lobby_attribute_private_uri_trampoline(tramp_addr, iat_slot_addr)
-    });
-    let tramp_addr: usize = page_ptr as usize;
-
-    let invoke_raw = |handle: usize, options_ptr: usize| -> i32 {
-        let ret_val: usize;
-        // SAFETY: Invokes our 75-byte `RX` trampoline matching `FOnlineSessionEOS::AddLobbyAttribute`
-        // (`0x9CA894`), verifying `rcx`/`rdx` forwarding, return value propagation, and clean
-        // callee-saved preservation.
-        unsafe {
-            core::arch::asm!(
-                "sub rsp, 0x28",
-                "call r10",
-                "add rsp, 0x28",
-                inout("r10") tramp_addr => _,
-                inout("rcx") handle => _,
-                inout("rdx") options_ptr => _,
-                lateout("rax") ret_val,
-                clobber_abi("C"),
-            );
-        }
-        i32::try_from(ret_val & 0xFFFF_FFFF).unwrap()
-    };
-
-    let invoke_key = |key_cstr: Option<&CStr>, expected_vis: i32| {
-        let key_ptr: *const u8 = match key_cstr {
-            Some(cstr) => cstr.as_ptr().cast::<u8>(),
-            None => std::ptr::null(),
-        };
-        let attr: MockEosAttributeData = MockEosAttributeData {
-            api_version: 1,
-            pad0: 0,
-            key: key_ptr,
-            value: c"1.2.3.4:7895".as_ptr().cast::<u8>(),
-            value_type: 3,
-            pad1: 0,
-        };
-        let mut opts: MockEosAddAttributeOptions = MockEosAddAttributeOptions {
-            api_version: 1,
-            pad0: 0,
-            attribute: &raw const attr,
-            visibility: 0,
-            pad1: 0,
-        };
-        let handle_val: usize = 0x0BAD_F00D_usize;
-        let opts_ptr: usize = (&raw mut opts) as usize;
-        let ret: i32 = invoke_raw(handle_val, opts_ptr);
-        assert_eq!(ret, 0x1234);
-        assert_eq!(CAPTURED_HANDLE.load(Ordering::SeqCst), handle_val);
-        assert_eq!(CAPTURED_OPTIONS.load(Ordering::SeqCst), opts_ptr);
-        assert_eq!(opts.visibility, expected_vis);
-        assert_eq!(opts.pad1, 0);
-        assert_eq!(CAPTURED_VISIBILITY.load(Ordering::SeqCst), expected_vis);
-    };
-
-    CALL_COUNT.store(0, Ordering::SeqCst);
-
-    // Exact "URI" (case-insensitive) -> EOS_LAT_PRIVATE (1).
-    invoke_key(Some(c"URI"), 1);
-    invoke_key(Some(c"uri"), 1);
-    invoke_key(Some(c"UrI"), 1);
-
-    // Other keys / prefix collisions / short strings / empty / NULL -> EOS_LAT_PUBLIC (0).
-    invoke_key(Some(c"MEMBERS"), 0);
-    invoke_key(Some(c"STARTUTCDATETIME"), 0);
-    invoke_key(Some(c"URIX"), 0);
-    invoke_key(Some(c"UR"), 0);
-    invoke_key(Some(c"U"), 0);
-    invoke_key(Some(c""), 0);
-    invoke_key(None, 0);
-
-    // NULL Attribute pointer -> stays 0 without crashing.
-    let mut null_attr_opts: MockEosAddAttributeOptions = MockEosAddAttributeOptions {
-        api_version: 1,
-        pad0: 0,
-        attribute: std::ptr::null(),
-        visibility: 0,
-        pad1: 0,
-    };
-    assert_eq!(
-        invoke_raw(0x1111, (&raw mut null_attr_opts) as usize),
-        0x1234
-    );
-    assert_eq!(null_attr_opts.visibility, 0);
-    assert_eq!(CAPTURED_VISIBILITY.load(Ordering::SeqCst), 0);
-
-    // NULL Options pointer -> forwarded safely without crashing.
-    assert_eq!(invoke_raw(0x2222, 0), 0x1234);
-    assert_eq!(CAPTURED_OPTIONS.load(Ordering::SeqCst), 0);
-    assert_eq!(CAPTURED_VISIBILITY.load(Ordering::SeqCst), -99);
-
-    assert_eq!(CALL_COUNT.load(Ordering::SeqCst), 12);
 
     // SAFETY: Release the test page.
     unsafe {
@@ -794,12 +737,12 @@ fn on_destroy_clear_started_trampoline_clears_flag_and_tail_calls_callee() {
 }
 
 #[test]
-fn on_join_reset_uri_trampoline_resets_uri_then_tail_calls_update() {
+fn on_join_reset_uri_trampoline_resets_uri_before_tail_calling_get_subsystem() {
     static NEXT_GI_PTR: AtomicUsize = AtomicUsize::new(0);
     static CALL_TRACE: AtomicUsize = AtomicUsize::new(0);
     static CAPTURED_GI_CTX: AtomicUsize = AtomicUsize::new(0);
     static CAPTURED_RESET_GI: AtomicUsize = AtomicUsize::new(0);
-    static CAPTURED_UPDATE_THIS: AtomicUsize = AtomicUsize::new(0);
+    static CAPTURED_SUBSYSTEM_NAME_PTR: AtomicUsize = AtomicUsize::new(0);
 
     extern "C" fn mock_get_gi(ctx: usize) -> usize {
         CAPTURED_GI_CTX.store(ctx, Ordering::SeqCst);
@@ -814,8 +757,8 @@ fn on_join_reset_uri_trampoline_resets_uri_then_tail_calls_update() {
         CALL_TRACE.store(prev * 10 + 2, Ordering::SeqCst);
     }
 
-    extern "C" fn mock_update(this_ptr: usize) -> usize {
-        CAPTURED_UPDATE_THIS.store(this_ptr, Ordering::SeqCst);
+    extern "C" fn mock_get_subsystem(name_ptr: usize) -> usize {
+        CAPTURED_SUBSYSTEM_NAME_PTR.store(name_ptr, Ordering::SeqCst);
         let prev: usize = CALL_TRACE.load(Ordering::SeqCst);
         CALL_TRACE.store(prev * 10 + 3, Ordering::SeqCst);
         0x55AAusize
@@ -823,51 +766,81 @@ fn on_join_reset_uri_trampoline_resets_uri_then_tail_calls_update() {
 
     let gi_addr: usize = mock_get_gi as *const () as usize;
     let reset_addr: usize = mock_reset_uri as *const () as usize;
-    let update_addr: usize = mock_update as *const () as usize;
+    let get_sub_addr: usize = mock_get_subsystem as *const () as usize;
 
     let page_ptr: *mut c_void = alloc_and_encode_rx_trampoline::<ON_JOIN_RESET_URI_TRAMPOLINE_LEN, _>(
         gi_addr,
         |tramp_addr: usize| {
-            encode_on_join_reset_uri_trampoline(tramp_addr, gi_addr, reset_addr, update_addr)
+            encode_on_join_reset_uri_trampoline(tramp_addr, gi_addr, reset_addr, get_sub_addr)
         },
     );
     let tramp_addr: usize = page_ptr as usize;
 
-    let invoke = |session_this: usize, gi_ret: usize| -> usize {
-        NEXT_GI_PTR.store(gi_ret, Ordering::SeqCst);
-        CALL_TRACE.store(0, Ordering::SeqCst);
-        CAPTURED_GI_CTX.store(0, Ordering::SeqCst);
-        CAPTURED_RESET_GI.store(0, Ordering::SeqCst);
-        CAPTURED_UPDATE_THIS.store(0, Ordering::SeqCst);
-        let ret_val: usize;
-        // SAFETY: Invokes our 41-byte `RX` trampoline with `rcx = session_this`, matching `0xE815D7`.
-        unsafe {
-            core::arch::asm!(
-                "sub rsp, 0x28",
-                "call r10",
-                "add rsp, 0x28",
-                inout("r10") tramp_addr => _,
-                inout("rcx") session_this => _,
-                lateout("rax") ret_val,
-                clobber_abi("C"),
-            );
-        }
-        ret_val
-    };
+    let invoke =
+        |session_this: usize, subsystem_name_ptr: usize, gi_ret: usize| -> (usize, usize) {
+            NEXT_GI_PTR.store(gi_ret, Ordering::SeqCst);
+            CALL_TRACE.store(0, Ordering::SeqCst);
+            CAPTURED_GI_CTX.store(0, Ordering::SeqCst);
+            CAPTURED_RESET_GI.store(0, Ordering::SeqCst);
+            CAPTURED_SUBSYSTEM_NAME_PTR.store(0, Ordering::SeqCst);
+            let ret_val: usize;
+            let preserved_rdi: usize;
+            // SAFETY: Invokes our 49-byte `RX` trampoline with `rdi = session_this` and
+            // `rcx = subsystem_name_ptr`, matching `UDH_OnlineSession::OnJoinInternalComplete` (`0xE80E35`).
+            unsafe {
+                core::arch::asm!(
+                    "push rdi",
+                    "sub rsp, 0x28",
+                    "mov rdi, r11",
+                    "call r10",
+                    "mov r11, rdi",
+                    "add rsp, 0x28",
+                    "pop rdi",
+                    inout("r11") session_this => preserved_rdi,
+                    inout("r10") tramp_addr => _,
+                    inout("rcx") subsystem_name_ptr => _,
+                    lateout("rax") ret_val,
+                    clobber_abi("C"),
+                );
+            }
+            (ret_val, preserved_rdi)
+        };
 
-    // Case 1: Valid GameInstance -> executes GetInstance(this) -> ResetURI(gi) -> Update(this).
-    assert_eq!(invoke(0x1122_3344, 0x9988_7766), 0x55AA);
+    // Case 1: Valid this (`rdi`) + valid GameInstance -> GetInstance(rdi) -> ResetURI(gi) ->
+    // IOnlineSubsystem::Get(rcx), preserving `rdi` and `rcx`.
+    assert_eq!(
+        invoke(0x1122_3344, 0xAAAA_BBBB, 0x9988_7766),
+        (0x55AA, 0x1122_3344)
+    );
     assert_eq!(CALL_TRACE.load(Ordering::SeqCst), 123);
     assert_eq!(CAPTURED_GI_CTX.load(Ordering::SeqCst), 0x1122_3344);
     assert_eq!(CAPTURED_RESET_GI.load(Ordering::SeqCst), 0x9988_7766);
-    assert_eq!(CAPTURED_UPDATE_THIS.load(Ordering::SeqCst), 0x1122_3344);
+    assert_eq!(
+        CAPTURED_SUBSYSTEM_NAME_PTR.load(Ordering::SeqCst),
+        0xAAAA_BBBB
+    );
 
-    // Case 2: Null GameInstance -> skips ResetURI safely and still tail-calls Update(this).
-    assert_eq!(invoke(0x5566_7788, 0), 0x55AA);
+    // Case 2: Valid this (`rdi`) + Null GameInstance -> skips ResetURI and still tail-calls
+    // IOnlineSubsystem::Get(rcx).
+    assert_eq!(invoke(0x5566_7788, 0xCCCC_DDDD, 0), (0x55AA, 0x5566_7788));
     assert_eq!(CALL_TRACE.load(Ordering::SeqCst), 13);
     assert_eq!(CAPTURED_GI_CTX.load(Ordering::SeqCst), 0x5566_7788);
     assert_eq!(CAPTURED_RESET_GI.load(Ordering::SeqCst), 0);
-    assert_eq!(CAPTURED_UPDATE_THIS.load(Ordering::SeqCst), 0x5566_7788);
+    assert_eq!(
+        CAPTURED_SUBSYSTEM_NAME_PTR.load(Ordering::SeqCst),
+        0xCCCC_DDDD
+    );
+
+    // Case 3: Null this (`rdi == 0`) -> skips GetInstance + ResetURI safely and still tail-calls
+    // IOnlineSubsystem::Get(rcx).
+    assert_eq!(invoke(0, 0xEEEE_FFFF, 0x9988_7766), (0x55AA, 0));
+    assert_eq!(CALL_TRACE.load(Ordering::SeqCst), 3);
+    assert_eq!(CAPTURED_GI_CTX.load(Ordering::SeqCst), 0);
+    assert_eq!(CAPTURED_RESET_GI.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        CAPTURED_SUBSYSTEM_NAME_PTR.load(Ordering::SeqCst),
+        0xEEEE_FFFF
+    );
 
     // SAFETY: Release test page.
     unsafe {

@@ -1,5 +1,6 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -10,12 +11,16 @@ use serde::{Deserialize, Serialize};
 use crate::structs::builtin_dlls::BuiltinDllMeta;
 use crate::structs::config::{FileStatuses, LauncherConfig};
 use crate::structs::launcher::{LauncherLogEvent, ProcessSnapshot};
+use crate::structs::pak_mods::PakModsOverview;
 
 /// Result sent back from the detached client launch Tokio task.
 pub type LaunchOutcome = Result<ProcessSnapshot, String>;
 
 /// Thread-safe bounded ring buffer of structured launcher logs retained across `WebView` reloads.
 pub type LogBuffer = Arc<Mutex<VecDeque<LauncherLogEvent>>>;
+
+/// Thread-safe registry of currently active PAK MOD downloads keyed by `mod_id` to their cancel flag.
+pub type ActivePakDownloads = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
 
 /// Outcome reported from the dedicated named-mutex acquisition thread.
 pub type MutexAcquireOutcome = Result<bool, String>;
@@ -79,7 +84,7 @@ pub struct LaunchSlotGuard {
     pub(crate) armed: bool,
 }
 
-/// RAII owner of the OS-wide single-instance application mutex (`Local\DH_ClientLauncher_JA_AppInstance`).
+/// RAII owner of the OS-wide single-instance application mutex (`Local\DH_TOOL_JA_ClientLauncher_AppInstance`).
 /// Kept alive for the entire lifetime of `run()` so a second launcher process exits immediately.
 pub struct AppInstanceGuard {
     pub(crate) _handle: OwnedWin32Handle,
@@ -102,12 +107,13 @@ pub struct TrackedProcess {
     pub external_pid: Option<u32>,
 }
 
-/// Shared Tauri application state for configuration, buffered logs, and game process tracking.
+/// Shared Tauri application state for configuration, buffered logs, active downloads, and game process tracking.
 pub struct AppState {
     pub base_dir: PathBuf,
     pub config: Mutex<LauncherConfig>,
     pub tracked: Arc<Mutex<TrackedProcess>>,
     pub logs: LogBuffer,
+    pub pak_downloads: ActivePakDownloads,
 }
 
 /// Full launcher state payload sent to the frontend UI on startup, reload, or config update.
@@ -119,6 +125,7 @@ pub struct LauncherStateResponse {
     pub process: ProcessSnapshot,
     pub logs: Vec<LauncherLogEvent>,
     pub builtin_meta: Vec<BuiltinDllMeta>,
+    pub pak_mods: PakModsOverview,
     pub license_url: String,
     pub version: String,
 }

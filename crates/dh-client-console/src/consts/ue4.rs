@@ -90,3 +90,93 @@ pub const CONSOLE_KEY_F10_WIDE: &[u16] = &[b'F' as u16, b'1' as u16, b'0' as u16
 
 /// Ordered console toggle key names guaranteed to exist in `UInputSettings::ConsoleKeys`.
 pub const REQUIRED_CONSOLE_KEY_NAMES: &[&[u16]] = &[CONSOLE_KEY_TILDE_WIDE, CONSOLE_KEY_F10_WIDE];
+
+/// Client RVA of `UDH_GameplayStatics::IsLobbyMap(const UObject* WorldContextObject) -> bool`.
+pub const RVA_IS_LOBBY_MAP: usize = 0x00F0_AF50;
+/// Client RVA of `UDH_OnlineSession::GetInstance(const UObject* WorldContextObject) -> UDH_OnlineSession*`.
+pub const RVA_ONLINE_SESSION_GET_INSTANCE: usize = 0x00E7_6F80;
+/// Client RVA of `UDH_OnlineSession::HasSession() -> bool`.
+pub const RVA_ONLINE_SESSION_HAS_SESSION: usize = 0x00E7_9D50;
+/// Client RVA of `UDH_OnlineSession::IsSessionOwner() -> bool`.
+pub const RVA_ONLINE_SESSION_IS_SESSION_OWNER: usize = 0x00E7_B3D0;
+/// Client RVA of `UDH_OnlineSession::OnConductorStartGameComplete(const FString& Host, int32 Port)`
+/// (Dread Hunger's `SetURI` lobby-travel entry point called by `UDH_ConnectToIPWidget::StartGame` at `0x102F2DB`).
+pub const RVA_ONLINE_SESSION_SET_URI: usize = 0x00E7_E2F0;
+/// Client RVA of `UDH_GameInstance::GetInstance(const UObject* WorldContextObject) -> UDH_GameInstance*`.
+pub const RVA_GAME_INSTANCE_GET_INSTANCE: usize = 0x00E0_8E20;
+/// Client RVA of `UDH_GameInstance::ResetURI()`.
+pub const RVA_GAME_INSTANCE_RESET_URI: usize = 0x00E1_CBD0;
+/// Client RVA of `FOutputDevice::Log(const TCHAR* S)`.
+pub const RVA_FOUTPUTDEVICE_LOG: usize = 0x0118_9A10;
+
+/// Expected leading bytes of `UDH_GameplayStatics::IsLobbyMap` (`0x00F0_AF50`).
+pub const SIG_IS_LOBBY_MAP: &[u8] = &[
+    0x40, 0x53, // push rbx
+    0x48, 0x83, 0xEC, 0x20, // sub rsp, 20h
+    0x48, 0x8B, 0xD9, // mov rbx, rcx
+    0x48, 0x85, 0xC9, // test rcx, rcx
+];
+/// Expected leading bytes of `UDH_OnlineSession::GetInstance` (`0x00E7_6F80`).
+pub const SIG_ONLINE_SESSION_GET_INSTANCE: &[u8] = &[
+    0x48, 0x83, 0xEC, 0x28, // sub rsp, 28h
+    0xE8, 0xA7, 0x9B, 0xFC, 0xFF, // call UDH_Online::GetInstance (0xE40B30)
+    0x48, 0x85, 0xC0, // test rax, rax
+];
+/// Expected leading bytes of `UDH_OnlineSession::HasSession` (`0x00E7_9D50`).
+pub const SIG_ONLINE_SESSION_HAS_SESSION: &[u8] = &[
+    0x48, 0x83, 0xEC, 0x28, // sub rsp, 28h
+    0xE8, 0xA7, 0xF2, 0xFF, 0xFF, // call UDH_OnlineSession::GetSession (0xE79000)
+    0x48, 0x85, 0xC0, // test rax, rax
+];
+/// Expected leading bytes of `UDH_OnlineSession::IsSessionOwner` (`0x00E7_B3D0`).
+pub const SIG_ONLINE_SESSION_IS_SESSION_OWNER: &[u8] = &[
+    0x48, 0x8B, 0xC4, // mov rax, rsp
+    0x55, // push rbp
+    0x56, // push rsi
+    0x57, // push rdi
+    0x48, 0x81, 0xEC, 0xA0, 0x00, 0x00, 0x00, // sub rsp, 0A0h
+];
+/// Expected leading bytes of `UDH_OnlineSession::OnConductorStartGameComplete` (`0x00E7_E2F0`).
+pub const SIG_ONLINE_SESSION_SET_URI: &[u8] = &[
+    0x48, 0x89, 0x5C, 0x24, 0x08, // mov qword ptr [rsp+8], rbx
+    0x48, 0x89, 0x74, 0x24, 0x10, // mov qword ptr [rsp+10h], rsi
+    0x57, // push rdi
+    0x48, 0x83, 0xEC, 0x30, // sub rsp, 30h
+];
+/// Expected leading bytes of `UDH_GameInstance::GetInstance` (`0x00E0_8E20`).
+pub const SIG_GAME_INSTANCE_GET_INSTANCE: &[u8] = &[
+    0x48, 0x83, 0xEC, 0x28, // sub rsp, 28h
+    0x48, 0x85, 0xC9, // test rcx, rcx
+    0x74, 0x58, // je +58h
+    0x48, 0x8B, 0x01, // mov rax, qword ptr [rcx]
+];
+/// Expected leading bytes of `UDH_GameInstance::ResetURI` (`0x00E1_CBD0`).
+pub const SIG_GAME_INSTANCE_RESET_URI: &[u8] = &[
+    0x48, 0x81, 0xC1, 0x70, 0x05, 0x00, 0x00, // add rcx, 570h
+    0x83, 0x79, 0x0C, 0x00, // cmp dword ptr [rcx+0Ch], 0
+];
+/// Expected leading bytes of `FOutputDevice::Log` (`0x0118_9A10`).
+pub const SIG_FOUTPUTDEVICE_LOG: &[u8] = &[
+    0x48, 0x89, 0x5C, 0x24, 0x08, // mov qword ptr [rsp+8], rbx
+    0x57, // push rdi
+    0x48, 0x83, 0xEC, 0x20, // sub rsp, 20h
+    0x48, 0x8B, 0xDA, // mov rbx, rdx
+];
+
+/// `UDH_OnlineSession::bIsDestroying` byte offset (`+0x3A`, verified at `0xE72AA5` & `0xE95792`).
+pub const OFFSET_ONLINE_SESSION_IS_DESTROYING: usize = 0x003A;
+/// `UDH_OnlineSession::bIsTravelingToSession` byte offset (`+0x3B`, verified at `0xE943EE` & `0xE88792`).
+pub const OFFSET_ONLINE_SESSION_IS_TRAVELING_TO_SESSION: usize = 0x003B;
+
+/// Maximum UTF-16 code units read from `UEngine::HandleOpenCommand`'s `Cmd` parameter.
+pub const MAX_OPEN_CMD_WIDE_LEN: usize = 1024;
+/// Maximum RFC 1035 DNS hostname length in ASCII bytes.
+pub const MAX_DNS_HOSTNAME_LEN: usize = 253;
+/// Maximum RFC 1035 single DNS label length in ASCII bytes.
+pub const MAX_DNS_LABEL_LEN: usize = 63;
+/// Lowercase ASCII `localhost` alias normalized to `127.0.0.1` for `ConnectToURI` `.` compatibility.
+pub const LOCALHOST_NAME: &str = "localhost";
+/// Loopback IPv4 literal substituted when a host runs `open localhost:<port>` in Lobby.
+pub const LOCALHOST_IPV4: &str = "127.0.0.1";
+/// Optional Unreal Engine URL scheme prefix stripped prior to `host:port` parsing.
+pub const UNREAL_URL_SCHEME_PREFIX: &str = "unreal://";

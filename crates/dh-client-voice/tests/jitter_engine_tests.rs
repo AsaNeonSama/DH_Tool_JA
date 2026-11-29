@@ -10,10 +10,16 @@ use dh_voice_client::consts::jitter::{
     JITTER_MAX_BUFFERED_FRAMES, JITTER_MAX_PLAYOUT_FRAMES_PER_TICK, JITTER_MAX_TARGET_FRAMES,
     JITTER_MIN_TARGET_FRAMES,
 };
-use dh_voice_client::consts::ue4::{SPEAKER_ACTIVE_WINDOW_MS, SPEAKER_UI_REFRESH_INTERVAL_MS};
+use dh_voice_client::consts::ue4::{
+    OFFSET_FINTERNET_ADDR_BSD_STORAGE, SPEAKER_ACTIVE_WINDOW_MS, SPEAKER_UI_REFRESH_INTERVAL_MS,
+};
+use dh_voice_client::engine::{
+    on_socket_close_observed, on_socket_send_to_observed, set_match_game_socket_ptr,
+};
 use dh_voice_client::{
-    advance_playout_accumulator, apply_plc_fade_in_place, collect_speaker_ui_notifications,
-    encode_uid_utf16_nul, parse_sockaddr_storage, plc_fade_gain, seq_diff, DecodedPlayoutFrame,
+    advance_playout_accumulator, apply_plc_fade_in_place, cached_game_endpoint,
+    collect_speaker_ui_notifications, encode_uid_utf16_nul, endpoint_fingerprint,
+    parse_sockaddr_storage, plc_fade_gain, seq_diff, DecodedPlayoutFrame, GameSocketEndpoint,
     OpusApiTable, OpusDecoder, OpusEncoder, PlayoutAction, SpeakerEntry, SpeakerJitterBuffer,
     VoiceRxState,
 };
@@ -376,4 +382,78 @@ fn speaker_ui_notifications_transition_on_refresh_and_off_without_spam() {
         empty
     );
     assert!(!speakers[0].notified_speaking);
+}
+
+#[test]
+fn socket_send_to_updates_cached_endpoint_when_destination_changes_on_same_socket_ptr() {
+    #[repr(C, align(8))]
+    struct FakeInternetAddrBsd {
+        vtable_pad: [u8; OFFSET_FINTERNET_ADDR_BSD_STORAGE],
+        storage: [u8; SOCKADDR_STORAGE_SIZE],
+    }
+
+    let mut addr_a: FakeInternetAddrBsd = FakeInternetAddrBsd {
+        vtable_pad: [0u8; OFFSET_FINTERNET_ADDR_BSD_STORAGE],
+        storage: [0u8; SOCKADDR_STORAGE_SIZE],
+    };
+    addr_a.storage[0..2].copy_from_slice(&SOCKADDR_AF_INET.to_le_bytes());
+    addr_a.storage[2..4].copy_from_slice(&7777u16.to_be_bytes());
+    addr_a.storage[4..8].copy_from_slice(&[203, 0, 113, 10]);
+
+    let mut addr_b: FakeInternetAddrBsd = FakeInternetAddrBsd {
+        vtable_pad: [0u8; OFFSET_FINTERNET_ADDR_BSD_STORAGE],
+        storage: [0u8; SOCKADDR_STORAGE_SIZE],
+    };
+    addr_b.storage[0..2].copy_from_slice(&SOCKADDR_AF_INET.to_le_bytes());
+    addr_b.storage[2..4].copy_from_slice(&7895u16.to_be_bytes());
+    addr_b.storage[4..8].copy_from_slice(&[203, 0, 113, 11]);
+
+    let fake_socket_ptr: usize = 0x0000_0001_2345_0000;
+    let fake_raw_sock: usize = 0x4444;
+    set_match_game_socket_ptr(fake_socket_ptr);
+
+    // SAFETY: `addr_a` matches `FInternetAddrBSD` layout (`SOCKADDR_STORAGE` at `+0x08`).
+    unsafe {
+        on_socket_send_to_observed(
+            fake_socket_ptr,
+            fake_raw_sock,
+            (&raw const addr_a).cast::<c_void>(),
+        );
+    }
+    let ep_a: GameSocketEndpoint = cached_game_endpoint().expect("endpoint A cached");
+    assert_eq!(ep_a.socket_ptr, fake_socket_ptr);
+    assert_eq!(ep_a.remote_addr[2..4], 7777u16.to_be_bytes());
+    assert_eq!(ep_a.remote_addr[4..8], [203, 0, 113, 10]);
+
+    // Same `socket_ptr`, different destination IP/port -> cache MUST update!
+    // SAFETY: `addr_b` matches `FInternetAddrBSD` layout (`SOCKADDR_STORAGE` at `+0x08`).
+    unsafe {
+        on_socket_send_to_observed(
+            fake_socket_ptr,
+            fake_raw_sock,
+            (&raw const addr_b).cast::<c_void>(),
+        );
+    }
+    let ep_b: GameSocketEndpoint = cached_game_endpoint().expect("endpoint B cached");
+    assert_eq!(ep_b.socket_ptr, fake_socket_ptr);
+    assert_eq!(ep_b.remote_addr[2..4], 7895u16.to_be_bytes());
+    assert_eq!(ep_b.remote_addr[4..8], [203, 0, 113, 11]);
+    assert_ne!(
+        endpoint_fingerprint(
+            ep_a.socket_ptr,
+            ep_a.raw_socket,
+            &ep_a.remote_addr,
+            ep_a.remote_addr_len
+        ),
+        endpoint_fingerprint(
+            ep_b.socket_ptr,
+            ep_b.raw_socket,
+            &ep_b.remote_addr,
+            ep_b.remote_addr_len
+        )
+    );
+
+    on_socket_close_observed(fake_socket_ptr);
+    set_match_game_socket_ptr(0);
+    assert_eq!(cached_game_endpoint(), None);
 }

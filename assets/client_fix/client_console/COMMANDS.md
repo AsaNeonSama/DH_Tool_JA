@@ -44,7 +44,7 @@
   <tr>
     <td><code>open &lt;IP:ポート&gt;</code></td>
     <td><code>open 127.0.0.1:7895</code></td>
-    <td><b>指定した専用サーバーへ直接接続</b>（IPv4／ドメイン＋ポート対応）</td>
+    <td><b>指定した専用サーバーへ接続</b>（IPv4／ドメイン＋ポート対応。ロビーのホストが実行した場合は EOS セッション URI 経由で<b>ロビー全員を同時にサーバーへ移動</b>し、非ホスト・ソロ／メインメニュー再接続・試合中は従来どおり直接接続）</td>
   </tr>
   <tr>
     <td><code>open &lt;マップ名&gt;</code></td>
@@ -88,6 +88,11 @@
   </tr>
 </tbody>
 </table>
+
+> [!TIP]
+> **ロビーホストによる `open <IP:ポート>` の全員同時移動について**
+>
+> ロビー（`MenuLobby`）で有効な EOS セッションを持つ**ホスト**が `open <IP:ポート>`（または `travel <IP:ポート>`）を実行すると、`client_console.dll` が Dread Hunger 標準の `ConnectToIP` 経路（`UDH_OnlineSession::OnConductorStartGameComplete`）へ自動ルーティングします。これにより EOS 経由で全クルーにサーバー URI が配信され、クルーの離脱を待ってからホストも合流するため、**他のメンバーが切断されず全員一緒に専用サーバーへ入室できます**。非ホストメンバーの再接続、メインメニューからの直接接続、および `open Expanse_Persistent` などのローカルマップ切替は従来どおりそのまま実行されます。
 
 ### ローカル `open` 対応マップ名（原版 PAK `.umap` 照合済み）
 

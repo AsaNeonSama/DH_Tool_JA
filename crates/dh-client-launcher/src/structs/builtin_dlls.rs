@@ -2,31 +2,20 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Identifiers for the 4 built-in client DLLs embedded directly into `DH_ClientLauncher_JA.exe`.
+/// Identifiers for the 3 built-in client DLLs embedded directly into `DH_TOOL_JA_ClientLauncher.exe`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinDllId {
-    EosFixPlanA,
-    EosFixPlanB,
+    EosFix,
     ClientConsole,
     VoiceClient,
-}
-
-/// Mutually exclusive selection for the built-in EOS reconnect fix DLL.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum BuiltinEosFixPlan {
-    None,
-    PlanA,
-    #[default]
-    PlanB,
 }
 
 /// Persistent toggles for the built-in embedded client MOD DLLs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuiltinDllConfig {
-    #[serde(default)]
-    pub eos_fix_plan: BuiltinEosFixPlan,
+    #[serde(default = "crate::builtin_dlls::default_eos_fix_enabled")]
+    pub eos_fix: bool,
     #[serde(default = "crate::builtin_dlls::default_client_console_enabled")]
     pub client_console: bool,
     #[serde(default)]

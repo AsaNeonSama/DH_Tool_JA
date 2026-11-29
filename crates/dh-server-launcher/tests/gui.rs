@@ -255,11 +255,12 @@ fn saves_and_validates_config_preserving_backwards_compatibility() {
 fn classifies_patch_progress_categories_accurately() {
     let patches = build_injection_plan_with_content_mods(&[1, 2], &[1], 7893, None);
     let progress = build_patch_progress_list(&patches);
-    assert_eq!(progress.len(), 7);
+    assert_eq!(progress.len(), 12);
     assert_eq!(progress[0].category, PatchProgressCategory::Default);
     assert_eq!(progress[4].category, PatchProgressCategory::Default);
     assert_eq!(progress[5].category, PatchProgressCategory::ClientRequired);
-    assert_eq!(progress[6].category, PatchProgressCategory::ServerOnly);
+    assert_eq!(progress[10].category, PatchProgressCategory::ClientRequired);
+    assert_eq!(progress[11].category, PatchProgressCategory::ServerOnly);
     assert!(progress
         .iter()
         .all(|p| p.status == PatchProgressStatus::Pending));

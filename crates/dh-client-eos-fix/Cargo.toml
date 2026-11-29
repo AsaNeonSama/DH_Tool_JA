@@ -8,12 +8,6 @@ description = "Dread Hunger client EOS & reconnect fix DLL (supports direct inje
 authors = ["アサネオン / Build With Antigravity"]
 build = "build.rs"
 
-[features]
-default = []
-# Plan B: marks only the EOS lobby "URI" attribute as EOS_LAT_PRIVATE (1) so non-members
-# querying EOS cannot read the dedicated-server IP before joining the lobby.
-private-uri = []
-
 [lib]
 name = "dh_client_eos_fix"
 crate-type = ["cdylib", "rlib"]

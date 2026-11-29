@@ -1,7 +1,8 @@
 pub mod format;
 pub mod workers;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 #[cfg(windows)]
 use std::ffi::c_void;
@@ -22,13 +23,92 @@ use crate::consts::wasapi::{
     HRESULT_AUDCLNT_E_DEVICE_INVALIDATED, HRESULT_AUDCLNT_E_RESOURCES_INVALIDATED,
     HRESULT_AUDCLNT_E_SERVICE_NOT_RUNNING,
 };
+use crate::logger::log_line;
 pub use crate::structs::wasapi::{
-    CaptureFrameFactory, CaptureFrameHandler, LinearResampler, RenderReferenceRing,
-    WasapiSampleFormat, WasapiSession, WasapiStreamFormat,
+    CaptureFrameFactory, CaptureFrameHandler, CaptureInitMode, LinearResampler,
+    PreferredCaptureDevice, RenderReferenceRing, WasapiSampleFormat, WasapiSession,
+    WasapiStreamFormat,
 };
 pub use format::decode_interleaved_to_mono_f32;
 #[cfg(windows)]
 use workers::{run_capture_worker, run_loopback_worker};
+
+/// Shared in-game preferred capture microphone queried from UE4 on the Game Thread.
+static PREFERRED_CAPTURE_DEVICE: OnceLock<Mutex<PreferredCaptureDevice>> = OnceLock::new();
+/// Monotonic generation bumped whenever [`PREFERRED_CAPTURE_DEVICE`] changes so the WASAPI
+/// capture worker switches microphones immediately without waiting for hot-plug invalidation.
+static PREFERRED_CAPTURE_DEVICE_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Returns the mutex storing Dread Hunger's in-game preferred microphone.
+fn preferred_capture_device_lock() -> &'static Mutex<PreferredCaptureDevice> {
+    PREFERRED_CAPTURE_DEVICE.get_or_init(|| Mutex::new(PreferredCaptureDevice::default()))
+}
+
+/// Normalizes a raw device preference string, trimming whitespace and clearing `"Default"` placeholders.
+#[must_use]
+pub fn normalize_device_pref_value(raw: &str) -> String {
+    let trimmed: &str = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("default") {
+        String::new()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Returns `true` when `candidate_name` matches `preferred_name` (case-insensitive exact or
+/// substring match for truncated EOS device labels, rejecting empty/placeholder values).
+#[must_use]
+pub fn capture_device_name_matches(preferred_name: &str, candidate_name: &str) -> bool {
+    let pref: String = normalize_device_pref_value(preferred_name);
+    let cand: &str = candidate_name.trim();
+    if pref.is_empty() || cand.is_empty() {
+        return false;
+    }
+    let pref_lower: String = pref.to_ascii_lowercase();
+    let cand_lower: String = cand.to_ascii_lowercase();
+    cand_lower == pref_lower || cand_lower.contains(&pref_lower) || pref_lower.contains(&cand_lower)
+}
+
+/// Updates the in-game preferred microphone and bumps the worker generation when changed.
+pub fn set_preferred_capture_device(pref: Option<PreferredCaptureDevice>) {
+    let normalized: PreferredCaptureDevice = match pref {
+        Some(raw) => PreferredCaptureDevice {
+            device_id: normalize_device_pref_value(&raw.device_id),
+            display_name: normalize_device_pref_value(&raw.display_name),
+        },
+        None => PreferredCaptureDevice::default(),
+    };
+    let mut guard: MutexGuard<'_, PreferredCaptureDevice> = preferred_capture_device_lock()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if *guard != normalized {
+        let has_id: bool = !normalized.device_id.is_empty();
+        let has_name: bool = !normalized.display_name.is_empty();
+        *guard = normalized;
+        let gen: u64 = PREFERRED_CAPTURE_DEVICE_GEN
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
+        log_line(&format!(
+            "in-game preferred capture device updated (gen={gen}, has_id={has_id}, has_name={has_name})"
+        ));
+    }
+}
+
+/// Returns the current generation counter of [`PREFERRED_CAPTURE_DEVICE`].
+#[must_use]
+pub fn preferred_capture_device_generation() -> u64 {
+    PREFERRED_CAPTURE_DEVICE_GEN.load(Ordering::Acquire)
+}
+
+/// Snapshots `(generation, PreferredCaptureDevice)` atomically for the WASAPI capture worker.
+#[must_use]
+pub fn snapshot_preferred_capture_device() -> (u64, PreferredCaptureDevice) {
+    let guard: MutexGuard<'_, PreferredCaptureDevice> = preferred_capture_device_lock()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let gen: u64 = PREFERRED_CAPTURE_DEVICE_GEN.load(Ordering::Acquire);
+    (gen, guard.clone())
+}
 
 /// Returns `true` if `hresult` indicates a WASAPI endpoint hot-plug / audio service reset
 /// that should trigger automatic device re-enumeration.

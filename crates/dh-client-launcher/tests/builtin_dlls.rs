@@ -9,9 +9,7 @@ use dh_client_launcher::builtin_dlls::{
 use dh_client_launcher::consts::builtin_dlls::{
     BUILTIN_CLIENT_CONSOLE_FILE_NAME, BUILTIN_EOS_FIX_FILE_NAME, BUILTIN_VOICE_CLIENT_FILE_NAME,
 };
-use dh_client_launcher::structs::builtin_dlls::{
-    BuiltinDllConfig, BuiltinDllId, BuiltinEosFixPlan,
-};
+use dh_client_launcher::structs::builtin_dlls::{BuiltinDllConfig, BuiltinDllId};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -48,17 +46,21 @@ impl Drop for TempDirGuard {
 }
 
 #[test]
-fn builtin_catalog_exposes_all_four_embedded_dlls_with_valid_digests() {
+fn builtin_catalog_exposes_all_three_embedded_dlls_with_valid_digests() {
     let catalog = builtin_dll_catalog();
-    assert_eq!(catalog.len(), 4);
-    assert_eq!(catalog[0].id, "eos_fix_plan_a");
+    assert_eq!(catalog.len(), 3);
+    assert_eq!(catalog[0].id, "eos_fix");
+    assert_eq!(catalog[0].label, "EOS修復 (公式再接続の不具合修正)");
+    assert_eq!(
+        catalog[0].description,
+        "切断後の再接続回復・同ポート再起動修正"
+    );
     assert_eq!(catalog[0].file_name, BUILTIN_EOS_FIX_FILE_NAME);
-    assert_eq!(catalog[1].id, "eos_fix_plan_b");
-    assert_eq!(catalog[1].file_name, BUILTIN_EOS_FIX_FILE_NAME);
-    assert_eq!(catalog[2].id, "client_console");
-    assert_eq!(catalog[2].file_name, BUILTIN_CLIENT_CONSOLE_FILE_NAME);
-    assert_eq!(catalog[3].id, "voice_chat");
-    assert_eq!(catalog[3].file_name, BUILTIN_VOICE_CLIENT_FILE_NAME);
+    assert_eq!(catalog[1].id, "client_console");
+    assert_eq!(catalog[1].label, "UEデバッグコンソール (~/F10 で喚起)");
+    assert_eq!(catalog[1].file_name, BUILTIN_CLIENT_CONSOLE_FILE_NAME);
+    assert_eq!(catalog[2].id, "voice_chat");
+    assert_eq!(catalog[2].file_name, BUILTIN_VOICE_CLIENT_FILE_NAME);
 
     for meta in &catalog {
         assert_eq!(meta.sha256.len(), 64);
@@ -72,45 +74,39 @@ fn builtin_catalog_exposes_all_four_embedded_dlls_with_valid_digests() {
 fn extract_builtin_dlls_verifies_pe_header_hits_cache_and_recovers_from_tampering() {
     let tmp: TempDirGuard = TempDirGuard::new("extract");
 
-    let standard_first =
-        extract_builtin_dll_to(tmp.path(), BuiltinDllId::EosFixPlanA).expect("extract Plan A");
-    assert!(!standard_first.cache_hit);
-    assert!(standard_first.path.is_file());
+    let eos_first =
+        extract_builtin_dll_to(tmp.path(), BuiltinDllId::EosFix).expect("extract EOS Fix");
+    assert!(!eos_first.cache_hit);
+    assert!(eos_first.path.is_file());
     assert_eq!(
-        standard_first
-            .path
-            .file_name()
-            .and_then(std::ffi::OsStr::to_str),
+        eos_first.path.file_name().and_then(std::ffi::OsStr::to_str),
         Some(BUILTIN_EOS_FIX_FILE_NAME)
     );
-    let raw_standard: Vec<u8> = fs::read(&standard_first.path).expect("read extracted Plan A");
-    assert_eq!(&raw_standard[..2], b"MZ");
+    let raw_eos: Vec<u8> = fs::read(&eos_first.path).expect("read extracted EOS Fix");
+    assert_eq!(&raw_eos[..2], b"MZ");
 
-    let standard_cached =
-        extract_builtin_dll_to(tmp.path(), BuiltinDllId::EosFixPlanA).expect("cache hit Plan A");
-    assert!(standard_cached.cache_hit);
-    assert_eq!(standard_cached.path, standard_first.path);
+    let eos_cached =
+        extract_builtin_dll_to(tmp.path(), BuiltinDllId::EosFix).expect("cache hit EOS Fix");
+    assert!(eos_cached.cache_hit);
+    assert_eq!(eos_cached.path, eos_first.path);
 
-    // Plan B extracts to a distinct isolated directory while keeping the authentic `eos_fix.dll` name.
-    let private_uri =
-        extract_builtin_dll_to(tmp.path(), BuiltinDllId::EosFixPlanB).expect("extract Plan B");
-    assert!(!private_uri.cache_hit);
-    assert_ne!(private_uri.path, standard_first.path);
+    // Console DLL extracts to a distinct isolated directory.
+    let console = extract_builtin_dll_to(tmp.path(), BuiltinDllId::ClientConsole)
+        .expect("extract Client Console");
+    assert!(!console.cache_hit);
+    assert_ne!(console.path, eos_first.path);
     assert_eq!(
-        private_uri
-            .path
-            .file_name()
-            .and_then(std::ffi::OsStr::to_str),
-        Some(BUILTIN_EOS_FIX_FILE_NAME)
+        console.path.file_name().and_then(std::ffi::OsStr::to_str),
+        Some(BUILTIN_CLIENT_CONSOLE_FILE_NAME)
     );
 
     // Tamper with cached file -> must detect SHA-256 mismatch and re-extract cleanly.
-    fs::write(&standard_first.path, b"corrupted").expect("corrupt cached dll");
-    let standard_repaired =
-        extract_builtin_dll_to(tmp.path(), BuiltinDllId::EosFixPlanA).expect("repair Plan A");
-    assert!(!standard_repaired.cache_hit);
-    let repaired_bytes: Vec<u8> = fs::read(&standard_repaired.path).expect("read repaired dll");
-    assert_eq!(repaired_bytes, raw_standard);
+    fs::write(&eos_first.path, b"corrupted").expect("corrupt cached dll");
+    let eos_repaired =
+        extract_builtin_dll_to(tmp.path(), BuiltinDllId::EosFix).expect("repair EOS Fix");
+    assert!(!eos_repaired.cache_hit);
+    let repaired_bytes: Vec<u8> = fs::read(&eos_repaired.path).expect("read repaired dll");
+    assert_eq!(repaired_bytes, raw_eos);
 }
 
 #[test]
@@ -118,30 +114,30 @@ fn extract_enabled_builtin_dlls_preserves_canonical_injection_order() {
     let tmp: TempDirGuard = TempDirGuard::new("order");
 
     let all_three: BuiltinDllConfig = BuiltinDllConfig {
-        eos_fix_plan: BuiltinEosFixPlan::PlanA,
+        eos_fix: true,
         client_console: true,
         voice_chat: true,
     };
     let triple_result = extract_enabled_builtin_dlls_in(tmp.path(), &all_three)
-        .expect("extract Plan A + Console + Voice");
+        .expect("extract EOS Fix + Console + Voice");
     assert_eq!(triple_result.len(), 3);
-    assert_eq!(triple_result[0].id, BuiltinDllId::EosFixPlanA);
+    assert_eq!(triple_result[0].id, BuiltinDllId::EosFix);
     assert_eq!(triple_result[1].id, BuiltinDllId::ClientConsole);
     assert_eq!(triple_result[2].id, BuiltinDllId::VoiceClient);
 
     let default_pair: BuiltinDllConfig = BuiltinDllConfig::default();
     assert_eq!(
         selected_builtin_ids(&default_pair),
-        vec![BuiltinDllId::EosFixPlanB, BuiltinDllId::ClientConsole]
+        vec![BuiltinDllId::EosFix, BuiltinDllId::ClientConsole]
     );
     let pair_result = extract_enabled_builtin_dlls_in(tmp.path(), &default_pair)
-        .expect("extract default Plan B + Console");
+        .expect("extract default EOS Fix + Console");
     assert_eq!(pair_result.len(), 2);
-    assert_eq!(pair_result[0].id, BuiltinDllId::EosFixPlanB);
+    assert_eq!(pair_result[0].id, BuiltinDllId::EosFix);
     assert_eq!(pair_result[1].id, BuiltinDllId::ClientConsole);
 
     let disabled_cfg: BuiltinDllConfig = BuiltinDllConfig {
-        eos_fix_plan: BuiltinEosFixPlan::None,
+        eos_fix: false,
         client_console: false,
         voice_chat: false,
     };
@@ -180,12 +176,12 @@ fn short_sha256_prefix_handles_ascii_short_empty_and_multibyte_utf8() {
 fn extract_enabled_builtin_dlls_in_leaves_no_write_probe_residue() {
     let tmp: TempDirGuard = TempDirGuard::new("probe_cleanup");
     let cfg: BuiltinDllConfig = BuiltinDllConfig {
-        eos_fix_plan: BuiltinEosFixPlan::PlanB,
+        eos_fix: true,
         client_console: true,
         voice_chat: false,
     };
     let extracted = extract_enabled_builtin_dlls_in(tmp.path(), &cfg)
-        .expect("extract Plan B + Console into temp dir");
+        .expect("extract EOS Fix + Console into temp dir");
     assert_eq!(extracted.len(), 2);
 
     let leftover_probes: Vec<String> = fs::read_dir(tmp.path())

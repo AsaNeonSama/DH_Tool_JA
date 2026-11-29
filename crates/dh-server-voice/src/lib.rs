@@ -19,6 +19,6 @@ pub use patcher::{
 pub use relay::is_valid_server_uid;
 pub use structs::patch::{DetourError, HookInstallReport};
 pub use structs::relay::{
-    AlignedSockAddr, OutboundControlPacket, PeerEndpoint, RelayDispatch, RelayEngine,
+    AlignedSockAddr, OutboundControlPacket, PeerEndpoint, PeerKey, RelayDispatch, RelayEngine,
     SocketRelayState, TokenBucket, VoicePeerEntry,
 };

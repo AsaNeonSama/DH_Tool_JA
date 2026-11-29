@@ -29,6 +29,10 @@ use crate::structs::relay::{
 static FIRST_RECV_LOGGED: AtomicBool = AtomicBool::new(false);
 /// Ensures the first silently dropped unauthenticated DHV2 packet is logged at most once.
 static FIRST_UNAUTH_DROP_LOGGED: AtomicBool = AtomicBool::new(false);
+/// Ensures the first transmitted DHV2 control batch is logged at most once.
+static FIRST_CONTROL_SENT_LOGGED: AtomicBool = AtomicBool::new(false);
+/// Ensures the first relayed DHV2 voice frame is logged at most once.
+static FIRST_VOICE_RELAY_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// Transmits a raw UDP datagram over `raw_socket` to `target` via `WinSock` `sendto`.
 fn send_udp_packet(raw_socket: usize, target: PeerEndpoint, payload: &[u8]) {
@@ -218,6 +222,14 @@ unsafe fn hooked_recv_from_inner(
                     }
                 }
                 RelayDispatch::SendControl(packets) => {
+                    if is_logging_enabled()
+                        && !FIRST_CONTROL_SENT_LOGGED.swap(true, Ordering::AcqRel)
+                    {
+                        log_line(&format!(
+                            "first DHV2 control batch dispatched (count={}, raw_socket={raw_socket})",
+                            packets.len()
+                        ));
+                    }
                     for pkt in packets {
                         send_control_packet(raw_socket, &pkt);
                     }
@@ -226,6 +238,14 @@ unsafe fn hooked_recv_from_inner(
                     recipients,
                     control_packets,
                 } => {
+                    if is_logging_enabled()
+                        && !FIRST_VOICE_RELAY_LOGGED.swap(true, Ordering::AcqRel)
+                    {
+                        log_line(&format!(
+                            "first DHV2 VoiceFrame relayed (bytes={read_len}, recipients={}, raw_socket={raw_socket})",
+                            recipients.len()
+                        ));
+                    }
                     for recipient in recipients {
                         send_udp_packet(raw_socket, recipient, packet_mut);
                     }

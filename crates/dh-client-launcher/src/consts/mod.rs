@@ -4,3 +4,4 @@ pub mod config;
 pub mod discovery;
 pub mod events;
 pub mod messages;
+pub mod pak_mods;

@@ -1,7 +1,8 @@
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
@@ -9,22 +10,33 @@ use crate::builtin_dlls::builtin_dll_catalog;
 use crate::config::{evaluate_file_statuses, normalize_display_path, save_config_in};
 use crate::consts::app::{APP_LICENSE_TEXT, APP_LICENSE_URL, APP_VERSION};
 use crate::consts::config::EXE_FILE_EXTENSION;
-use crate::consts::events::{CATEGORY_SYS, LEVEL_OK};
+use crate::consts::events::{
+    CATEGORY_PAK, CATEGORY_SYS, EVENT_PAK_MOD_PROGRESS, LEVEL_ERR, LEVEL_INFO, LEVEL_OK, LEVEL_WARN,
+};
 use crate::consts::messages::{DIALOG_FILTER_EXE, DIALOG_TITLE_EXE};
 use crate::discovery::auto_detect_client_exe;
 use crate::launcher::{
     clear_buffered_logs, launch_client_process, lock_mutex_recover, make_log_event,
     record_and_emit_log, snapshot_buffered_logs, sync_running_game_state, terminate_client_process,
 };
+use crate::pak_mods::{
+    begin_pak_download_slot, delete_managed_pak_mod, download_and_install_pak_mod,
+    evaluate_pak_mods_overview, find_manifest_entry, is_pak_download_active,
+    open_managed_pak_folder, repair_pak_mod_signature, signal_cancel_pak_download,
+};
 use crate::structs::builtin_dlls::BuiltinDllMeta;
 use crate::structs::config::{FileStatuses, LauncherConfig};
 use crate::structs::discovery::AutoDetectResponse;
 use crate::structs::launcher::{LauncherLogEvent, ProcessSnapshot};
+use crate::structs::pak_mods::{
+    ActiveDownloadGuard, PakDownloadProgressEvent, PakModManifestEntry, PakModsOverview,
+    PakProgressCallback,
+};
 use crate::structs::state::{
     AppState, LaunchOutcome, LauncherStateResponse, LogBuffer, TrackedProcess,
 };
 
-/// Collects the complete UI state snapshot including config, file status, live process, and logs.
+/// Collects the complete UI state snapshot including config, file status, PAK MOD verification, live process, and logs.
 fn snapshot_state(
     app: Option<&AppHandle>,
     state: &AppState,
@@ -35,6 +47,7 @@ fn snapshot_state(
         sync_running_game_state(app, &state.tracked, &state.logs, &config.exe_path)?;
     let logs: Vec<LauncherLogEvent> = snapshot_buffered_logs(&state.logs);
     let builtin_meta: Vec<BuiltinDllMeta> = builtin_dll_catalog();
+    let pak_mods: PakModsOverview = evaluate_pak_mods_overview(&state.base_dir, &config.exe_path);
 
     Ok(LauncherStateResponse {
         config,
@@ -42,6 +55,7 @@ fn snapshot_state(
         process,
         logs,
         builtin_meta,
+        pak_mods,
         license_url: APP_LICENSE_URL.to_string(),
         version: APP_VERSION.to_string(),
     })
@@ -217,6 +231,234 @@ pub async fn get_process_status(
 #[tauri::command]
 pub async fn get_license_text() -> Result<String, String> {
     Ok(APP_LICENSE_TEXT.to_string())
+}
+
+/// Tauri command re-verifying all catalogued client PAK MODs under `~dh_tool_mods`.
+#[tauri::command]
+pub async fn get_pak_mods_status(state: State<'_, AppState>) -> Result<PakModsOverview, String> {
+    let inner: &AppState = state.inner();
+    let base_dir: PathBuf = inner.base_dir.clone();
+    let exe_path: String = lock_mutex_recover(&inner.config).exe_path.clone();
+    tokio::task::spawn_blocking(move || evaluate_pak_mods_overview(&base_dir, &exe_path))
+        .await
+        .map_err(|err: tokio::task::JoinError| format!("PAK MOD 検証タスクが中断されました: {err}"))
+}
+
+/// Tauri command downloading, SHA-512 verifying, and installing a catalogued PAK MOD from Google Drive.
+#[tauri::command]
+pub async fn download_pak_mod(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mod_id: String,
+) -> Result<PakModsOverview, String> {
+    let inner: &AppState = state.inner();
+    let entry: PakModManifestEntry = find_manifest_entry(&mod_id)?;
+    let (cancel_flag, download_guard): (Arc<AtomicBool>, ActiveDownloadGuard) =
+        begin_pak_download_slot(&inner.pak_downloads, &entry.id)?;
+
+    let base_dir: PathBuf = inner.base_dir.clone();
+    let exe_path: String = lock_mutex_recover(&inner.config).exe_path.clone();
+    let logs: LogBuffer = Arc::clone(&inner.logs);
+
+    record_and_emit_log(
+        &app,
+        &logs,
+        make_log_event(
+            LEVEL_INFO,
+            CATEGORY_PAK,
+            &entry.id,
+            format!(
+                "PAK MOD「{}」({}) のダウンロードを開始します...",
+                entry.name, entry.pak_filename
+            ),
+        ),
+    );
+
+    let emit_app: AppHandle = app.clone();
+    let on_progress: PakProgressCallback = Arc::new(move |ev: PakDownloadProgressEvent| {
+        let _ = emit_app.emit(EVENT_PAK_MOD_PROGRESS, ev);
+    });
+
+    let task_entry: PakModManifestEntry = entry.clone();
+    let task_base: PathBuf = base_dir.clone();
+    let task_exe: String = exe_path.clone();
+    let download_result: Result<u64, String> = tokio::task::spawn_blocking(move || {
+        let _guard: ActiveDownloadGuard = download_guard;
+        download_and_install_pak_mod(
+            &task_base,
+            &task_exe,
+            &task_entry,
+            &cancel_flag,
+            &on_progress,
+        )
+    })
+    .await
+    .map_err(|err: tokio::task::JoinError| {
+        format!("PAK MOD ダウンロードタスクが中断されました: {err}")
+    })?;
+
+    match download_result {
+        Ok(bytes) => {
+            record_and_emit_log(
+                &app,
+                &logs,
+                make_log_event(
+                    LEVEL_OK,
+                    CATEGORY_PAK,
+                    &entry.id,
+                    format!(
+                        "PAK MOD「{}」({}) の導入・SHA-512・公式署名検証が完了しました ({bytes} B)",
+                        entry.name, entry.pak_filename
+                    ),
+                ),
+            );
+            let overview: PakModsOverview = tokio::task::spawn_blocking(move || {
+                evaluate_pak_mods_overview(&base_dir, &exe_path)
+            })
+            .await
+            .map_err(|err: tokio::task::JoinError| {
+                format!("PAK MOD 再検証タスクが中断されました: {err}")
+            })?;
+            Ok(overview)
+        }
+        Err(err_msg) => {
+            let level: &str = if err_msg.contains("キャンセル") {
+                LEVEL_WARN
+            } else {
+                LEVEL_ERR
+            };
+            record_and_emit_log(
+                &app,
+                &logs,
+                make_log_event(level, CATEGORY_PAK, &entry.id, err_msg.clone()),
+            );
+            Err(err_msg)
+        }
+    }
+}
+
+/// Tauri command signaling cancellation of an active PAK MOD download.
+#[tauri::command]
+pub async fn cancel_pak_mod_download(
+    state: State<'_, AppState>,
+    mod_id: String,
+) -> Result<bool, String> {
+    Ok(signal_cancel_pak_download(
+        &state.inner().pak_downloads,
+        &mod_id,
+    ))
+}
+
+/// Tauri command locally repairing a verified PAK MOD's `.sig` file from official `DreadHunger-WindowsNoEditor.sig`.
+#[tauri::command]
+pub async fn repair_pak_mod_sig(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mod_id: String,
+) -> Result<PakModsOverview, String> {
+    let inner: &AppState = state.inner();
+    if is_pak_download_active(&inner.pak_downloads, &mod_id) {
+        return Err("ダウンロード実行中のため署名修復できません。".to_string());
+    }
+    let entry: PakModManifestEntry = find_manifest_entry(&mod_id)?;
+    let base_dir: PathBuf = inner.base_dir.clone();
+    let exe_path: String = lock_mutex_recover(&inner.config).exe_path.clone();
+    let logs: LogBuffer = Arc::clone(&inner.logs);
+
+    let repair_base: PathBuf = base_dir.clone();
+    let repair_exe: String = exe_path.clone();
+    let repair_entry: PakModManifestEntry = entry.clone();
+    let sig_path: PathBuf = tokio::task::spawn_blocking(move || {
+        repair_pak_mod_signature(&repair_base, &repair_exe, &repair_entry)
+    })
+    .await
+    .map_err(|err: tokio::task::JoinError| format!("署名修復タスクが中断されました: {err}"))??;
+
+    record_and_emit_log(
+        &app,
+        &logs,
+        make_log_event(
+            LEVEL_OK,
+            CATEGORY_PAK,
+            &entry.id,
+            format!(
+                "PAK MOD「{}」の公式署名ファイルを修復しました ({})",
+                entry.name,
+                sig_path.display()
+            ),
+        ),
+    );
+
+    tokio::task::spawn_blocking(move || evaluate_pak_mods_overview(&base_dir, &exe_path))
+        .await
+        .map_err(|err: tokio::task::JoinError| {
+            format!("PAK MOD 再検証タスクが中断されました: {err}")
+        })
+}
+
+/// Tauri command deleting a managed PAK MOD (`.pak` / `.sig` / `.part`) strictly inside `~dh_tool_mods`.
+#[tauri::command]
+pub async fn delete_pak_mod(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mod_id: String,
+) -> Result<PakModsOverview, String> {
+    let inner: &AppState = state.inner();
+    if is_pak_download_active(&inner.pak_downloads, &mod_id) {
+        return Err(
+            "ダウンロード実行中のため削除できません。先にキャンセルしてください。".to_string(),
+        );
+    }
+    let entry: PakModManifestEntry = find_manifest_entry(&mod_id)?;
+    let base_dir: PathBuf = inner.base_dir.clone();
+    let exe_path: String = lock_mutex_recover(&inner.config).exe_path.clone();
+    let logs: LogBuffer = Arc::clone(&inner.logs);
+
+    let del_base: PathBuf = base_dir.clone();
+    let del_exe: String = exe_path.clone();
+    let del_entry: PakModManifestEntry = entry.clone();
+    let removed: usize = tokio::task::spawn_blocking(move || {
+        delete_managed_pak_mod(&del_base, &del_exe, &del_entry)
+    })
+    .await
+    .map_err(|err: tokio::task::JoinError| {
+        format!("PAK MOD 削除タスクが中断されました: {err}")
+    })??;
+
+    record_and_emit_log(
+        &app,
+        &logs,
+        make_log_event(
+            LEVEL_WARN,
+            CATEGORY_PAK,
+            &entry.id,
+            format!(
+                "PAK MOD「{}」を削除しました ({removed} ファイル)",
+                entry.name
+            ),
+        ),
+    );
+
+    tokio::task::spawn_blocking(move || evaluate_pak_mods_overview(&base_dir, &exe_path))
+        .await
+        .map_err(|err: tokio::task::JoinError| {
+            format!("PAK MOD 再検証タスクが中断されました: {err}")
+        })
+}
+
+/// Tauri command opening the isolated `~dh_tool_mods` directory in Windows Explorer.
+#[tauri::command]
+pub async fn open_pak_mods_folder(state: State<'_, AppState>) -> Result<String, String> {
+    let inner: &AppState = state.inner();
+    let base_dir: PathBuf = inner.base_dir.clone();
+    let exe_path: String = lock_mutex_recover(&inner.config).exe_path.clone();
+    let opened: PathBuf =
+        tokio::task::spawn_blocking(move || open_managed_pak_folder(&base_dir, &exe_path))
+            .await
+            .map_err(|err: tokio::task::JoinError| {
+                format!("フォルダ起動タスクが中断されました: {err}")
+            })??;
+    Ok(opened.display().to_string())
 }
 
 /// Tauri command initiating frameless window dragging on single primary pointer press.

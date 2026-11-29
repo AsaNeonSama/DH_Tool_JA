@@ -83,6 +83,8 @@ pub struct TxCapturePipeline {
     pub opus_scratch: [u8; MAX_OPUS_PAYLOAD],
     /// Reusable `DHV2` wire packet scratch buffer (zero per-frame heap allocation).
     pub wire_scratch: [u8; MAX_PACKET_SIZE],
+    /// One-shot diagnostic logging bitmask (`TX_DIAG_*`).
+    pub diag_flags: u8,
 }
 
 /// Active match session state owned by the client voice engine while on a Dedicated Server.
@@ -95,4 +97,6 @@ pub struct ClientVoiceSession {
     pub last_hello_sent: Option<Instant>,
     /// Whether we have already logged the first `HelloAck` assignment for this match.
     pub logged_ack_slot: u16,
+    /// Whether the first outbound `DHV2::Hello` transmission has been logged for this match.
+    pub logged_first_hello: bool,
 }
