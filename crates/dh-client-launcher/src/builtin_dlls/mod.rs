@@ -207,8 +207,8 @@ fn ensure_writable_dir(dir: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Returns candidate cache directories for built-in client DLL extraction in priority order:
-/// 1. `%LOCALAPPDATA%\DH_TOOL_JA_ClientLauncher\builtin_dlls`
-/// 2. `%TEMP%\DH_TOOL_JA_ClientLauncher\builtin_dlls`
+/// 1. `%LOCALAPPDATA%\DH_ClientLauncher\builtin_dlls`
+/// 2. `%TEMP%\DH_ClientLauncher\builtin_dlls`
 /// 3. `<base_dir>\.dh_client_cache`
 #[must_use]
 pub fn builtin_cache_candidates(base_dir: &Path) -> Vec<PathBuf> {

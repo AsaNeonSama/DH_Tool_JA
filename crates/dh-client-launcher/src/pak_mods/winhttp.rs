@@ -1,6 +1,3 @@
-#[cfg(windows)]
-use std::collections::BTreeMap;
-
 #[cfg(not(windows))]
 use std::path::Path;
 #[cfg(not(windows))]
@@ -30,28 +27,8 @@ fn compute_percent(downloaded: u64, total: Option<u64>) -> Option<u8> {
     u8::try_from(scaled).ok()
 }
 
-/// Formats `Cookie: k1=v1; k2=v2` request header lines as UTF-16 (without trailing NUL).
-#[cfg(windows)]
-fn format_cookie_header_utf16(cookies: &BTreeMap<String, String>) -> Option<Vec<u16>> {
-    if cookies.is_empty() {
-        return None;
-    }
-    let mut header: String = String::from("Cookie: ");
-    for (idx, (k, v)) in cookies.iter().enumerate() {
-        if idx > 0 {
-            header.push_str("; ");
-        }
-        header.push_str(k);
-        header.push('=');
-        header.push_str(v);
-    }
-    header.push_str("\r\n");
-    Some(header.encode_utf16().collect())
-}
-
 #[cfg(windows)]
 mod win_impl {
-    use std::collections::BTreeMap;
     use std::ffi::c_void;
     use std::fs::File;
     use std::io::Write;
@@ -68,23 +45,19 @@ mod win_impl {
         WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
         WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
         WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE,
-        WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_SET_COOKIE,
-        WINHTTP_QUERY_STATUS_CODE,
+        WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
     };
     use windows_core::PCWSTR;
 
     use crate::consts::pak_mods::{
-        MAX_HTML_INTERSTITIAL_BYTES, MAX_HTTP_REDIRECTS, MAX_INTERSTITIAL_HOPS,
-        MAX_PAK_DOWNLOAD_BYTES, PAK_STREAM_BUFFER_SIZE, PROGRESS_EMIT_INTERVAL_MS,
-        PROGRESS_EMIT_MIN_BYTES, WINHTTP_CONNECT_TIMEOUT_MS, WINHTTP_RECEIVE_TIMEOUT_MS,
-        WINHTTP_RESOLVE_TIMEOUT_MS, WINHTTP_SEND_TIMEOUT_MS, WINHTTP_USER_AGENT,
+        MAX_HTTP_REDIRECTS, MAX_PAK_DOWNLOAD_BYTES, PAK_STREAM_BUFFER_SIZE,
+        PROGRESS_EMIT_INTERVAL_MS, PROGRESS_EMIT_MIN_BYTES, WINHTTP_CONNECT_TIMEOUT_MS,
+        WINHTTP_RECEIVE_TIMEOUT_MS, WINHTTP_RESOLVE_TIMEOUT_MS, WINHTTP_SEND_TIMEOUT_MS,
+        WINHTTP_USER_AGENT,
     };
-    use crate::pak_mods::gdrive::{
-        extract_cookie_pair, is_html_content_type, parse_gdrive_interstitial_form, parse_https_url,
-        resolve_redirect_url,
-    };
+    use crate::pak_mods::r2::{is_html_content_type, parse_https_url, resolve_redirect_url};
     use crate::pak_mods::verify::digest_to_hex;
-    use crate::pak_mods::winhttp::{compute_percent, format_cookie_header_utf16, to_wide_nul};
+    use crate::pak_mods::winhttp::{compute_percent, to_wide_nul};
     use crate::structs::pak_mods::{
         DownloadedPartOutcome, OwnedWinHttpHandle, PakDownloadProgressEvent, PakDownloadStage,
         PakProgressCallback, ParsedHttpsUrl,
@@ -241,64 +214,10 @@ mod win_impl {
         ))
     }
 
-    /// Collects all `Set-Cookie` response headers into `cookies` for redirect/interstitial hops.
-    fn collect_response_cookies(
-        request: &OwnedWinHttpHandle,
-        cookies: &mut BTreeMap<String, String>,
-    ) {
-        let mut index: u32 = 0;
-        for _ in 0..32 {
-            let Some(raw_header) =
-                query_header_string(request, WINHTTP_QUERY_SET_COOKIE, &mut index)
-            else {
-                break;
-            };
-            if let Some((name, value)) = extract_cookie_pair(&raw_header) {
-                let _ = cookies.insert(name, value);
-            }
-        }
-    }
-
-    /// Reads an HTML response body up to [`MAX_HTML_INTERSTITIAL_BYTES`] for interstitial parsing.
-    fn read_html_body(request: &OwnedWinHttpHandle, cancel: &AtomicBool) -> Result<String, String> {
-        let mut bytes: Vec<u8> = Vec::new();
-        let mut chunk: Vec<u8> = vec![0u8; 16_384];
-        loop {
-            if cancel.load(Ordering::Acquire) {
-                return Err("ダウンロードがキャンセルされました。".to_string());
-            }
-            let mut read_len: u32 = 0;
-            let to_read: u32 = u32::try_from(chunk.len()).unwrap_or(16_384);
-            // SAFETY: `chunk` holds at least `to_read` writable bytes; `request` is open and received.
-            unsafe {
-                WinHttpReadData(
-                    request.as_raw(),
-                    chunk.as_mut_ptr().cast::<c_void>(),
-                    to_read,
-                    &raw mut read_len,
-                )
-            }
-            .map_err(|err: windows_core::Error| format!("HTML 応答の読込に失敗しました: {err}"))?;
-            if read_len == 0 {
-                break;
-            }
-            let n: usize = usize::try_from(read_len).unwrap_or(0);
-            if bytes.len().saturating_add(n) > MAX_HTML_INTERSTITIAL_BYTES {
-                return Err(
-                    "Google Drive から想定外の大きな HTML ページを受信しました。".to_string(),
-                );
-            }
-            if let Some(slice) = chunk.get(..n) {
-                bytes.extend_from_slice(slice);
-            }
-        }
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    }
-
-    /// Streams a Google Drive HTTPS file into `part_path`, computing SHA-512 incrementally,
-    /// handling HTTPS redirects & virus-scan HTML confirmation interstitials, honoring `cancel`,
-    /// and emitting throttled live progress updates via `on_progress`.
-    pub fn download_gdrive_to_part(
+    /// Streams an HTTPS binary asset from the configured R2 endpoint into `part_path`, computing
+    /// SHA-512 incrementally, following HTTPS-only redirects, honoring `cancel`, and emitting
+    /// throttled live progress updates via `on_progress`.
+    pub fn download_https_to_part(
         mod_id: &str,
         initial_url: &str,
         part_path: &Path,
@@ -307,9 +226,7 @@ mod win_impl {
     ) -> Result<DownloadedPartOutcome, String> {
         let session: OwnedWinHttpHandle = open_winhttp_session()?;
         let mut current_url: String = initial_url.to_string();
-        let mut cookies: BTreeMap<String, String> = BTreeMap::new();
         let mut redirects: usize = 0;
-        let mut interstitials: usize = 0;
         let get_verb: Vec<u16> = to_wide_nul("GET");
 
         let (request, total_bytes): (OwnedWinHttpHandle, Option<u64>) = loop {
@@ -324,11 +241,7 @@ mod win_impl {
                 total_bytes: None,
                 percent: None,
                 speed_bps: 0,
-                message: if interstitials > 0 {
-                    "Google Drive 確認ページを通過して接続中...".to_string()
-                } else {
-                    "Google Drive へ接続中...".to_string()
-                },
+                message: "配布サーバーへ接続中...".to_string(),
             });
 
             let parsed: ParsedHttpsUrl = parse_https_url(&current_url)?;
@@ -359,7 +272,7 @@ mod win_impl {
                 return Err("HTTPS リクエストの作成に失敗しました。".to_string());
             };
 
-            // Handle redirects manually to enforce HTTPS-only, forward cookies, and check cancel.
+            // Handle redirects manually to enforce HTTPS-only targets and check cancel.
             let no_redirect: u32 = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
             // SAFETY: `req` is a valid request handle; `no_redirect` is a valid 4-byte option value.
             unsafe {
@@ -370,12 +283,12 @@ mod win_impl {
                 );
             }
 
-            let cookie_hdr: Option<Vec<u16>> = format_cookie_header_utf16(&cookies);
-            // SAFETY: `req` is valid; optional UTF-16 header slice stays alive across the call.
-            unsafe { WinHttpSendRequest(req.as_raw(), cookie_hdr.as_deref(), None, 0, 0, 0) }
-                .map_err(|err: windows_core::Error| {
-                    format!("Google Drive への接続・送信に失敗しました: {err}")
-                })?;
+            // SAFETY: `req` is a valid open request handle.
+            unsafe { WinHttpSendRequest(req.as_raw(), None, None, 0, 0, 0) }.map_err(
+                |err: windows_core::Error| {
+                    format!("配布サーバーへの接続・送信に失敗しました: {err}")
+                },
+            )?;
 
             if cancel.load(Ordering::Acquire) {
                 return Err("ダウンロードがキャンセルされました。".to_string());
@@ -384,11 +297,10 @@ mod win_impl {
             // SAFETY: `req` was successfully sent via `WinHttpSendRequest`.
             unsafe { WinHttpReceiveResponse(req.as_raw(), std::ptr::null_mut()) }.map_err(
                 |err: windows_core::Error| {
-                    format!("Google Drive からの応答待機に失敗しました: {err}")
+                    format!("配布サーバーからの応答待機に失敗しました: {err}")
                 },
             )?;
 
-            collect_response_cookies(&req, &mut cookies);
             let status: u32 = query_status_code(&req)?;
 
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -412,7 +324,7 @@ mod win_impl {
 
             if status != 200 {
                 return Err(format!(
-                    "Google Drive からエラー応答を受信しました (HTTP {status})。共有URLと公開設定を確認してください。"
+                    "配布サーバーからエラー応答を受信しました (HTTP {status})。しばらく時間を置いて再試行してください。"
                 ));
             }
 
@@ -422,18 +334,10 @@ mod win_impl {
                     .unwrap_or_default();
 
             if is_html_content_type(&content_type) {
-                if interstitials >= MAX_INTERSTITIAL_HOPS {
-                    return Err(
-                        "Google Drive の確認ページを通過できませんでした (HTML 応答が継続しています)。"
-                            .to_string(),
-                    );
-                }
-                let html: String = read_html_body(&req, cancel)?;
-                current_url = parse_gdrive_interstitial_form(&html)?;
-                interstitials += 1;
-                drop(req);
-                drop(conn);
-                continue;
+                return Err(
+                    "配布サーバーから想定外の HTML 応答を受信しました (PAK 本体ではありません)。"
+                        .to_string(),
+                );
             }
 
             let mut content_length_index: u32 = 0;
@@ -452,9 +356,8 @@ mod win_impl {
                 }
             }
 
-            // Keep `conn` alive? In WinHTTP, request handles hold an internal reference to their
-            // parent connection handle, so dropping `conn` after `req` creation is safe, and `session`
-            // remains alive until `download_gdrive_to_part` returns.
+            // In WinHTTP, request handles hold an internal reference to their parent connection
+            // handle, so dropping `conn` after `req` creation is safe while `session` stays alive.
             break (req, total);
         };
 
@@ -559,11 +462,11 @@ mod win_impl {
 }
 
 #[cfg(windows)]
-pub use win_impl::download_gdrive_to_part;
+pub use win_impl::download_https_to_part;
 
-/// Non-Windows compile stub for [`download_gdrive_to_part`].
+/// Non-Windows compile stub for [`download_https_to_part`].
 #[cfg(not(windows))]
-pub fn download_gdrive_to_part(
+pub fn download_https_to_part(
     _mod_id: &str,
     _initial_url: &str,
     _part_path: &Path,

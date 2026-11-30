@@ -84,7 +84,7 @@ pub struct LaunchSlotGuard {
     pub(crate) armed: bool,
 }
 
-/// RAII owner of the OS-wide single-instance application mutex (`Local\DH_TOOL_JA_ClientLauncher_AppInstance`).
+/// RAII owner of the OS-wide single-instance application mutex (`Local\DH_ClientLauncher_AppInstance`).
 /// Kept alive for the entire lifetime of `run()` so a second launcher process exits immediately.
 pub struct AppInstanceGuard {
     pub(crate) _handle: OwnedWin32Handle,
@@ -125,7 +125,8 @@ pub struct LauncherStateResponse {
     pub process: ProcessSnapshot,
     pub logs: Vec<LauncherLogEvent>,
     pub builtin_meta: Vec<BuiltinDllMeta>,
-    pub pak_mods: PakModsOverview,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pak_mods: Option<PakModsOverview>,
     pub license_url: String,
     pub version: String,
 }

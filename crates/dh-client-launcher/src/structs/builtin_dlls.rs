@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Identifiers for the 3 built-in client DLLs embedded directly into `DH_TOOL_JA_ClientLauncher.exe`.
+/// Identifiers for the 3 built-in client DLLs embedded directly into `DH_ClientLauncher.exe`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltinDllId {
     EosFix,

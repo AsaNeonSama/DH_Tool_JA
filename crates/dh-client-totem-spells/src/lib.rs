@@ -1,6 +1,6 @@
 //! Dread Hunger client custom totem spells companion DLL (`dh_client_totem_spells.dll`).
 //!
-//! Silently auto-injected by `DH_TOOL_JA_ClientLauncher.exe` when the `totem_spells` client PAK
+//! Silently auto-injected by `DH_ClientLauncher.exe` when the `totem_spells` client PAK
 //! is installed and verified, restricting client-side `TS_Transfer` (`エネルギー譲渡`) targeting
 //! exclusively to living Thrall teammates.
 

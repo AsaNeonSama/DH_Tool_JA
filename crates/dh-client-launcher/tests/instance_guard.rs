@@ -114,7 +114,7 @@ fn try_begin_launch_slot_blocks_concurrent_launch_and_alive_external_pid() {
 fn named_mutex_guard_blocks_second_holder_and_releases_cleanly_on_drop() {
     let seq: u64 = NEXT_MUTEX_SEQ.fetch_add(1, Ordering::Relaxed);
     let name: String = format!(
-        r"Local\DH_TOOL_JA_ClientLauncher_TestMutex_{}_{seq}",
+        r"Local\DH_ClientLauncher_TestMutex_{}_{seq}",
         std::process::id()
     );
 
@@ -185,7 +185,7 @@ fn reconcile_running_game_state_tracks_external_clears_exited_and_preserves_inje
 fn app_instance_guard_detects_duplicate_and_releases_on_drop() {
     let seq: u64 = NEXT_MUTEX_SEQ.fetch_add(1, Ordering::Relaxed);
     let name: String = format!(
-        r"Local\DH_TOOL_JA_ClientLauncher_AppTest_{}_{seq}",
+        r"Local\DH_ClientLauncher_AppTest_{}_{seq}",
         std::process::id()
     );
 
@@ -205,7 +205,7 @@ fn app_instance_guard_detects_duplicate_and_releases_on_drop() {
     drop(reacquired);
 
     assert!(!focus_existing_window(
-        "DH_TOOL_JA_ClientLauncher_Nonexistent_Window_Title_999999"
+        "DH_ClientLauncher_Nonexistent_Window_Title_999999"
     ));
 }
 

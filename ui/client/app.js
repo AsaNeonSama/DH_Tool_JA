@@ -1,5 +1,5 @@
 /**
- * @fileoverview DH_TOOL_JA_ClientLauncher フロントエンド制御スクリプト。
+ * @fileoverview DH_ClientLauncher フロントエンド制御スクリプト。
  * Tauri IPC を通じた設定永続化、内蔵 DLL トグル切替、ゲーム起動・強制終了、
  * リアルタイムログ表示およびライセンスモーダル制御を担う。
  */
@@ -36,8 +36,14 @@
       attentionCount: 0,
       mods: [],
     },
+    pakLoaded: false,
+    isVerifyingPaks: false,
+    pakVerifySeq: 0,
+    lastVerifiedExePath: null,
     pakProgress: {},
     pakBusy: {},
+    pakImageState: {},
+    pakImageCacheBust: 0,
     pendingDeleteMod: null,
     isDeletingPak: false,
     licenseUrl: "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE",
@@ -99,6 +105,11 @@
     pakDeleteSigFile: document.getElementById("pakDeleteSigFile"),
     pakDeleteCancelBtn: document.getElementById("pakDeleteCancelBtn"),
     pakDeleteConfirmBtn: document.getElementById("pakDeleteConfirmBtn"),
+    pakImageModalBackdrop: document.getElementById("pakImageModalBackdrop"),
+    pakImageCloseBtn: document.getElementById("pakImageCloseBtn"),
+    pakImageModalTitle: document.getElementById("pakImageModalTitle"),
+    pakImageModalImg: document.getElementById("pakImageModalImg"),
+    pakImageModalCaption: document.getElementById("pakImageModalCaption"),
     toastContainer: document.getElementById("toastContainer"),
   };
 
@@ -611,6 +622,38 @@
   }
 
   /**
+   * 3 つのネオブルータリズム方形ドットが跳ねるローディング要素を生成する。
+   * @param {"is-sm" | "is-lg" | ""} sizeClass サイズ修飾クラス
+   * @returns {HTMLSpanElement} 3 ドットローダー DOM
+   */
+  function createThreeDotLoader(sizeClass) {
+    const wrap = document.createElement("span");
+    wrap.className = sizeClass ? "pak-loading-dots " + sizeClass : "pak-loading-dots";
+    wrap.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 3; i++) {
+      wrap.appendChild(document.createElement("span"));
+    }
+    return wrap;
+  }
+
+  /**
+   * 指定要素へテキストと 3 ドットローディングアニメーションを安全に描画する。
+   * @param {HTMLElement | null} el 描画先要素
+   * @param {string} labelText 表示ラベル
+   * @param {"is-sm" | "is-lg" | ""} sizeClass ドットサイズ修飾クラス
+   */
+  function setLabelWithDots(el, labelText, sizeClass) {
+    if (!el) {
+      return;
+    }
+    el.textContent = "";
+    if (labelText) {
+      el.appendChild(document.createTextNode(labelText));
+    }
+    el.appendChild(createThreeDotLoader(sizeClass));
+  }
+
+  /**
    * MOD管理タブのバッジおよびヘッダー集計表示を更新する。
    */
   function renderPakTabBadge() {
@@ -637,12 +680,15 @@
     }
 
     if (els.tabPakModsBadge) {
-      els.tabPakModsBadge.classList.remove("is-attention", "is-downloading");
+      els.tabPakModsBadge.classList.remove("is-attention", "is-downloading", "is-verifying");
       if (activeProgress) {
         const pctLabel =
           typeof activeProgress.percent === "number" ? activeProgress.percent + "%" : "...";
         els.tabPakModsBadge.textContent = "DL中 " + pctLabel;
         els.tabPakModsBadge.classList.add("is-downloading");
+      } else if (state.isVerifyingPaks) {
+        els.tabPakModsBadge.classList.add("is-verifying");
+        setLabelWithDots(els.tabPakModsBadge, "検証中", "is-sm");
       } else if (attentionCount > 0) {
         els.tabPakModsBadge.textContent = "要確認 " + attentionCount + "件";
         els.tabPakModsBadge.classList.add("is-attention");
@@ -652,12 +698,185 @@
     }
 
     if (els.pakSummaryPill) {
-      if (attentionCount > 0) {
+      els.pakSummaryPill.classList.remove("is-verifying");
+      if (state.isVerifyingPaks) {
+        els.pakSummaryPill.classList.add("is-verifying");
+        setLabelWithDots(els.pakSummaryPill, "検証中", "is-sm");
+      } else if (attentionCount > 0) {
         els.pakSummaryPill.textContent = "要確認 " + attentionCount + "件";
       } else {
         els.pakSummaryPill.textContent = "検証済 " + verifiedCount + " / " + mods.length;
       }
     }
+
+    if (els.reverifyAllPaksBtn) {
+      els.reverifyAllPaksBtn.disabled = Boolean(state.isVerifyingPaks);
+      if (state.isVerifyingPaks) {
+        setLabelWithDots(els.reverifyAllPaksBtn, "検証中", "is-sm");
+      } else {
+        els.reverifyAllPaksBtn.textContent = "すべて再検証";
+      }
+    }
+  }
+
+  /**
+   * プレビュー画像未アップロード時・読込待機中に表示する Mock プレビュー要素を生成する。
+   * @param {{ name: string, imageFilename?: string, pakFilename: string }} mod MOD 状態項目
+   * @returns {HTMLDivElement} Mock プレビュー DOM
+   */
+  function createPakMockPreview(mod) {
+    const mock = document.createElement("div");
+    mock.className = "pak-thumb-mock";
+
+    const pill = document.createElement("span");
+    pill.className = "pak-thumb-mock-tag";
+    pill.textContent = "MOCK PREVIEW";
+
+    const svgNs = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNs, "svg");
+    svg.setAttribute("viewBox", "0 0 48 48");
+    svg.setAttribute("class", "pak-thumb-mock-svg");
+    svg.setAttribute("aria-hidden", "true");
+
+    const outerPoly = document.createElementNS(svgNs, "polygon");
+    outerPoly.setAttribute("points", "24,4 42,14 42,34 24,44 6,34 6,14");
+    outerPoly.setAttribute("fill", "rgba(11, 11, 16, 0.72)");
+    outerPoly.setAttribute("stroke", "#00e5ff");
+    outerPoly.setAttribute("stroke-width", "2.6");
+    svg.appendChild(outerPoly);
+
+    const innerTop = document.createElementNS(svgNs, "polyline");
+    innerTop.setAttribute("points", "6,14 24,24 42,14");
+    innerTop.setAttribute("fill", "none");
+    innerTop.setAttribute("stroke", "#ff2a85");
+    innerTop.setAttribute("stroke-width", "2.4");
+    svg.appendChild(innerTop);
+
+    const innerAxis = document.createElementNS(svgNs, "line");
+    innerAxis.setAttribute("x1", "24");
+    innerAxis.setAttribute("y1", "24");
+    innerAxis.setAttribute("x2", "24");
+    innerAxis.setAttribute("y2", "44");
+    innerAxis.setAttribute("stroke", "#ffe600");
+    innerAxis.setAttribute("stroke-width", "2.4");
+    svg.appendChild(innerAxis);
+
+    const label = document.createElement("span");
+    label.className = "pak-thumb-mock-label";
+    label.textContent = "R2 IMAGE";
+
+    const caption = document.createElement("span");
+    caption.className = "pak-thumb-mock-file";
+    const fileLabel = mod.imageFilename || mod.pakFilename;
+    caption.textContent = fileLabel;
+    caption.title = fileLabel;
+
+    mock.appendChild(pill);
+    mock.appendChild(svg);
+    mock.appendChild(label);
+    mock.appendChild(caption);
+    return mock;
+  }
+
+  /**
+   * 読込済みの MOD プレビュー画像を拡大モーダルで表示する。
+   * @param {{ name: string, imageFilename?: string }} mod 対象 MOD
+   * @param {string} src 表示する画像 URL
+   */
+  function openPakImageModal(mod, src) {
+    if (!els.pakImageModalBackdrop || !els.pakImageModalImg) {
+      return;
+    }
+    if (els.pakImageModalTitle) {
+      els.pakImageModalTitle.textContent = mod.name || "MOD プレビュー";
+    }
+    els.pakImageModalImg.src = src;
+    els.pakImageModalImg.alt = (mod.name || "MOD") + " プレビュー画像";
+    if (els.pakImageModalCaption) {
+      els.pakImageModalCaption.textContent = mod.imageFilename || src;
+    }
+    els.pakImageModalBackdrop.classList.add("is-open");
+    els.pakImageModalBackdrop.setAttribute("aria-hidden", "false");
+    if (els.pakImageCloseBtn) {
+      els.pakImageCloseBtn.focus();
+    }
+  }
+
+  /**
+   * MOD プレビュー拡大モーダルを閉じる。
+   */
+  function closePakImageModal() {
+    if (els.pakImageModalBackdrop) {
+      els.pakImageModalBackdrop.classList.remove("is-open");
+      els.pakImageModalBackdrop.setAttribute("aria-hidden", "true");
+    }
+  }
+
+  /**
+   * R2 上の同名プレビュー画像と Mock フォールバックを統合したメディア枠を生成する。
+   * @param {{ id: string, name: string, pakFilename: string, imageFilename?: string, imageUrl?: string | null }} mod MOD 状態項目
+   * @returns {HTMLDivElement} メディアサムネイル DOM
+   */
+  function createPakMediaSlot(mod) {
+    const media = document.createElement("div");
+    media.className = "pak-card-media";
+    media.appendChild(createPakMockPreview(mod));
+
+    const zoomHint = document.createElement("span");
+    zoomHint.className = "pak-thumb-zoom-hint";
+    zoomHint.textContent = "拡大";
+    zoomHint.setAttribute("aria-hidden", "true");
+    media.appendChild(zoomHint);
+
+    const baseUrl = typeof mod.imageUrl === "string" ? mod.imageUrl.trim() : "";
+    if (!baseUrl) {
+      return media;
+    }
+
+    const effectiveUrl =
+      state.pakImageCacheBust > 0
+        ? baseUrl + (baseUrl.indexOf("?") >= 0 ? "&" : "?") + "v=" + state.pakImageCacheBust
+        : baseUrl;
+    const cachedState = state.pakImageState[effectiveUrl];
+    if (cachedState === "error") {
+      return media;
+    }
+
+    const img = document.createElement("img");
+    img.className = "pak-card-thumb";
+    img.alt = mod.name + " プレビュー";
+    img.decoding = "async";
+    img.loading = "lazy";
+    img.draggable = false;
+
+    if (cachedState === "loaded") {
+      media.classList.add("is-loaded");
+    } else {
+      state.pakImageState[effectiveUrl] = "loading";
+    }
+
+    img.addEventListener("load", function () {
+      state.pakImageState[effectiveUrl] = "loaded";
+      media.classList.add("is-loaded");
+    });
+
+    img.addEventListener("error", function () {
+      state.pakImageState[effectiveUrl] = "error";
+      media.classList.remove("is-loaded");
+      if (img.parentNode === media) {
+        media.removeChild(img);
+      }
+    });
+
+    media.addEventListener("click", function () {
+      if (media.classList.contains("is-loaded")) {
+        openPakImageModal(mod, effectiveUrl);
+      }
+    });
+
+    img.src = effectiveUrl;
+    media.appendChild(img);
+    return media;
   }
 
   /**
@@ -674,9 +893,14 @@
     };
 
     if (els.pakManagedDirText) {
-      els.pakManagedDirText.textContent = overview.managedDir
-        ? overview.managedDir
-        : "ゲーム実行ファイル未検出 (「起動・設定」タブでパスを指定してください)";
+      if (overview.managedDir) {
+        els.pakManagedDirText.textContent = overview.managedDir;
+      } else if (state.isVerifyingPaks && !state.pakLoaded) {
+        setLabelWithDots(els.pakManagedDirText, "管理ディレクトリを確認中", "is-sm");
+      } else {
+        els.pakManagedDirText.textContent =
+          "ゲーム実行ファイル未検出 (「起動・設定」タブでパスを指定してください)";
+      }
     }
     if (els.openPakFolderBtn) {
       els.openPakFolderBtn.disabled = !overview.gameRootValid;
@@ -686,6 +910,36 @@
       return;
     }
     els.pakModList.textContent = "";
+
+    if (state.isVerifyingPaks && !state.pakLoaded) {
+      const loadingCard = document.createElement("div");
+      loadingCard.className = "pak-mod-loading";
+
+      const stripe = document.createElement("div");
+      stripe.className = "pak-card-stripe";
+      stripe.setAttribute("aria-hidden", "true");
+      loadingCard.appendChild(stripe);
+
+      const loadingInner = document.createElement("div");
+      loadingInner.className = "pak-mod-loading-inner";
+
+      loadingInner.appendChild(createThreeDotLoader("is-lg"));
+
+      const loadingTitle = document.createElement("div");
+      loadingTitle.className = "pak-mod-loading-title";
+      loadingTitle.textContent = "PAK MOD の SHA-512 検証中";
+      loadingInner.appendChild(loadingTitle);
+
+      const loadingSub = document.createElement("div");
+      loadingSub.className = "pak-mod-loading-sub";
+      loadingSub.textContent =
+        "~dh_tool_mods 内の PAK ファイルと公式署名をバックグラウンドで確認しています...";
+      loadingInner.appendChild(loadingSub);
+
+      loadingCard.appendChild(loadingInner);
+      els.pakModList.appendChild(loadingCard);
+      return;
+    }
 
     const mods = Array.isArray(overview.mods) ? overview.mods : [];
     if (mods.length === 0) {
@@ -716,6 +970,15 @@
       stripe.setAttribute("aria-hidden", "true");
       card.appendChild(stripe);
 
+      const body = document.createElement("div");
+      body.className = "pak-card-body";
+
+      const mediaSlot = createPakMediaSlot(mod);
+      body.appendChild(mediaSlot);
+
+      const mainCol = document.createElement("div");
+      mainCol.className = "pak-card-main";
+
       const header = document.createElement("div");
       header.className = "pak-card-header";
 
@@ -734,17 +997,25 @@
       titleGroup.appendChild(fileChip);
 
       const badge = document.createElement("span");
-      badge.className = "pak-status-badge badge-" + effectiveStatusClass;
-      badge.textContent = isDownloading ? "処理中..." : pakStatusLabel(mod.status);
+      if (isDownloading) {
+        badge.className = "pak-status-badge badge-downloading";
+        setLabelWithDots(badge, "処理中", "is-sm");
+      } else if (state.isVerifyingPaks) {
+        badge.className = "pak-status-badge badge-verifying";
+        setLabelWithDots(badge, "検証中", "is-sm");
+      } else {
+        badge.className = "pak-status-badge badge-" + effectiveStatusClass;
+        badge.textContent = pakStatusLabel(mod.status);
+      }
 
       header.appendChild(titleGroup);
       header.appendChild(badge);
-      card.appendChild(header);
+      mainCol.appendChild(header);
 
       const desc = document.createElement("p");
       desc.className = "pak-card-desc";
       desc.textContent = mod.description;
-      card.appendChild(desc);
+      mainCol.appendChild(desc);
 
       const metaRow = document.createElement("div");
       metaRow.className = "pak-meta-row";
@@ -762,7 +1033,10 @@
 
       metaRow.appendChild(hashEl);
       metaRow.appendChild(detailEl);
-      card.appendChild(metaRow);
+      mainCol.appendChild(metaRow);
+
+      body.appendChild(mainCol);
+      card.appendChild(body);
 
       if (progress && isDownloading) {
         const progBox = document.createElement("div");
@@ -853,7 +1127,7 @@
         }
         dlBtn.disabled = !overview.gameRootValid || !mod.downloadConfigured;
         if (!mod.downloadConfigured) {
-          dlBtn.title = "Google Drive 配布リンクが未設定です";
+          dlBtn.title = "R2 配布エンドポイントが未設定です";
         } else if (!overview.gameRootValid) {
           dlBtn.title = "ゲーム実行ファイルパスを先に設定してください";
         }
@@ -865,7 +1139,12 @@
         const reverifyBtn = document.createElement("button");
         reverifyBtn.type = "button";
         reverifyBtn.className = "nb-btn nb-btn-cyan";
-        reverifyBtn.textContent = "再検証";
+        reverifyBtn.disabled = Boolean(state.isVerifyingPaks);
+        if (state.isVerifyingPaks) {
+          setLabelWithDots(reverifyBtn, "検証中", "is-sm");
+        } else {
+          reverifyBtn.textContent = "再検証";
+        }
         reverifyBtn.addEventListener("click", function () {
           refreshPakModsStatus(true);
         });
@@ -898,8 +1177,23 @@
     if (!hasTauri()) {
       return;
     }
+    if (showDoneToast) {
+      state.pakImageState = {};
+      state.pakImageCacheBust += 1;
+    }
+    state.pakVerifySeq += 1;
+    const reqSeq = state.pakVerifySeq;
+    const targetExePath = state.config.exePath;
+    state.isVerifyingPaks = true;
+    renderPakModsSection();
     try {
       const overview = await invokeCmd("get_pak_mods_status");
+      if (reqSeq !== state.pakVerifySeq) {
+        return;
+      }
+      state.isVerifyingPaks = false;
+      state.pakLoaded = true;
+      state.lastVerifiedExePath = targetExePath;
       if (overview) {
         state.pakMods = overview;
         renderPakModsSection();
@@ -913,14 +1207,21 @@
             showToast("PAK MOD の SHA-512 再検証が完了しました。", "success");
           }
         }
+      } else {
+        renderPakModsSection();
       }
     } catch (err) {
+      if (reqSeq !== state.pakVerifySeq) {
+        return;
+      }
+      state.isVerifyingPaks = false;
+      renderPakModsSection();
       showToast("PAK MOD 検証エラー: " + String(err), "error");
     }
   }
 
   /**
-   * 指定された PAK MOD の Google Drive ダウンロード・SHA-512 検証・公式署名配置を実行する。
+   * 指定された PAK MOD の Cloudflare R2 ダウンロード・SHA-512 検証・公式署名配置を実行する。
    * @param {string} modId 対象 MOD 識別子
    */
   async function startPakModDownload(modId) {
@@ -935,7 +1236,7 @@
       totalBytes: null,
       percent: null,
       speedBps: 0,
-      message: "Google Drive へ接続中...",
+      message: "配布サーバーへ接続中...",
     };
     renderPakModsSection();
     try {
@@ -1128,6 +1429,7 @@
     }
     if (payload.pakMods) {
       state.pakMods = payload.pakMods;
+      state.pakLoaded = true;
     }
     if (payload.licenseUrl) {
       state.licenseUrl = payload.licenseUrl;
@@ -1140,7 +1442,7 @@
       state.logs = payload.logs.slice(-MAX_LOG_ENTRIES);
     }
     if (payload.version && els.footerVersion) {
-      els.footerVersion.textContent = "DH_TOOL_JA_ClientLauncher v" + payload.version;
+      els.footerVersion.textContent = "DH_ClientLauncher v" + payload.version;
     }
     renderAll();
   }
@@ -1218,6 +1520,9 @@
     try {
       const resp = await invokeCmd("save_config", { config: state.config });
       applyStatePayload(resp, false);
+      if (state.config.exePath !== state.lastVerifiedExePath) {
+        refreshPakModsStatus(false);
+      }
     } catch (err) {
       showToast("設定保存エラー: " + String(err), "error");
     }
@@ -1334,8 +1639,27 @@
       });
     }
 
+    if (els.pakImageCloseBtn) {
+      els.pakImageCloseBtn.addEventListener("click", closePakImageModal);
+    }
+
+    if (els.pakImageModalBackdrop) {
+      els.pakImageModalBackdrop.addEventListener("click", function (event) {
+        if (event.target === els.pakImageModalBackdrop) {
+          closePakImageModal();
+        }
+      });
+    }
+
     window.addEventListener("keydown", function (event) {
       if (event.key !== "Escape") {
+        return;
+      }
+      if (
+        els.pakImageModalBackdrop &&
+        els.pakImageModalBackdrop.classList.contains("is-open")
+      ) {
+        closePakImageModal();
         return;
       }
       if (
@@ -1454,6 +1778,7 @@
       try {
         const resp = await invokeCmd("refresh_file_statuses");
         applyStatePayload(resp, false);
+        refreshPakModsStatus(false);
         showToast("存在状態を更新しました。", "success");
       } catch (err) {
         showToast("状態確認エラー: " + String(err), "error");
@@ -1645,9 +1970,15 @@
         }
       });
 
+      state.isVerifyingPaks = true;
+      renderPakModsSection();
+
       const initial = await invokeCmd("get_initial_state");
       applyStatePayload(initial, true);
+      refreshPakModsStatus(false);
     } catch (err) {
+      state.isVerifyingPaks = false;
+      renderPakModsSection();
       showToast("初期化エラー: " + String(err), "error");
       pushLog({
         level: "ERR",

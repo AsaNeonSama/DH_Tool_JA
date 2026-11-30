@@ -9,4 +9,5 @@ launcher_config.json
 todo.md
 *.exe
 *.log
-
+r2_config.env
+/r2_cli/node_modules/

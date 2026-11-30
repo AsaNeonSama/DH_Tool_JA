@@ -320,32 +320,42 @@ pub async fn launch_client_process(
         dead_prev.detach().await;
     }
 
-    // 4. Verify installed managed PAK MODs under `~dh_tool_mods` (auto-repair missing/bad `.sig`,
-    //    block launch with clear Japanese guidance on SHA-512 mismatch, allow vanilla when absent)
+    // 4. Check installed managed PAK MODs under `~dh_tool_mods` off the async executor
+    //    (auto-repair missing/bad `.sig` without blocking launch on SHA-512 mismatch)
     //    and collect verified PAK MOD IDs to silently activate registered companion DLLs.
-    let pak_verify_outcome: PreLaunchPakVerifyOutcome =
-        match pre_launch_verify_pak_mods_detailed(&base_dir, &config.exe_path) {
-            Ok(outcome) => {
-                for notice in &outcome.repair_notices {
-                    record_and_emit_log(
-                        &app,
-                        &logs,
-                        make_log_event(LEVEL_OK, CATEGORY_PAK, "verify", notice.clone()),
-                    );
-                }
-                outcome
-            }
-            Err(err_msg) => {
+    let verify_base_dir: PathBuf = base_dir.clone();
+    let verify_exe_path: String = config.exe_path.clone();
+    let pak_verify_res: Result<PreLaunchPakVerifyOutcome, String> =
+        tokio::task::spawn_blocking(move || {
+            pre_launch_verify_pak_mods_detailed(&verify_base_dir, &verify_exe_path)
+        })
+        .await
+        .map_err(|err: tokio::task::JoinError| {
+            format!("PAK MOD 起動前検証タスクが中断されました: {err}")
+        })
+        .and_then(|inner: Result<PreLaunchPakVerifyOutcome, String>| inner);
+    let pak_verify_outcome: PreLaunchPakVerifyOutcome = match pak_verify_res {
+        Ok(outcome) => {
+            for notice in &outcome.repair_notices {
                 record_and_emit_log(
                     &app,
                     &logs,
-                    make_log_event(LEVEL_ERR, CATEGORY_PAK, "verify", err_msg.clone()),
+                    make_log_event(LEVEL_OK, CATEGORY_PAK, "verify", notice.clone()),
                 );
-                reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
-                slot_guard.disarm();
-                return Err(err_msg);
             }
-        };
+            outcome
+        }
+        Err(err_msg) => {
+            record_and_emit_log(
+                &app,
+                &logs,
+                make_log_event(LEVEL_ERR, CATEGORY_PAK, "verify", err_msg.clone()),
+            );
+            reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
+            slot_guard.disarm();
+            return Err(err_msg);
+        }
+    };
 
     let extracted_builtins: Vec<ExtractedBuiltinDll> =
         match extract_enabled_builtin_dlls(&base_dir, &config.builtin) {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DH_TOOL_JA_ClientLauncher — クライアントランチャー</title>
+  <title>DH_ClientLauncher — クライアントランチャー</title>
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,19 +14,19 @@
   <div id="wrapper">
     <div id="topNeonRibbon" class="neon-ribbon" aria-hidden="true"></div>
 
-    <!-- Frameless Draggable Header (matching DH_TOOL_JA_ServerLauncher) -->
+    <!-- Frameless Draggable Header (matching DH_ServerLauncher) -->
     <header id="appHeader" class="console-header">
       <div class="console-brand">
         <div class="brand-emblem-wrap">
           <div class="brand-emblem">
             <div class="brand-emblem-inner">
-              <img src="icon.png" alt="DH_TOOL_JA_ClientLauncher" draggable="false">
+              <img src="icon.png" alt="DH_ClientLauncher" draggable="false">
             </div>
           </div>
         </div>
         <div class="console-title-group">
           <span class="console-kicker">DH_TOOL_JA // CLIENT LAUNCHER</span>
-          <h1 class="console-title">DH_TOOL_JA_ClientLauncher</h1>
+          <h1 class="console-title">DH_ClientLauncher</h1>
         </div>
       </div>
 
@@ -44,7 +44,7 @@
       </div>
     </header>
 
-    <!-- 2-Tab Navigation (matching DH_TOOL_JA_ServerLauncher) -->
+    <!-- 2-Tab Navigation (matching DH_ServerLauncher) -->
     <nav class="nav-tabs" aria-label="メインナビゲーション">
       <div class="nav-tab-wrap is-active" data-tab-wrap="launch">
         <button type="button" class="nav-tab" data-tab="launch" aria-selected="true">
@@ -235,7 +235,7 @@
       </section>
     </main>
 
-    <!-- Ultra-Slim 1-Line Footer (1:1 parity with DH_TOOL_JA_ServerLauncher) -->
+    <!-- Ultra-Slim 1-Line Footer (1:1 parity with DH_ServerLauncher) -->
     <footer class="app-footer">
       <span class="footer-brand">
         <span class="fb-author">アサネオン</span>
@@ -244,7 +244,7 @@
       </span>
       <div class="footer-right">
         <button type="button" id="footerLicenseBtn" class="footer-license-btn" title="ライセンス情報を表示">LICENSE</button>
-        <span id="footerVersion" class="footer-version">DH_TOOL_JA_ClientLauncher v2.1.0</span>
+        <span id="footerVersion" class="footer-version">DH_ClientLauncher v2.1.0</span>
         <div class="footer-dots" aria-hidden="true">
           <span class="dot dot-b"></span>
           <span class="dot dot-g"></span>
@@ -256,7 +256,7 @@
     </footer>
   </div>
 
-  <!-- In-App Neo-Brutalist License Modal (1:1 parity with DH_TOOL_JA_ServerLauncher) -->
+  <!-- In-App Neo-Brutalist License Modal (1:1 parity with DH_ServerLauncher) -->
   <div id="licenseModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="licenseModalTitle" aria-hidden="true">
     <div class="nb-modal-shell">
       <div class="nb-modal-dialog">
@@ -302,6 +302,30 @@
               <button type="button" id="pakDeleteCancelBtn" class="nb-btn">キャンセル</button>
               <button type="button" id="pakDeleteConfirmBtn" class="nb-btn nb-btn-red">削除する</button>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Neo-Brutalist PAK MOD Preview Lightbox Modal -->
+  <div id="pakImageModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pakImageModalTitle" aria-hidden="true">
+    <div class="nb-modal-shell nb-modal-shell-preview">
+      <div class="nb-modal-dialog">
+        <div class="nb-modal-inner">
+          <div class="nb-modal-stripe" aria-hidden="true"></div>
+          <div class="nb-modal-header">
+            <div class="nb-modal-title-group">
+              <span class="nb-modal-kicker">PREVIEW</span>
+              <h2 id="pakImageModalTitle" class="nb-modal-title">MOD プレビュー</h2>
+            </div>
+            <button type="button" id="pakImageCloseBtn" class="win-ctrl-btn win-ctrl-close" title="閉じる" aria-label="閉じる">✕</button>
+          </div>
+          <div class="nb-modal-body nb-preview-body">
+            <div class="pak-lightbox-frame">
+              <img id="pakImageModalImg" class="pak-lightbox-img" alt="">
+            </div>
+            <div id="pakImageModalCaption" class="pak-lightbox-caption"></div>
           </div>
         </div>
       </div>

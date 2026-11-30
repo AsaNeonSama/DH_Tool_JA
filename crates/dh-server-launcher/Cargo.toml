@@ -13,7 +13,7 @@ name = "dh_server_launcher"
 path = "src/lib.rs"
 
 [[bin]]
-name = "DH_TOOL_JA_ServerLauncher"
+name = "DH_ServerLauncher"
 path = "src/main.rs"
 
 [dependencies]

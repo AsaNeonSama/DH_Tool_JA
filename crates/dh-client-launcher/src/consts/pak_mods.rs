@@ -10,7 +10,7 @@ pub const EMBEDDED_PAK_MANIFEST_JSON: &str = include_str!("../../pak_manifest.js
 /// Verified SHA-512 digest of the official vanilla `DreadHunger-WindowsNoEditor.sig`.
 pub const OFFICIAL_BASE_SIG_SHA512: &str = "5118022f304a23c1cb6d24d1be5703cdb32e9b843e9d997baf0ef722e71cb84b94004b380a65ef503797d732d9dc093575c05176f87f8b235b3fae8062665a3b";
 
-/// Isolated subdirectory under `DreadHunger\Content\Paks\` owned exclusively by `DH_TOOL_JA_ClientLauncher`.
+/// Isolated subdirectory under `DreadHunger\Content\Paks\` owned exclusively by `DH_ClientLauncher`.
 pub const MANAGED_PAK_MODS_DIR_NAME: &str = "~dh_tool_mods";
 
 /// Relative directory segments from `<GameRoot>` to UE4's `Paks` directory.
@@ -22,6 +22,12 @@ pub const PAK_FILE_EXTENSION: &str = "pak";
 /// Expected extension for UE4 `.sig` signature files.
 pub const SIG_FILE_EXTENSION: &str = "sig";
 
+/// Default file extension used when deriving a same-stem paired preview image for a `.pak`.
+pub const DEFAULT_MOD_IMAGE_EXTENSION: &str = "png";
+
+/// Allowed preview image file extensions served alongside `.pak` archives on R2.
+pub const ALLOWED_MOD_IMAGE_EXTENSIONS: [&str; 5] = ["png", "webp", "jpg", "jpeg", "avif"];
+
 /// Temporary suffix appended to `.pak` files while streaming downloads.
 pub const PART_FILE_SUFFIX: &str = ".part";
 
@@ -31,32 +37,20 @@ pub const SHA512_HEX_LEN: usize = 128;
 /// Streaming buffer size (64 KiB) used for disk SHA-512 hashing and HTTP downloads.
 pub const PAK_STREAM_BUFFER_SIZE: usize = 65_536;
 
-/// Canonical Google Drive direct-download endpoint base URL.
-pub const GDRIVE_DOWNLOAD_BASE_URL: &str = "https://drive.usercontent.google.com/download";
+/// Default Cloudflare R2 public endpoint base URL hosting client PAK MODs and paired preview images.
+pub const R2_DEFAULT_BASE_URL: &str = "https://dh.asashishi.jp";
 
 /// User-Agent header reported by the `WinHTTP` client downloader.
-pub const WINHTTP_USER_AGENT: &str = "DH_TOOL_JA_ClientLauncher/2.1";
+pub const WINHTTP_USER_AGENT: &str = "DH_ClientLauncher/2.1";
 
 /// Maximum HTTPS redirect hops followed during a single PAK download.
 pub const MAX_HTTP_REDIRECTS: usize = 10;
-
-/// Maximum Google Drive HTML virus-scan interstitial confirmations followed per download.
-pub const MAX_INTERSTITIAL_HOPS: usize = 2;
-
-/// Upper bound (512 KiB) for buffering a Google Drive HTML interstitial response body.
-pub const MAX_HTML_INTERSTITIAL_BYTES: usize = 524_288;
 
 /// Upper bound (4 GiB) for a single downloaded `.pak` file.
 pub const MAX_PAK_DOWNLOAD_BYTES: u64 = 4_294_967_296;
 
 /// Maximum ancestor levels inspected when resolving `<GameRoot>` from the configured `.exe`.
 pub const MAX_GAME_ROOT_ANCESTOR_DEPTH: usize = 4;
-
-/// Minimum length accepted for a Google Drive file identifier.
-pub const MIN_GDRIVE_ID_LEN: usize = 10;
-
-/// Maximum length accepted for a Google Drive file identifier.
-pub const MAX_GDRIVE_ID_LEN: usize = 128;
 
 /// `WinHTTP` DNS resolution timeout in milliseconds.
 pub const WINHTTP_RESOLVE_TIMEOUT_MS: i32 = 15_000;

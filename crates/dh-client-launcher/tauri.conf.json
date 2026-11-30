@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DH_TOOL_JA_ClientLauncher",
+  "productName": "DH_ClientLauncher",
   "version": "2.1.0",
   "identifier": "jp.asaneon.dh-client-launcher",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "DH_TOOL_JA_ClientLauncher — クライアントランチャー",
+        "title": "DH_ClientLauncher — クライアントランチャー",
         "width": 1100,
         "height": 720,
         "resizable": false,
@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: asset: https://asset.localhost; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: asset: https://asset.localhost https://dh.asashishi.jp; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

@@ -7,7 +7,7 @@ pub const EMBEDDED_CLIENT_CONSOLE_ZST: &[u8] =
 pub const EMBEDDED_VOICE_CLIENT_ZST: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/dh_voice_client.dll.zst"));
 
-pub const BUILTIN_CACHE_APP_DIR: &str = "DH_TOOL_JA_ClientLauncher";
+pub const BUILTIN_CACHE_APP_DIR: &str = "DH_ClientLauncher";
 pub const BUILTIN_CACHE_SUBDIR: &str = "builtin_dlls";
 pub const BUILTIN_CACHE_FALLBACK_DIR: &str = ".dh_client_cache";
 

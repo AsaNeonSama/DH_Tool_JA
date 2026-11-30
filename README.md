@@ -71,7 +71,7 @@
 
 ## <img src="./public/icons/package.svg" width="20" height="20" alt=""> 主な収録内容
 
-### <img src="./public/icons/client.svg" width="18" height="18" alt=""> `DH_TOOL_JA_ClientLauncher.exe`
+### <img src="./public/icons/client.svg" width="18" height="18" alt=""> `DH_ClientLauncher.exe`
 
 <table width="100%">
 <thead>
@@ -100,7 +100,7 @@
 </tbody>
 </table>
 
-### <img src="./public/icons/server.svg" width="18" height="18" alt=""> `DH_TOOL_JA_ServerLauncher.exe`
+### <img src="./public/icons/server.svg" width="18" height="18" alt=""> `DH_ServerLauncher.exe`
 
 <table width="100%">
 <thead>
@@ -120,7 +120,7 @@
   </tr>
   <tr>
     <td><img src="./public/icons/spell.svg" width="16" height="16" alt=""> <b>新スキルコンテンツ MOD</b></td>
-    <td><code>DH_TOOL_JA_ClientLauncher.exe</code> の「MOD管理」タブから導入できるクライアント PAK MOD と連携して動作する新スキルコンテンツ MOD。</td>
+    <td><code>DH_ClientLauncher.exe</code> の「MOD管理」タブから導入できるクライアント PAK MOD と連携して動作する新スキルコンテンツ MOD。</td>
   </tr>
   <tr>
     <td><img src="./public/icons/shield.svg" width="16" height="16" alt=""> <b>デフォルト読み込み MOD</b></td>
@@ -160,30 +160,30 @@
 <tbody>
   <tr>
     <td><b>1. 配布物の取得</b></td>
-    <td><code>DH_TOOL_JA_ServerLauncher.exe</code><br><code>DH_TOOL_JA_ClientLauncher.exe</code></td>
-    <td><a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases">Releases</a> から <code>DH_TOOL_JA_ServerLauncher.exe</code> と <code>DH_TOOL_JA_ClientLauncher.exe</code> の2ファイルを直接ダウンロードします（ZIP 展開不要）。</td>
+    <td><code>DH_ServerLauncher.exe</code><br><code>DH_ClientLauncher.exe</code></td>
+    <td><a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases">Releases</a> から <code>DH_ServerLauncher.exe</code> と <code>DH_ClientLauncher.exe</code> の2ファイルを直接ダウンロードします（ZIP 展開不要）。</td>
   </tr>
   <tr>
     <td><b>2. クライアント起動</b></td>
-    <td><code>DH_TOOL_JA_ClientLauncher.exe</code></td>
+    <td><code>DH_ClientLauncher.exe</code></td>
     <td><code>Dread Hunger</code> のゲームルートディレクトリに配置して起動します。</td>
   </tr>
   <tr>
     <td><b>3. サーバー起動</b></td>
-    <td><code>DH_TOOL_JA_ServerLauncher.exe</code></td>
+    <td><code>DH_ServerLauncher.exe</code></td>
     <td><code>Dread Hunger\WindowsServer</code> に配置して起動します。</td>
   </tr>
   <tr>
     <td><b>4. 新スキル MOD</b><br><sub>（使用する場合）</sub></td>
-    <td><code>DH_TOOL_JA_ClientLauncher.exe</code><br><sub>「MOD管理」タブ</sub></td>
-    <td>クライアント用の <code>.pak</code> / <code>.sig</code> を手動配置する必要はありません。<code>DH_TOOL_JA_ClientLauncher.exe</code> の「MOD管理」タブからワンクリックでダウンロードすると、<code>DreadHunger\Content\Paks\~dh_tool_mods</code> へ自動配置・SHA-512 検証・内蔵公式署名の自動生成が行われます。サーバー側は <code>DH_TOOL_JA_ServerLauncher.exe</code> から対応する MOD を有効にしてください。</td>
+    <td><code>DH_ClientLauncher.exe</code><br><sub>「MOD管理」タブ</sub></td>
+    <td>クライアント用の <code>.pak</code> / <code>.sig</code> を手動配置する必要はありません。<code>DH_ClientLauncher.exe</code> の「MOD管理」タブからワンクリックでダウンロードすると、<code>DreadHunger\Content\Paks\~dh_tool_mods</code> へ自動配置・SHA-512 検証・内蔵公式署名の自動生成が行われます。サーバー側は <code>DH_ServerLauncher.exe</code> から対応する MOD を有効にしてください。</td>
   </tr>
 </tbody>
 </table>
 
 > [!TIP]
-> - **Hamachi を利用する場合**：[Hamachi](https://www.vpn.net/) を使用してプレイする場合、`DH_TOOL_JA_ServerLauncher.exe` でサーバーを起動した後、自身に割り当てられた Hamachi のプライベート仮想ネットワーク IP（通常は `25.x.x.x`）と、`DH_TOOL_JA_ServerLauncher.exe` に表示されたポートを、ゲーム内の出航で組み合わせて入力し、ゲームへ接続してください。
-> - **Discord のゲーム誤検出について**：実行ファイル名を `*Launcher.exe` 形式（`DH_TOOL_JA_ClientLauncher.exe` / `DH_TOOL_JA_ServerLauncher.exe`）に統一しているため、`steamapps\common\Dread Hunger\` 配下に配置しても Discord の標準ランチャー除外ルールでゲーム本体として誤検出されません。旧バージョンから移行して Discord に履歴が残っている場合は、「ユーザー設定 → アクティビティ設定 → 登録済みのゲーム」から古いランチャー項目を削除してください。
+> - **Hamachi を利用する場合**：[Hamachi](https://www.vpn.net/) を使用してプレイする場合、`DH_ServerLauncher.exe` でサーバーを起動した後、自身に割り当てられた Hamachi のプライベート仮想ネットワーク IP（通常は `25.x.x.x`）と、`DH_ServerLauncher.exe` に表示されたポートを、ゲーム内の出航で組み合わせて入力し、ゲームへ接続してください。
+> - **Discord のゲーム誤検出について**：実行ファイル名を `*Launcher.exe` 形式（`DH_ClientLauncher.exe` / `DH_ServerLauncher.exe`）に統一しているため、`steamapps\common\Dread Hunger\` 配下に配置しても Discord の標準ランチャー除外ルールでゲーム本体として誤検出されません。旧バージョンから移行して Discord に履歴が残っている場合は、「ユーザー設定 → アクティビティ設定 → 登録済みのゲーム」から古いランチャー項目を削除してください。
 
 <p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 

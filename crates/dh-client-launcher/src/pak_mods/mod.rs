@@ -1,6 +1,6 @@
 pub mod companions;
-pub mod gdrive;
 pub mod paths;
+pub mod r2;
 pub mod verify;
 pub mod winhttp;
 
@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, MutexGuard};
 
-use crate::consts::pak_mods::{EMBEDDED_PAK_MANIFEST_JSON, PART_FILE_SUFFIX};
+use crate::consts::pak_mods::{EMBEDDED_PAK_MANIFEST_JSON, PART_FILE_SUFFIX, R2_DEFAULT_BASE_URL};
 use crate::launcher::lock_mutex_recover;
-use crate::pak_mods::gdrive::build_gdrive_download_url;
 use crate::pak_mods::paths::{
     managed_file_path, resolve_pak_paths, sig_filename_for_pak, validate_safe_pak_filename,
 };
+use crate::pak_mods::r2::build_r2_pak_download_url;
 use crate::pak_mods::verify::{
     install_verified_sig_for_pak, is_valid_sha512_hex, pre_launch_verify_entries,
     pre_launch_verify_entries_detailed, verify_manifest_entries,
@@ -30,13 +30,13 @@ pub use companions::{
     extract_active_pak_companions, extract_active_pak_companions_in, extract_pak_companion_dll_to,
     pak_companion_registry, resolve_active_pak_companions,
 };
-pub use gdrive::{
-    build_gdrive_download_url as parse_gdrive_download_url, extract_gdrive_file_id,
-    parse_gdrive_interstitial_form, parse_https_url, resolve_redirect_url,
-};
 pub use paths::{
     managed_file_path as resolve_managed_file_path, resolve_pak_paths as resolve_client_pak_paths,
     sig_filename_for_pak as derive_sig_filename, validate_safe_pak_filename as check_pak_filename,
+};
+pub use r2::{
+    build_r2_mod_image_url, build_r2_pak_download_url as parse_r2_pak_download_url,
+    normalize_r2_base_url, parse_https_url, resolve_mod_image_filename, resolve_redirect_url,
 };
 pub use verify::{
     install_verified_sig_for_pak as install_official_sig_for_pak,
@@ -56,30 +56,46 @@ impl Drop for ActiveDownloadGuard {
     }
 }
 
-/// Parses the compile-time embedded `pak_manifest.json` catalog.
+/// Parses the complete compile-time embedded `pak_manifest.json` catalog (including `r2_base_url`).
+pub fn load_embedded_manifest_file() -> Result<PakManifestFile, String> {
+    serde_json::from_str(EMBEDDED_PAK_MANIFEST_JSON).map_err(|err: serde_json::Error| {
+        format!("内蔵 PAK マニフェストの解析に失敗しました: {err}")
+    })
+}
+
+/// Parses the compile-time embedded `pak_manifest.json` catalog entries.
 pub fn load_embedded_manifest() -> Result<Vec<PakModManifestEntry>, String> {
-    let manifest: PakManifestFile =
-        serde_json::from_str(EMBEDDED_PAK_MANIFEST_JSON).map_err(|err: serde_json::Error| {
-            format!("内蔵 PAK マニフェストの解析に失敗しました: {err}")
-        })?;
-    Ok(manifest.mods)
+    Ok(load_embedded_manifest_file()?.mods)
+}
+
+/// Looks up the R2 endpoint base URL and a single manifest entry by `mod_id`.
+pub fn find_manifest_entry_with_base(
+    mod_id: &str,
+) -> Result<(String, PakModManifestEntry), String> {
+    let manifest: PakManifestFile = load_embedded_manifest_file()?;
+    let entry: PakModManifestEntry = manifest
+        .mods
+        .into_iter()
+        .find(|item: &PakModManifestEntry| item.id == mod_id)
+        .ok_or_else(|| format!("指定された PAK MOD ({mod_id}) はマニフェストに存在しません。"))?;
+    Ok((manifest.r2_base_url, entry))
 }
 
 /// Looks up a single manifest entry by `mod_id`.
 pub fn find_manifest_entry(mod_id: &str) -> Result<PakModManifestEntry, String> {
-    let entries: Vec<PakModManifestEntry> = load_embedded_manifest()?;
-    entries
-        .into_iter()
-        .find(|entry: &PakModManifestEntry| entry.id == mod_id)
-        .ok_or_else(|| format!("指定された PAK MOD ({mod_id}) はマニフェストに存在しません。"))
+    let (_base_url, entry): (String, PakModManifestEntry) = find_manifest_entry_with_base(mod_id)?;
+    Ok(entry)
 }
 
 /// Evaluates SHA-512 & `.sig` integrity for all catalogued client PAK MODs under `~dh_tool_mods`.
 #[must_use]
 pub fn evaluate_pak_mods_overview(base_dir: &Path, configured_exe_path: &str) -> PakModsOverview {
-    let entries: Vec<PakModManifestEntry> = load_embedded_manifest().unwrap_or_default();
+    let manifest: PakManifestFile = load_embedded_manifest_file().unwrap_or(PakManifestFile {
+        r2_base_url: R2_DEFAULT_BASE_URL.to_string(),
+        mods: Vec::new(),
+    });
     let paths: Option<ResolvedPakPaths> = resolve_pak_paths(base_dir, configured_exe_path).ok();
-    verify_manifest_entries(&entries, paths.as_ref())
+    verify_manifest_entries(&manifest.r2_base_url, &manifest.mods, paths.as_ref())
 }
 
 /// Runs the pre-launch PAK MOD verification gate for `configured_exe_path`, returning both
@@ -148,13 +164,15 @@ pub fn is_pak_download_active(downloads: &ActivePakDownloads, mod_id: &str) -> b
     guard.contains_key(mod_id)
 }
 
-/// Downloads a catalogued PAK MOD from Google Drive into `~dh_tool_mods\<pak>.part`,
-/// verifies streaming SHA-512 against the embedded manifest, atomically promotes `.part` -> `.pak`,
-/// and copies/verifies the paired `.sig` strictly from local official `DreadHunger-WindowsNoEditor.sig`.
+/// Downloads a catalogued PAK MOD from the configured Cloudflare R2 endpoint into
+/// `~dh_tool_mods\<pak>.part`, verifies streaming SHA-512 against the embedded manifest,
+/// atomically promotes `.part` -> `.pak`, and installs/verifies the paired `.sig` strictly from
+/// the embedded official `DreadHunger-WindowsNoEditor.sig`.
 #[cfg(windows)]
 pub fn download_and_install_pak_mod(
     base_dir: &Path,
     configured_exe_path: &str,
+    r2_base_url: &str,
     entry: &PakModManifestEntry,
     cancel: &AtomicBool,
     on_progress: &PakProgressCallback,
@@ -169,7 +187,7 @@ pub fn download_and_install_pak_mod(
         ));
     }
 
-    let download_url: String = build_gdrive_download_url(&entry.google_drive_url)?;
+    let download_url: String = build_r2_pak_download_url(r2_base_url, valid_pak_name)?;
     let paths: ResolvedPakPaths = resolve_pak_paths(base_dir, configured_exe_path)?;
     // Verify the compile-time embedded official `.sig` before starting network transfer.
     verify_embedded_official_sig()?;
@@ -187,7 +205,7 @@ pub fn download_and_install_pak_mod(
     let _ = fs::remove_file(&part_path);
     let mut part_guard: TempFileGuard = TempFileGuard::new(part_path.clone());
 
-    let downloaded: DownloadedPartOutcome = match winhttp::download_gdrive_to_part(
+    let downloaded: DownloadedPartOutcome = match winhttp::download_https_to_part(
         &entry.id,
         &download_url,
         &part_path,
@@ -298,12 +316,13 @@ pub fn download_and_install_pak_mod(
 pub fn download_and_install_pak_mod(
     _base_dir: &Path,
     _configured_exe_path: &str,
+    r2_base_url: &str,
     entry: &PakModManifestEntry,
     cancel: &AtomicBool,
     on_progress: &PakProgressCallback,
 ) -> Result<u64, String> {
     let _ = (
-        build_gdrive_download_url(&entry.google_drive_url),
+        build_r2_pak_download_url(r2_base_url, &entry.pak_filename),
         validate_safe_pak_filename(&entry.pak_filename),
         sig_filename_for_pak(&entry.pak_filename),
         is_valid_sha512_hex(&entry.sha512),
@@ -319,7 +338,7 @@ pub fn download_and_install_pak_mod(
             speed_bps: 0,
             message: String::new(),
         },
-        winhttp::download_gdrive_to_part(&entry.id, "", Path::new(""), cancel, on_progress),
+        winhttp::download_https_to_part(&entry.id, "", Path::new(""), cancel, on_progress),
     );
     Err("クライアント PAK MOD ダウンロードは Windows 環境でのみ利用可能です。".to_string())
 }

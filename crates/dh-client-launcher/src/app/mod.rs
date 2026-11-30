@@ -121,7 +121,7 @@ pub fn run() -> Result<(), String> {
             LEVEL_INFO,
             CATEGORY_SYS,
             "launcher",
-            "DH_TOOL_JA_ClientLauncher の初期化が完了しました。",
+            "DH_ClientLauncher の初期化が完了しました。",
         ),
     );
 
@@ -189,7 +189,5 @@ pub fn run() -> Result<(), String> {
             commands::window_close,
         ])
         .run(tauri::generate_context!())
-        .map_err(|err: tauri::Error| {
-            format!("DH_TOOL_JA_ClientLauncher の起動に失敗しました: {err}")
-        })
+        .map_err(|err: tauri::Error| format!("DH_ClientLauncher の起動に失敗しました: {err}"))
 }

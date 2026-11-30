@@ -227,7 +227,7 @@ fn embedded_license_text_is_present() {
     assert!(APP_LICENSE_TEXT.contains("日本語"));
     assert_eq!(
         MAIN_WINDOW_TITLE,
-        "DH_TOOL_JA_ClientLauncher — クライアントランチャー"
+        "DH_ClientLauncher — クライアントランチャー"
     );
     assert!(!MAIN_WINDOW_TITLE.contains("Dread Hunger"));
 }

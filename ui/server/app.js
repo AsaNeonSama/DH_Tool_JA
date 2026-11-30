@@ -1,5 +1,5 @@
 /**
- * @file DH_TOOL_JA_ServerLauncher デスクトップ GUI フロントエンド制御スクリプト。
+ * @file DH_ServerLauncher デスクトップ GUI フロントエンド制御スクリプト。
  * 管理者コンソール送信、試合・MOD 設定、サーバー監視、基本設定の各タブと
  * Tauri v2 IPC およびリアルタイムイベント購読を管理する。
  */
@@ -2342,7 +2342,7 @@
       state.serverLogs = snap.serverLogs || [];
 
       if (snap.appVersion) {
-        byId("footerVersion").textContent = "DH_TOOL_JA_ServerLauncher v" + snap.appVersion;
+        byId("footerVersion").textContent = "DH_ServerLauncher v" + snap.appVersion;
       }
 
       const draft = snap.uiDraft;

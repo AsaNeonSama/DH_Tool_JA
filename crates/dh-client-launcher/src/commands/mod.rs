@@ -21,8 +21,9 @@ use crate::launcher::{
 };
 use crate::pak_mods::{
     begin_pak_download_slot, delete_managed_pak_mod, download_and_install_pak_mod,
-    evaluate_pak_mods_overview, find_manifest_entry, is_pak_download_active,
-    open_managed_pak_folder, repair_pak_mod_signature, signal_cancel_pak_download,
+    evaluate_pak_mods_overview, find_manifest_entry, find_manifest_entry_with_base,
+    is_pak_download_active, open_managed_pak_folder, repair_pak_mod_signature,
+    signal_cancel_pak_download,
 };
 use crate::structs::builtin_dlls::BuiltinDllMeta;
 use crate::structs::config::{FileStatuses, LauncherConfig};
@@ -36,7 +37,8 @@ use crate::structs::state::{
     AppState, LaunchOutcome, LauncherStateResponse, LogBuffer, TrackedProcess,
 };
 
-/// Collects the complete UI state snapshot including config, file status, PAK MOD verification, live process, and logs.
+/// Collects the immediate UI state snapshot (config, file status, live process, logs, built-ins)
+/// without blocking on heavy PAK SHA-512 hashing (evaluated asynchronously via `get_pak_mods_status`).
 fn snapshot_state(
     app: Option<&AppHandle>,
     state: &AppState,
@@ -47,7 +49,6 @@ fn snapshot_state(
         sync_running_game_state(app, &state.tracked, &state.logs, &config.exe_path)?;
     let logs: Vec<LauncherLogEvent> = snapshot_buffered_logs(&state.logs);
     let builtin_meta: Vec<BuiltinDllMeta> = builtin_dll_catalog();
-    let pak_mods: PakModsOverview = evaluate_pak_mods_overview(&state.base_dir, &config.exe_path);
 
     Ok(LauncherStateResponse {
         config,
@@ -55,7 +56,7 @@ fn snapshot_state(
         process,
         logs,
         builtin_meta,
-        pak_mods,
+        pak_mods: None,
         license_url: APP_LICENSE_URL.to_string(),
         version: APP_VERSION.to_string(),
     })
@@ -244,7 +245,7 @@ pub async fn get_pak_mods_status(state: State<'_, AppState>) -> Result<PakModsOv
         .map_err(|err: tokio::task::JoinError| format!("PAK MOD 検証タスクが中断されました: {err}"))
 }
 
-/// Tauri command downloading, SHA-512 verifying, and installing a catalogued PAK MOD from Google Drive.
+/// Tauri command downloading, SHA-512 verifying, and installing a catalogued PAK MOD from Cloudflare R2.
 #[tauri::command]
 pub async fn download_pak_mod(
     app: AppHandle,
@@ -252,7 +253,8 @@ pub async fn download_pak_mod(
     mod_id: String,
 ) -> Result<PakModsOverview, String> {
     let inner: &AppState = state.inner();
-    let entry: PakModManifestEntry = find_manifest_entry(&mod_id)?;
+    let (r2_base_url, entry): (String, PakModManifestEntry) =
+        find_manifest_entry_with_base(&mod_id)?;
     let (cancel_flag, download_guard): (Arc<AtomicBool>, ActiveDownloadGuard) =
         begin_pak_download_slot(&inner.pak_downloads, &entry.id)?;
 
@@ -287,6 +289,7 @@ pub async fn download_pak_mod(
         download_and_install_pak_mod(
             &task_base,
             &task_exe,
+            &r2_base_url,
             &task_entry,
             &cancel_flag,
             &on_progress,

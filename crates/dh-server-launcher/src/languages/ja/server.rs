@@ -58,7 +58,7 @@ pub fn render(msg: &ServerMsg<'_>) -> String {
             patch_names,
         } => {
             format!(
-                "=== DH_TOOL_JA_ServerLauncher Patch Runtime Log ({timestamp} / Port: {port}) ===\nPatches: {patch_names}\n"
+                "=== DH_ServerLauncher Patch Runtime Log ({timestamp} / Port: {port}) ===\nPatches: {patch_names}\n"
             )
         }
         ServerMsg::RoundLaunchHeader { round, port } => {

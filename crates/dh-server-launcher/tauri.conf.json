@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DH_TOOL_JA_ServerLauncher",
+  "productName": "DH_ServerLauncher",
   "version": "2.1.0",
   "identifier": "jp.asaneon.dh-server-launcher",
   "build": {
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "DH_TOOL_JA_ServerLauncher — サーバーランチャー",
+        "title": "DH_ServerLauncher — サーバーランチャー",
         "width": 1100,
         "height": 720,
         "minWidth": 1100,

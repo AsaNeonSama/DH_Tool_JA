@@ -4,14 +4,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use dh_client_launcher::consts::pak_mods::{
     MANAGED_PAK_MODS_DIR_NAME, OFFICIAL_BASE_SIG_SHA512, OFFICIAL_SIG_EMBEDDED_LEN,
-    OFFICIAL_SIG_IS_COMPRESSED, OFFICIAL_SIG_RAW_LEN,
-};
-use dh_client_launcher::pak_mods::gdrive::{
-    build_gdrive_download_url, extract_cookie_pair, extract_gdrive_file_id, is_html_content_type,
-    parse_gdrive_interstitial_form, parse_https_url, resolve_redirect_url,
+    OFFICIAL_SIG_IS_COMPRESSED, OFFICIAL_SIG_RAW_LEN, R2_DEFAULT_BASE_URL,
 };
 use dh_client_launcher::pak_mods::paths::{
     managed_file_path, resolve_pak_paths, sig_filename_for_pak, validate_safe_pak_filename,
+};
+use dh_client_launcher::pak_mods::r2::{
+    build_r2_mod_image_url, build_r2_pak_download_url, is_html_content_type, normalize_r2_base_url,
+    parse_https_url, resolve_mod_image_filename, resolve_redirect_url,
 };
 use dh_client_launcher::pak_mods::verify::{
     install_verified_sig_for_pak, is_valid_sha512_hex, load_embedded_official_sig_bytes,
@@ -19,11 +19,11 @@ use dh_client_launcher::pak_mods::verify::{
     verify_manifest_entries,
 };
 use dh_client_launcher::pak_mods::{
-    delete_managed_pak_mod, download_and_install_pak_mod, load_embedded_manifest,
+    delete_managed_pak_mod, download_and_install_pak_mod, load_embedded_manifest_file,
 };
 use dh_client_launcher::structs::pak_mods::{
-    PakDownloadProgressEvent, PakModManifestEntry, PakModStatusKind, PakModsOverview,
-    PakProgressCallback, ParsedHttpsUrl, ResolvedPakPaths,
+    PakDownloadProgressEvent, PakManifestFile, PakModManifestEntry, PakModStatusKind,
+    PakModsOverview, PakProgressCallback, ParsedHttpsUrl, ResolvedPakPaths,
 };
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
@@ -88,15 +88,21 @@ fn sample_official_sig_bytes() -> Vec<u8> {
 
 #[test]
 fn embedded_pak_manifest_is_valid_and_matches_staged_totem_spells_pak_sha512() {
-    let entries: Vec<PakModManifestEntry> =
-        load_embedded_manifest().expect("embedded manifest must parse");
-    assert_ne!(entries.len(), 0);
+    let manifest: PakManifestFile =
+        load_embedded_manifest_file().expect("embedded manifest must parse");
+    assert_eq!(manifest.r2_base_url, R2_DEFAULT_BASE_URL);
+    assert_ne!(manifest.mods.len(), 0);
 
-    let totem: &PakModManifestEntry = entries
+    let totem: &PakModManifestEntry = manifest
+        .mods
         .iter()
         .find(|e| e.id == "totem_spells")
         .expect("totem_spells entry must exist");
     assert_eq!(totem.pak_filename, "DH_TotemSpells_Client_p.pak");
+    assert_eq!(
+        totem.image_filename.as_deref(),
+        Some("DH_TotemSpells_Client_p.jpg")
+    );
     for spell_name in [
         "爆弾ネズミ",
         "船体爆破",
@@ -110,8 +116,21 @@ fn embedded_pak_manifest_is_valid_and_matches_staged_totem_spells_pak_sha512() {
         );
     }
     assert_eq!(
-        extract_gdrive_file_id(&totem.google_drive_url).expect("totem_spells gdrive url valid"),
-        "1-wQ6IwBz2677D16pY8Vh_SXdFTqaid_m"
+        build_r2_pak_download_url(&manifest.r2_base_url, &totem.pak_filename)
+            .expect("totem_spells r2 pak url valid"),
+        "https://dh.asashishi.jp/DH_TotemSpells_Client_p.pak"
+    );
+    assert_eq!(
+        build_r2_mod_image_url(
+            &manifest.r2_base_url,
+            &totem.pak_filename,
+            totem.image_filename.as_deref()
+        )
+        .expect("totem_spells r2 image url valid"),
+        (
+            "DH_TotemSpells_Client_p.jpg".to_string(),
+            "https://dh.asashishi.jp/DH_TotemSpells_Client_p.jpg".to_string()
+        )
     );
     assert!(is_valid_sha512_hex(&totem.sha512));
     assert!(validate_safe_pak_filename(&totem.pak_filename).is_ok());
@@ -128,6 +147,36 @@ fn embedded_pak_manifest_is_valid_and_matches_staged_totem_spells_pak_sha512() {
     let actual_pak_sha: String = sha512_file_hex(&staged_pak).expect("hash staged pak");
     assert_eq!(totem.sha512, actual_pak_sha);
 
+    let old_expanse: &PakModManifestEntry = manifest
+        .mods
+        .iter()
+        .find(|e| e.id == "old_expanse")
+        .expect("old_expanse entry must exist");
+    assert_eq!(old_expanse.pak_filename, "Old_Expanse_p.pak");
+    assert_eq!(
+        old_expanse.image_filename.as_deref(),
+        Some("Old_Expanse_p.jpg")
+    );
+    assert_eq!(
+        build_r2_pak_download_url(&manifest.r2_base_url, &old_expanse.pak_filename)
+            .expect("old_expanse r2 pak url valid"),
+        "https://dh.asashishi.jp/Old_Expanse_p.pak"
+    );
+    assert_eq!(
+        build_r2_mod_image_url(
+            &manifest.r2_base_url,
+            &old_expanse.pak_filename,
+            old_expanse.image_filename.as_deref()
+        )
+        .expect("old_expanse r2 image url valid"),
+        (
+            "Old_Expanse_p.jpg".to_string(),
+            "https://dh.asashishi.jp/Old_Expanse_p.jpg".to_string()
+        )
+    );
+    assert!(is_valid_sha512_hex(&old_expanse.sha512));
+    assert!(validate_safe_pak_filename(&old_expanse.pak_filename).is_ok());
+
     let official_sig: Vec<u8> = sample_official_sig_bytes();
     assert_eq!(sha512_bytes_hex(&official_sig), OFFICIAL_BASE_SIG_SHA512);
     assert!(verify_embedded_official_sig().is_ok());
@@ -142,84 +191,73 @@ fn embedded_pak_manifest_is_valid_and_matches_staged_totem_spells_pak_sha512() {
 }
 
 #[test]
-fn gdrive_url_parser_supports_all_share_formats_and_rejects_invalid_hosts() {
-    let id: &str = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345";
-    let expected: String =
-        format!("https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t");
-
-    let variants: [&str; 6] = [
-        &format!("https://drive.google.com/file/d/{id}/view?usp=sharing"),
-        &format!("https://drive.google.com/file/d/{id}/edit?usp=drive_link"),
-        &format!("https://drive.google.com/open?id={id}"),
-        &format!("https://drive.google.com/uc?export=download&id={id}"),
-        &format!("https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t"),
-        id,
-    ];
-    for raw in variants {
-        assert_eq!(extract_gdrive_file_id(raw).expect("extract id"), id);
-        assert_eq!(build_gdrive_download_url(raw).expect("build url"), expected);
-    }
-
-    assert!(extract_gdrive_file_id("").is_err());
-    assert!(extract_gdrive_file_id("short").is_err());
-    assert!(
-        extract_gdrive_file_id("https://example.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz").is_err()
+fn r2_url_builder_validates_endpoints_pak_and_paired_image_filenames() {
+    assert_eq!(
+        normalize_r2_base_url("https://dh.asashishi.jp/").expect("normalize trailing slash"),
+        "https://dh.asashishi.jp"
     );
-    assert!(
-        extract_gdrive_file_id("ftp://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz")
-            .is_err()
+    assert_eq!(
+        normalize_r2_base_url("https://dh.asashishi.jp/paks/").expect("normalize subpath"),
+        "https://dh.asashishi.jp/paks"
     );
+    assert!(normalize_r2_base_url("").is_err());
+    assert!(normalize_r2_base_url("http://dh.asashishi.jp").is_err());
+    assert!(normalize_r2_base_url("https://dh.asashishi.jp/?foo=1").is_err());
+    assert!(normalize_r2_base_url("https://user@dh.asashishi.jp").is_err());
+
+    assert_eq!(
+        build_r2_pak_download_url("https://dh.asashishi.jp/", "DH_TotemSpells_Client_p.pak")
+            .expect("build pak url"),
+        "https://dh.asashishi.jp/DH_TotemSpells_Client_p.pak"
+    );
+    assert!(build_r2_pak_download_url("https://dh.asashishi.jp/", "../escape.pak").is_err());
+    assert!(build_r2_pak_download_url("https://dh.asashishi.jp/", "bad name.pak").is_err());
+
+    // Omitting `image_filename` automatically derives `<pak_stem>.png`.
+    assert_eq!(
+        resolve_mod_image_filename("DH_TotemSpells_Client_p.pak", None).expect("default png"),
+        "DH_TotemSpells_Client_p.png"
+    );
+    assert_eq!(
+        build_r2_mod_image_url(
+            "https://dh.asashishi.jp/",
+            "DH_TotemSpells_Client_p.pak",
+            Some("DH_TotemSpells_Client_p.webp")
+        )
+        .expect("configured webp"),
+        (
+            "DH_TotemSpells_Client_p.webp".to_string(),
+            "https://dh.asashishi.jp/DH_TotemSpells_Client_p.webp".to_string()
+        )
+    );
+    assert!(resolve_mod_image_filename("DH_TotemSpells_Client_p.pak", Some("bad.svg")).is_err());
+    assert!(resolve_mod_image_filename("DH_TotemSpells_Client_p.pak", Some("../x.png")).is_err());
 }
 
 #[test]
-fn gdrive_interstitial_form_parser_extracts_hidden_params_and_rejects_error_pages() {
-    let html: &str = r#"<!DOCTYPE html>
-<html><body>
-<form id="download-form" action="https://drive.usercontent.google.com/download" method="get">
-  <input type="submit" id="uc-download-link" value="Download anyway">
-  <input type="hidden" name="id" value="1AbCdEfGhIjKlMnOpQrStUvWxYz012345">
-  <input type="hidden" name="export" value="download">
-  <input type="hidden" name="confirm" value="t">
-  <input type="hidden" name="uuid" value="9f8e7d6c-1234-5678-90ab-cdef12345678">
-  <input type="hidden" name="at" value="APZUnTU_abc+123/456:1700000000">
-</form>
-</body></html>"#;
-
-    let follow_url: String =
-        parse_gdrive_interstitial_form(html).expect("parse virus scan interstitial");
-    assert!(follow_url.starts_with("https://drive.usercontent.google.com/download?"));
-    assert!(follow_url.contains("id=1AbCdEfGhIjKlMnOpQrStUvWxYz012345"));
-    assert!(follow_url.contains("export=download"));
-    assert!(follow_url.contains("confirm=t"));
-    assert!(follow_url.contains("uuid=9f8e7d6c-1234-5678-90ab-cdef12345678"));
-    assert!(follow_url.contains("at=APZUnTU_abc%2B123%2F456%3A1700000000"));
-
+fn https_url_parser_and_redirect_resolver_enforce_https_only() {
     assert!(is_html_content_type("text/html; charset=utf-8"));
     assert!(!is_html_content_type("application/octet-stream"));
 
-    let quota_html: &str = "<html><body>Sorry, too many users have viewed or downloaded this file recently (quota exceeded).</body></html>";
-    let quota_err: String =
-        parse_gdrive_interstitial_form(quota_html).expect_err("quota html must be rejected");
-    assert!(quota_err.contains("上限"));
-
-    let login_html: &str =
-        "<html><body><a href='https://accounts.google.com/ServiceLogin'>Sign in</a></body></html>";
-    let login_err: String =
-        parse_gdrive_interstitial_form(login_html).expect_err("login wall must be rejected");
-    assert!(login_err.contains("一般公開"));
-
     let base: ParsedHttpsUrl =
-        parse_https_url("https://drive.google.com/uc?id=abc").expect("parse https");
-    assert_eq!(
-        resolve_redirect_url(&base, "/download?id=abc&confirm=t").expect("relative redirect"),
-        "https://drive.google.com/download?id=abc&confirm=t"
-    );
-    assert!(resolve_redirect_url(&base, "http://drive.google.com/insecure").is_err());
+        parse_https_url("https://dh.asashishi.jp/DH_TotemSpells_Client_p.pak")
+            .expect("parse https");
+    assert_eq!(base.host, "dh.asashishi.jp");
+    assert_eq!(base.port, 443);
+    assert_eq!(base.path_and_query, "/DH_TotemSpells_Client_p.pak");
 
     assert_eq!(
-        extract_cookie_pair("NID=511=xyz; Path=/; HttpOnly"),
-        Some(("NID".to_string(), "511=xyz".to_string()))
+        resolve_redirect_url(&base, "/mirror/DH_TotemSpells_Client_p.pak")
+            .expect("relative redirect"),
+        "https://dh.asashishi.jp/mirror/DH_TotemSpells_Client_p.pak"
     );
+    assert_eq!(
+        resolve_redirect_url(&base, "https://cdn.asashishi.jp/file.pak")
+            .expect("absolute https redirect"),
+        "https://cdn.asashishi.jp/file.pak"
+    );
+    assert!(resolve_redirect_url(&base, "http://dh.asashishi.jp/insecure.pak").is_err());
+    assert!(parse_https_url("http://dh.asashishi.jp/DH_TotemSpells_Client_p.pak").is_err());
 }
 
 #[test]
@@ -297,20 +335,32 @@ fn verify_embedded_sig_generation_pre_launch_gate_and_isolated_delete_work_witho
         name: "テストMOD".to_string(),
         description: "テスト用".to_string(),
         pak_filename: "DH_TestMod_p.pak".to_string(),
-        google_drive_url: "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view"
-            .to_string(),
+        image_filename: None,
         sha512: expected_sha512,
     };
 
-    // 1. Not installed -> vanilla launch allowed, status is NotInstalled, embedded sig valid.
-    let overview_empty: PakModsOverview =
-        verify_manifest_entries(std::slice::from_ref(&entry), Some(&paths));
+    // 1. Not installed -> vanilla launch allowed, status is NotInstalled, embedded sig valid,
+    //    and R2 paired image & download URLs are derived cleanly.
+    let overview_empty: PakModsOverview = verify_manifest_entries(
+        R2_DEFAULT_BASE_URL,
+        std::slice::from_ref(&entry),
+        Some(&paths),
+    );
     assert!(overview_empty.game_root_valid);
     assert!(overview_empty.base_sig_valid);
     assert_eq!(overview_empty.attention_count, 0);
     assert_eq!(
         overview_empty.mods[0].status,
         PakModStatusKind::NotInstalled
+    );
+    assert_eq!(overview_empty.mods[0].image_filename, "DH_TestMod_p.png");
+    assert_eq!(
+        overview_empty.mods[0].image_url.as_deref(),
+        Some("https://dh.asashishi.jp/DH_TestMod_p.png")
+    );
+    assert_eq!(
+        overview_empty.mods[0].download_url.as_deref(),
+        Some("https://dh.asashishi.jp/DH_TestMod_p.pak")
     );
     let vanilla_notices: Vec<String> =
         pre_launch_verify_entries(std::slice::from_ref(&entry), Some(&paths))
@@ -322,8 +372,11 @@ fn verify_embedded_sig_generation_pre_launch_gate_and_isolated_delete_work_witho
     let managed_sig: PathBuf = paths.managed_dir.join("DH_TestMod_p.sig");
     write_bytes(&managed_pak, pak_payload);
 
-    let overview_sig_missing: PakModsOverview =
-        verify_manifest_entries(std::slice::from_ref(&entry), Some(&paths));
+    let overview_sig_missing: PakModsOverview = verify_manifest_entries(
+        R2_DEFAULT_BASE_URL,
+        std::slice::from_ref(&entry),
+        Some(&paths),
+    );
     assert_eq!(overview_sig_missing.attention_count, 1);
     assert_eq!(
         overview_sig_missing.mods[0].status,
@@ -351,22 +404,32 @@ fn verify_embedded_sig_generation_pre_launch_gate_and_isolated_delete_work_witho
     );
     assert!(!paths.managed_dir.join("DH_TestMod_p.sig.part").exists());
 
-    let overview_ok: PakModsOverview =
-        verify_manifest_entries(std::slice::from_ref(&entry), Some(&paths));
+    let overview_ok: PakModsOverview = verify_manifest_entries(
+        R2_DEFAULT_BASE_URL,
+        std::slice::from_ref(&entry),
+        Some(&paths),
+    );
     assert_eq!(overview_ok.attention_count, 0);
     assert_eq!(overview_ok.mods[0].status, PakModStatusKind::Verified);
 
-    // 3. Corrupt PAK -> status HashMismatch AND pre-launch blocks game startup!
+    // 3. Mismatched/custom PAK -> MOD tab surfaces HashMismatch, but pre-launch NEVER blocks startup
+    //    (and skips adding the unverified mod ID to verified_mod_ids for companion DLLs).
     write_bytes(&managed_pak, b"CORRUPTED_OR_OUTDATED_PAK");
-    let overview_bad: PakModsOverview =
-        verify_manifest_entries(std::slice::from_ref(&entry), Some(&paths));
+    let overview_bad: PakModsOverview = verify_manifest_entries(
+        R2_DEFAULT_BASE_URL,
+        std::slice::from_ref(&entry),
+        Some(&paths),
+    );
     assert_eq!(overview_bad.attention_count, 1);
     assert_eq!(overview_bad.mods[0].status, PakModStatusKind::HashMismatch);
 
-    let launch_err: String = pre_launch_verify_entries(std::slice::from_ref(&entry), Some(&paths))
-        .expect_err("corrupt managed pak must block launch");
-    assert!(launch_err.contains("SHA-512"));
-    assert!(launch_err.contains("MOD管理"));
+    let mismatch_outcome =
+        dh_client_launcher::pak_mods::verify::pre_launch_verify_entries_detailed(
+            std::slice::from_ref(&entry),
+            Some(&paths),
+        )
+        .expect("mismatched managed pak must not block launch");
+    assert_eq!(mismatch_outcome.verified_mod_ids, Vec::<String>::new());
 
     // 4. Delete managed PAK -> removes ONLY ~dh_tool_mods files, leaving ~mods untouched!
     let removed: usize = delete_managed_pak_mod(
@@ -456,8 +519,7 @@ fn generic_pak_companion_registry_activates_and_verifies_sha512_only_when_pak_is
         name: "カスタムスペル".to_string(),
         description: "テスト".to_string(),
         pak_filename: "DH_TotemSpells_Client_p.pak".to_string(),
-        google_drive_url: "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view"
-            .to_string(),
+        image_filename: Some("DH_TotemSpells_Client_p.png".to_string()),
         sha512: sha512_bytes_hex(pak_bytes),
     };
 
@@ -475,15 +537,15 @@ fn generic_pak_companion_registry_activates_and_verifies_sha512_only_when_pak_is
 }
 
 #[test]
-#[ignore = "live network test against Google Drive; run with --ignored --nocapture"]
-fn live_gdrive_download_and_install_totem_spells_end_to_end() {
+#[ignore = "live network test against Cloudflare R2; run with --ignored --nocapture"]
+fn live_r2_download_and_install_totem_spells_end_to_end() {
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex};
 
-    use dh_client_launcher::pak_mods::winhttp::download_gdrive_to_part;
-    use dh_client_launcher::pak_mods::{evaluate_pak_mods_overview, find_manifest_entry};
+    use dh_client_launcher::pak_mods::winhttp::download_https_to_part;
+    use dh_client_launcher::pak_mods::{evaluate_pak_mods_overview, find_manifest_entry_with_base};
 
-    let tmp: TempDirGuard = TempDirGuard::new("live_gdrive");
+    let tmp: TempDirGuard = TempDirGuard::new("live_r2");
     let game_root: PathBuf = tmp.path().join("Game");
     let shipping_exe: PathBuf = game_root
         .join("DreadHunger")
@@ -494,10 +556,10 @@ fn live_gdrive_download_and_install_totem_spells_end_to_end() {
     write_bytes(&shipping_exe, b"MZ");
     fs::create_dir_all(&paks_dir).expect("create paks dir");
 
-    let entry: PakModManifestEntry =
-        find_manifest_entry("totem_spells").expect("totem_spells in embedded manifest");
+    let (r2_base_url, entry): (String, PakModManifestEntry) =
+        find_manifest_entry_with_base("totem_spells").expect("totem_spells in embedded manifest");
     let direct_url: String =
-        build_gdrive_download_url(&entry.google_drive_url).expect("build direct url");
+        build_r2_pak_download_url(&r2_base_url, &entry.pak_filename).expect("build direct r2 url");
     let probe_part: PathBuf = tmp.path().join("probe.pak.part");
     let cancel: AtomicBool = AtomicBool::new(false);
     let events: Arc<Mutex<Vec<PakDownloadProgressEvent>>> = Arc::new(Mutex::new(Vec::new()));
@@ -508,14 +570,15 @@ fn live_gdrive_download_and_install_totem_spells_end_to_end() {
         }
     });
 
-    let probe = download_gdrive_to_part(&entry.id, &direct_url, &probe_part, &cancel, &on_progress)
-        .expect("live WinHTTP Google Drive download must succeed");
+    let probe = download_https_to_part(&entry.id, &direct_url, &probe_part, &cancel, &on_progress)
+        .expect("live WinHTTP Cloudflare R2 download must succeed");
     assert_eq!(probe.sha512_hex, entry.sha512);
 
     // Full end-to-end download -> SHA-512 verify -> embedded `.sig` write -> startup verify.
     let installed_bytes: u64 = download_and_install_pak_mod(
         &game_root,
         "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
+        &r2_base_url,
         &entry,
         &cancel,
         &on_progress,

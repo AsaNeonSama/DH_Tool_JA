@@ -42,8 +42,8 @@ fn target_process_name_matching_is_case_insensitive_and_strict() {
     assert!(!is_target_process_path(
         "DreadHungerServer-Win64-Shipping.exe"
     ));
-    assert!(!is_target_process_path("DH_TOOL_JA_ServerLauncher.exe"));
-    assert!(!is_target_process_path("DH_TOOL_JA_ClientLauncher.exe"));
+    assert!(!is_target_process_path("DH_ServerLauncher.exe"));
+    assert!(!is_target_process_path("DH_ClientLauncher.exe"));
     assert!(!is_target_process_path("notepad.exe"));
     assert!(!is_target_process_path(""));
 }

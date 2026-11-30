@@ -51,8 +51,8 @@ fn matches_only_shipping_client_executable_name() {
     assert!(!is_target_process_path(
         "DreadHungerServer-Win64-Shipping.exe"
     ));
-    assert!(!is_target_process_path("DH_TOOL_JA_ClientLauncher.exe"));
-    assert!(!is_target_process_path("DH_TOOL_JA_ServerLauncher.exe"));
+    assert!(!is_target_process_path("DH_ClientLauncher.exe"));
+    assert!(!is_target_process_path("DH_ServerLauncher.exe"));
 }
 
 #[test]

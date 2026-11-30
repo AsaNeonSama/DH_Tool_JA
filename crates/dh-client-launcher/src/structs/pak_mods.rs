@@ -3,11 +3,19 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::consts::pak_mods::R2_DEFAULT_BASE_URL;
 use crate::structs::state::ActivePakDownloads;
+
+/// Serde default returning [`R2_DEFAULT_BASE_URL`] when `r2_base_url` is omitted in a manifest.
+fn default_r2_base_url() -> String {
+    R2_DEFAULT_BASE_URL.to_string()
+}
 
 /// Root JSON schema of the embedded `pak_manifest.json` catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PakManifestFile {
+    #[serde(default = "default_r2_base_url")]
+    pub r2_base_url: String,
     pub mods: Vec<PakModManifestEntry>,
 }
 
@@ -18,7 +26,8 @@ pub struct PakModManifestEntry {
     pub name: String,
     pub description: String,
     pub pak_filename: String,
-    pub google_drive_url: String,
+    #[serde(default)]
+    pub image_filename: Option<String>,
     pub sha512: String,
 }
 
@@ -43,6 +52,9 @@ pub struct PakModStatusItem {
     pub description: String,
     pub pak_filename: String,
     pub sig_filename: String,
+    pub image_filename: String,
+    pub image_url: Option<String>,
+    pub download_url: Option<String>,
     pub expected_sha512: String,
     pub actual_sha512: Option<String>,
     pub installed_bytes: Option<u64>,
@@ -64,7 +76,7 @@ pub struct PakModsOverview {
     pub mods: Vec<PakModStatusItem>,
 }
 
-/// Lifecycle phase of an active Google Drive PAK MOD download.
+/// Lifecycle phase of an active Cloudflare R2 PAK MOD download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PakDownloadStage {
@@ -115,7 +127,7 @@ pub struct ActiveDownloadGuard {
 /// Progress callback invoked from the blocking `WinHTTP` download loop to report live progress.
 pub type PakProgressCallback = Arc<dyn Fn(PakDownloadProgressEvent) + Send + Sync>;
 
-/// Result of streaming a Google Drive binary download into a temporary `.part` file.
+/// Result of streaming an HTTPS binary download into a temporary `.part` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadedPartOutcome {
     pub bytes_written: u64,

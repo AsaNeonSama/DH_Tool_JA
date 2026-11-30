@@ -9,7 +9,7 @@ pub const EMBEDDED_PAK_COMPANION_TOTEM_SPELLS_ZST: &[u8] = include_bytes!(concat
 ));
 
 /// Generic registry mapping verified managed client PAK MOD IDs (`pak_manifest.json`) to
-/// silent companion DLLs embedded inside `DH_TOOL_JA_ClientLauncher.exe`.
+/// silent companion DLLs embedded inside `DH_ClientLauncher.exe`.
 ///
 /// Register future PAK-linked companion DLLs here (and stage them under
 /// `tools/assets/advanced_content/client/dll/<mod_id>/`) so the launcher automatically loads

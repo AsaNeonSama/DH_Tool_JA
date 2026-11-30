@@ -6,10 +6,14 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha512};
 
 use crate::consts::pak_mods::{
-    EMBEDDED_OFFICIAL_BASE_SIG_BYTES, OFFICIAL_BASE_SIG_SHA512, OFFICIAL_SIG_IS_COMPRESSED,
-    OFFICIAL_SIG_RAW_LEN, PAK_STREAM_BUFFER_SIZE, PART_FILE_SUFFIX, SHA512_HEX_LEN,
+    DEFAULT_MOD_IMAGE_EXTENSION, EMBEDDED_OFFICIAL_BASE_SIG_BYTES, OFFICIAL_BASE_SIG_SHA512,
+    OFFICIAL_SIG_IS_COMPRESSED, OFFICIAL_SIG_RAW_LEN, PAK_STREAM_BUFFER_SIZE, PART_FILE_SUFFIX,
+    SHA512_HEX_LEN,
 };
 use crate::pak_mods::paths::{managed_file_path, sig_filename_for_pak, validate_safe_pak_filename};
+use crate::pak_mods::r2::{
+    build_r2_mod_image_url, build_r2_pak_download_url, resolve_mod_image_filename,
+};
 use crate::structs::pak_companions::PreLaunchPakVerifyOutcome;
 use crate::structs::pak_mods::{
     PakModManifestEntry, PakModStatusItem, PakModStatusKind, PakModsOverview, ResolvedPakPaths,
@@ -61,7 +65,7 @@ pub fn is_valid_sha512_hex(value: &str) -> bool {
 }
 
 /// Loads (decompressing if compressed) and SHA-512 verifies the official UE4 `.sig` bytes
-/// embedded directly inside `DH_TOOL_JA_ClientLauncher.exe`.
+/// embedded directly inside `DH_ClientLauncher.exe`.
 pub fn load_embedded_official_sig_bytes() -> Result<Vec<u8>, String> {
     let raw_bytes: Vec<u8> = if OFFICIAL_SIG_IS_COMPRESSED {
         zstd::stream::decode_all(EMBEDDED_OFFICIAL_BASE_SIG_BYTES)
@@ -143,13 +147,30 @@ pub fn install_verified_sig_for_pak(
     Ok(target_sig)
 }
 
-/// Verifies a single catalogued PAK MOD entry against `paths` (`~dh_tool_mods`).
+/// Verifies a single catalogued PAK MOD entry against `paths` (`~dh_tool_mods`) and resolves its
+/// R2 download & paired preview image URLs from `r2_base_url`.
 #[must_use]
 pub fn verify_manifest_entry(
+    r2_base_url: &str,
     entry: &PakModManifestEntry,
     paths: Option<&ResolvedPakPaths>,
 ) -> PakModStatusItem {
-    let download_configured: bool = !entry.google_drive_url.trim().is_empty();
+    let download_url: Option<String> =
+        build_r2_pak_download_url(r2_base_url, &entry.pak_filename).ok();
+    let download_configured: bool = download_url.is_some();
+    let (image_filename, image_url): (String, Option<String>) = if let Ok((fname, url)) =
+        build_r2_mod_image_url(
+            r2_base_url,
+            &entry.pak_filename,
+            entry.image_filename.as_deref(),
+        ) {
+        (fname, Some(url))
+    } else {
+        let fallback_name: String =
+            resolve_mod_image_filename(&entry.pak_filename, entry.image_filename.as_deref())
+                .unwrap_or_else(|_: String| format!("{}.{DEFAULT_MOD_IMAGE_EXTENSION}", entry.id));
+        (fallback_name, None)
+    };
     let expected_sha512: String = entry.sha512.trim().to_ascii_lowercase();
     let sig_filename: String = sig_filename_for_pak(&entry.pak_filename)
         .unwrap_or_else(|_: String| format!("{}.sig", entry.id));
@@ -161,6 +182,9 @@ pub fn verify_manifest_entry(
             description: entry.description.clone(),
             pak_filename: entry.pak_filename.clone(),
             sig_filename,
+            image_filename,
+            image_url,
+            download_url,
             expected_sha512,
             actual_sha512: None,
             installed_bytes: None,
@@ -180,6 +204,9 @@ pub fn verify_manifest_entry(
             description: entry.description.clone(),
             pak_filename: entry.pak_filename.clone(),
             sig_filename,
+            image_filename,
+            image_url,
+            download_url,
             expected_sha512,
             actual_sha512: None,
             installed_bytes: None,
@@ -198,6 +225,9 @@ pub fn verify_manifest_entry(
             description: entry.description.clone(),
             pak_filename: entry.pak_filename.clone(),
             sig_filename,
+            image_filename,
+            image_url,
+            download_url,
             expected_sha512,
             actual_sha512: None,
             installed_bytes: None,
@@ -218,7 +248,7 @@ pub fn verify_manifest_entry(
         } else {
             (
                 PakModStatusKind::UrlUnconfigured,
-                "Google Drive 配布リンクが未設定です。".to_string(),
+                "R2 配布エンドポイントが未設定または不正です。".to_string(),
             )
         };
         return PakModStatusItem {
@@ -227,6 +257,9 @@ pub fn verify_manifest_entry(
             description: entry.description.clone(),
             pak_filename: entry.pak_filename.clone(),
             sig_filename,
+            image_filename,
+            image_url,
+            download_url,
             expected_sha512,
             actual_sha512: None,
             installed_bytes: None,
@@ -251,6 +284,9 @@ pub fn verify_manifest_entry(
             description: entry.description.clone(),
             pak_filename: entry.pak_filename.clone(),
             sig_filename,
+            image_filename,
+            image_url,
+            download_url,
             expected_sha512,
             actual_sha512: actual_pak_sha,
             installed_bytes,
@@ -277,6 +313,9 @@ pub fn verify_manifest_entry(
             description: entry.description.clone(),
             pak_filename: entry.pak_filename.clone(),
             sig_filename,
+            image_filename,
+            image_url,
+            download_url,
             expected_sha512,
             actual_sha512: actual_pak_sha,
             installed_bytes,
@@ -296,6 +335,9 @@ pub fn verify_manifest_entry(
         description: entry.description.clone(),
         pak_filename: entry.pak_filename.clone(),
         sig_filename,
+        image_filename,
+        image_url,
+        download_url,
         expected_sha512,
         actual_sha512: actual_pak_sha,
         installed_bytes,
@@ -310,6 +352,7 @@ pub fn verify_manifest_entry(
 /// Evaluates verification status across all catalogued PAK MOD entries.
 #[must_use]
 pub fn verify_manifest_entries(
+    r2_base_url: &str,
     entries: &[PakModManifestEntry],
     paths: Option<&ResolvedPakPaths>,
 ) -> PakModsOverview {
@@ -320,7 +363,7 @@ pub fn verify_manifest_entries(
 
     let mods: Vec<PakModStatusItem> = entries
         .iter()
-        .map(|entry: &PakModManifestEntry| verify_manifest_entry(entry, paths))
+        .map(|entry: &PakModManifestEntry| verify_manifest_entry(r2_base_url, entry, paths))
         .collect();
     let attention_count: usize = mods
         .iter()
@@ -336,15 +379,16 @@ pub fn verify_manifest_entries(
     }
 }
 
-/// Pre-launch integrity gate for managed PAK MODs inside `~dh_tool_mods`, returning both
+/// Pre-launch integrity check for managed PAK MODs inside `~dh_tool_mods`, returning both
 /// automatic `.sig` repair notices and the ordered list of verified installed PAK MOD IDs
 /// used to activate any registered silent PAK companion DLLs.
 ///
-/// - Never blocks launch when no managed PAKs are installed (vanilla play).
+/// - Never blocks game startup (whether vanilla, verified, or mismatched/custom PAKs — SHA-512
+///   mismatches are surfaced exclusively in the `MOD管理` tab).
 /// - Automatically repairs missing/mismatched `.sig` files directly from the verified embedded
-///   official `.sig` payload when the installed `.pak` passes SHA-512 verification.
-/// - Blocks launch with an actionable Japanese error if any installed managed `.pak` has a
-///   SHA-512 mismatch (outdated or corrupted).
+///   official `.sig` payload for any installed managed `.pak`.
+/// - Only includes `.pak` files that pass SHA-512 verification in `verified_mod_ids` so silent
+///   companion DLLs never attach to mismatched archives.
 pub fn pre_launch_verify_entries_detailed(
     entries: &[PakModManifestEntry],
     paths: Option<&ResolvedPakPaths>,
@@ -362,20 +406,6 @@ pub fn pre_launch_verify_entries_detailed(
         let pak_path: PathBuf = managed_file_path(&resolved.managed_dir, valid_pak_name)?;
         if !pak_path.is_file() {
             continue;
-        }
-
-        let expected_sha: &str = entry.sha512.trim();
-        let actual_sha: String = sha512_file_hex(&pak_path).map_err(|err: io::Error| {
-            format!(
-                "PAK MOD「{}」({}) の検証読込に失敗しました: {err}",
-                entry.name, entry.pak_filename
-            )
-        })?;
-        if !is_valid_sha512_hex(expected_sha) || !actual_sha.eq_ignore_ascii_case(expected_sha) {
-            return Err(format!(
-                "PAK MOD「{}」({}) の SHA-512 が一致しません（破損または旧バージョン）。「MOD管理」タブから更新または削除してから起動してください。",
-                entry.name, entry.pak_filename
-            ));
         }
 
         let sig_filename: String = sig_filename_for_pak(valid_pak_name)?;
@@ -398,7 +428,14 @@ pub fn pre_launch_verify_entries_detailed(
             ));
         }
 
-        outcome.verified_mod_ids.push(entry.id.clone());
+        let expected_sha: &str = entry.sha512.trim();
+        let pak_matches: bool = is_valid_sha512_hex(expected_sha)
+            && sha512_file_hex(&pak_path)
+                .is_ok_and(|actual: String| actual.eq_ignore_ascii_case(expected_sha));
+
+        if pak_matches {
+            outcome.verified_mod_ids.push(entry.id.clone());
+        }
     }
 
     Ok(outcome)
