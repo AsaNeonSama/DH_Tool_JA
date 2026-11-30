@@ -7,6 +7,7 @@ use dh_gadget_injector::{build_bundle_js, preprocess_mod_source, BundleBuildPara
 fn preprocess_strips_bom_and_replaces_tokens() {
     let mut tokens = HashMap::new();
     tokens.insert("__CONSOLE_PATCH_PORT__".to_string(), "7893".to_string());
+    tokens.insert(String::new(), "SHOULD_BE_IGNORED".to_string());
     let src = "\u{FEFF}var port = __CONSOLE_PATCH_PORT__;";
     assert_eq!(preprocess_mod_source(src, &tokens), "var port = 7893;");
 }

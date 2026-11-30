@@ -146,3 +146,76 @@ async fn log_channel_handles_malformed_utf8_overlong_lines_and_case_insensitive_
         .expect("log server shutdown must not hang with open client");
     drop(client);
 }
+
+#[tokio::test]
+async fn log_channel_skips_oversized_authenticated_line_and_disconnects_unbounded_flood() {
+    let events: Arc<StdMutex<Vec<InjectorEvent>>> = Arc::new(StdMutex::new(Vec::new()));
+    let events_clone = Arc::clone(&events);
+
+    let (server, init_rx) = start_log_server(Some(Arc::new(move |ev| {
+        events_clone.lock().unwrap().push(ev);
+    })))
+    .await
+    .expect("start_log_server");
+
+    let port = server.port();
+    let nonce = server.session_nonce().to_string();
+
+    // 1. Authenticated client sends an oversized (>1 MiB) newline-terminated line, then recovers cleanly.
+    let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let auth_line = format!("{{\"n\":\"{nonce}\",\"t\":\"MOD_OK\",\"f\":\"ok.js\"}}\n");
+    client.write_all(auth_line.as_bytes()).await.unwrap();
+
+    let mut oversized_line: Vec<u8> = vec![b'X'; 1024 * 1024 + 8192];
+    oversized_line.push(b'\n');
+    client.write_all(&oversized_line).await.unwrap();
+
+    let after_oversized = format!(
+        concat!(
+            "{{\"n\":\"{n}\",\"t\":\"LOG\",\"l\":\"INFO\",\"f\":\"ok.js\",\"m\":\"after_big_line\"}}\n",
+            "{{\"n\":\"{n}\",\"t\":\"INIT_OK\"}}\n"
+        ),
+        n = nonce
+    );
+    client.write_all(after_oversized.as_bytes()).await.unwrap();
+
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(3), init_rx)
+        .await
+        .expect("init handshake timeout after oversized line")
+        .expect("init channel closed");
+    assert_eq!(outcome, InitHandshakeOutcome::Ok);
+
+    assert!(events.lock().unwrap().iter().any(|e| matches!(
+        e,
+        InjectorEvent::Log { message, .. } if message == "after_big_line"
+    )));
+
+    // 2. Authenticated client sending >5 MiB WITHOUT newline must be disconnected cleanly (ChannelClosed).
+    let flood_chunk: Vec<u8> = vec![b'Z'; 512 * 1024];
+    for _ in 0..12 {
+        if client.write_all(&flood_chunk).await.is_err() {
+            break;
+        }
+    }
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut closed_seen = false;
+    while tokio::time::Instant::now() < deadline {
+        if events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, InjectorEvent::ChannelClosed))
+        {
+            closed_seen = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(
+        closed_seen,
+        "server must disconnect runaway authenticated client exceeding discard budget"
+    );
+
+    drop(client);
+    server.shutdown().await;
+}

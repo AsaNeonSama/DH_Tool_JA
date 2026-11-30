@@ -1,87 +1,30 @@
-// 骨の短剣モード (各役職の初期装備設定)
-var base = Module.findBaseAddress('DreadHungerServer-Win64-Shipping.exe');
+/**
+ * 骨の短剣モード（初期装備設定）
+ * ゲーム初期化時に各役職の初期所持ドロップテーブルを骨の短剣モード仕様へ書き換える。
+ */
 
-var ADH_GameMode_InitGame_addr = base.add(0xD9B220);
+// ============================================================================
+// 1. 定数・アドレス・オフセット・ネイティブ関数・状態変数
+// ============================================================================
 
-var UDH_GameInstance_GetInstance = new NativeFunction(base.add(0xD93240), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
-var AActor_GetPrivateStaticClass = new NativeFunction(base.add(0x2984D50), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
-var StaticLoadClass = new NativeFunction(base.add(0x137AB40), 'pointer', ['pointer', 'pointer', 'pointer', 'pointer', 'int32', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var FName_GetPlainNameString = new NativeFunction(base.add(0x11604F0), 'void', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
-var FMemory_Realloc = new NativeFunction(base.add(0x106C3D0), 'pointer', ['pointer', 'int64', 'int32'], { abi: 'win64', exceptions: 'propagate' });
+var MODULE_NAME = 'DreadHungerServer-Win64-Shipping.exe';
+var MAX_ROLE_COUNT = 64;
 
-function logInfo(Info) {
-    try {
-        var f = new File('output.log', 'a');
-        f.write('[Patches] ' + Info + '\n');
-        f.close();
-    } catch (e) {}
-}
+var RVA_GAME_MODE_INIT_GAME = 0xD9B220;
+var RVA_GAME_INSTANCE_GET_INSTANCE = 0xD93240;
+var RVA_ACTOR_GET_PRIVATE_STATIC_CLASS = 0x2984D50;
+var RVA_STATIC_LOAD_CLASS = 0x137AB40;
+var RVA_FMEMORY_REALLOC = 0x106C3D0;
 
-function arrayResize(Array, ElementSize, Num) {
-    var Allocator = Array.readPointer();
-    var NewOne = FMemory_Realloc(Allocator, Num * ElementSize, 0);
-    if (Num > 0 && NewOne.isNull()) {
-        return false;
-    }
-    Array.writePointer(NewOne);
-    Array.add(12).writeU32(Num);
-    return true;
-}
+var OFF_TARRAY_NUM = 0x8;
+var OFF_TARRAY_MAX = 0xC;
+var OFF_DROP_TABLE_ENTRIES = 0x40;
+var OFF_ROLE_DATA_ONLINE_NAME = 0x48;
+var OFF_ROLE_DATA_STARTING_DROP_TABLE = 0x128;
+var OFF_GAME_INSTANCE_PLAYER_ROLE_LIST = 0x3B8;
+var SIZEOF_DROP_TABLE_ENTRY = 40;
 
-function arrayInit(Array, ElementSize, InitSize, MaxSize) {
-    Array.writePointer(ptr(0));
-    Array.add(8).writeU32(0);
-    Array.add(12).writeU32(0);
-    if (MaxSize > 0 && !arrayResize(Array, ElementSize, MaxSize)) {
-        return false;
-    }
-    Array.add(8).writeU32(InitSize);
-    return true;
-}
-
-function newFString(Length) {
-    var FString = Memory.alloc(16 + Length * 2);
-    FString.writePointer(FString.add(16));
-    FString.add(8).writeU32(0);
-    FString.add(12).writeU32(Length);
-    return FString;
-}
-
-function getArraySize(TArray) {
-    return TArray.add(8).readU32();
-}
-
-function getArrayItemAddr(TArray, size, index) {
-    var ArrNum = getArraySize(TArray);
-    if (index >= ArrNum) {
-        return null;
-    }
-    var DataPtr = TArray.readPointer();
-    if (DataPtr.isNull()) {
-        return null;
-    }
-    return DataPtr.add(index * size);
-}
-
-function getString(FString) {
-    var Size = getArraySize(FString);
-    if (Size === 0) {
-        return '';
-    }
-    var DataPtr = FString.readPointer();
-    if (DataPtr.isNull()) {
-        return '';
-    }
-    return DataPtr.readUtf16String(Size).replace(/\0+$/, '');
-}
-
-function loadActorClassByName(ClazzName) {
-    var Buffer = Memory.alloc((ClazzName.length + 1) * 2);
-    Buffer.writeUtf16String(ClazzName);
-    return StaticLoadClass(AActor_GetPrivateStaticClass(), ptr(0), Buffer, ptr(0), 0, ptr(0));
-}
-
-var RegisterItemClass = new Map([
+var REGISTER_ITEM_CLASS = new Map([
     [0, '/Game/Blueprints/Inventory/Fists/BP_Fists_Inventory.BP_Fists_Inventory_C'],
     [1, '/Game/Blueprints/Inventory/Flintlock/BP_Flintlock_Inventory.BP_Flintlock_Inventory_C'],
     [2, '/Game/Blueprints/Inventory/Musket/BP_Musket_Inventory.BP_Musket_Inventory_C'],
@@ -129,7 +72,8 @@ var RegisterItemClass = new Map([
     [44, '/Game/Blueprints/Inventory/Quest/BP_Quest_Inventory.BP_Quest_Inventory_C'],
 ]);
 
-var RoleInitInventory = new Map([
+// 役職ごとの初期装備定義: [アイテムID, 個数]
+var ROLE_INIT_INVENTORY = new Map([
     ['Captain', [ // 船長
         [7, 1],
         [31, 1],
@@ -173,102 +117,257 @@ var RoleInitInventory = new Map([
     ]],
 ]);
 
-var ResolvedItemClass = new Map();
+var base = Module.findBaseAddress(MODULE_NAME);
+var ADH_GameMode_InitGame_addr = base.add(RVA_GAME_MODE_INIT_GAME);
+
+var UDH_GameInstance_GetInstance = new NativeFunction(
+    base.add(RVA_GAME_INSTANCE_GET_INSTANCE),
+    'pointer',
+    ['pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var AActor_GetPrivateStaticClass = new NativeFunction(
+    base.add(RVA_ACTOR_GET_PRIVATE_STATIC_CLASS),
+    'pointer',
+    [],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var StaticLoadClass = new NativeFunction(
+    base.add(RVA_STATIC_LOAD_CLASS),
+    'pointer',
+    ['pointer', 'pointer', 'pointer', 'pointer', 'int32', 'pointer'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+var FMemory_Realloc = new NativeFunction(
+    base.add(RVA_FMEMORY_REALLOC),
+    'pointer',
+    ['pointer', 'int64', 'int32'],
+    { abi: 'win64', exceptions: 'propagate' }
+);
+
+var resolvedItemClass = new Map();
 var itemClassesInitialized = false;
 
+// ============================================================================
+// 2. ヘルパー関数・フックハンドラ定義
+// ============================================================================
+
+/**
+ * TArray の確保容量を指定要素数へリサイズする。
+ * @param {NativePointer} arrayPtr - TArray ポインタ
+ * @param {number} elementSize - 1要素あたりのバイト数
+ * @param {number} num - 確保する要素数
+ * @returns {boolean} 成功した場合 true
+ */
+function arrayResize(arrayPtr, elementSize, num) {
+    if (arrayPtr.isNull()) {
+        return false;
+    }
+    var allocator = arrayPtr.readPointer();
+    var newBuf = FMemory_Realloc(allocator, num * elementSize, 0);
+    if (num > 0 && newBuf.isNull()) {
+        return false;
+    }
+    arrayPtr.writePointer(newBuf);
+    arrayPtr.add(OFF_TARRAY_MAX).writeU32(num);
+    return true;
+}
+
+/**
+ * 未初期化の TArray 構造体を指定サイズで初期化する。
+ * @param {NativePointer} arrayPtr - TArray ポインタ
+ * @param {number} elementSize - 1要素あたりのバイト数
+ * @param {number} initSize - 初期要素数
+ * @param {number} maxSize - 確保容量
+ * @returns {boolean} 成功した場合 true
+ */
+function arrayInit(arrayPtr, elementSize, initSize, maxSize) {
+    if (arrayPtr.isNull()) {
+        return false;
+    }
+    arrayPtr.writePointer(ptr(0));
+    arrayPtr.add(OFF_TARRAY_NUM).writeU32(0);
+    arrayPtr.add(OFF_TARRAY_MAX).writeU32(0);
+    if (maxSize > 0 && !arrayResize(arrayPtr, elementSize, maxSize)) {
+        return false;
+    }
+    arrayPtr.add(OFF_TARRAY_NUM).writeU32(initSize);
+    return true;
+}
+
+/**
+ * TArray の要素数を取得する。
+ * @param {NativePointer} tArray - TArray ポインタ
+ * @returns {number} 要素数
+ */
+function getArraySize(tArray) {
+    if (tArray.isNull()) {
+        return 0;
+    }
+    return tArray.add(OFF_TARRAY_NUM).readU32();
+}
+
+/**
+ * TArray 内の指定インデックス要素のアドレスを取得する。
+ * @param {NativePointer} tArray - TArray ポインタ
+ * @param {number} size - 1要素あたりのバイト数
+ * @param {number} index - 要素インデックス
+ * @returns {NativePointer|null} 要素アドレス（範囲外時は null）
+ */
+function getArrayItemAddr(tArray, size, index) {
+    var arrNum = getArraySize(tArray);
+    if (index < 0 || index >= arrNum) {
+        return null;
+    }
+    var dataPtr = tArray.readPointer();
+    if (dataPtr.isNull()) {
+        return null;
+    }
+    return dataPtr.add(index * size);
+}
+
+/**
+ * FString 構造体から UTF-16 文字列を読み取る。
+ * @param {NativePointer} fString - FString ポインタ
+ * @returns {string} 末尾 NUL を除去した文字列
+ */
+function getString(fString) {
+    var size = getArraySize(fString);
+    if (size === 0 || size > 4096) {
+        return '';
+    }
+    var dataPtr = fString.readPointer();
+    if (dataPtr.isNull()) {
+        return '';
+    }
+    var text = dataPtr.readUtf16String(size);
+    return text ? text.replace(/\0+$/, '') : '';
+}
+
+/**
+ * AActor 派生のブループリントクラスをパス名から動的ロードする。
+ * @param {string} className - ブループリントクラスパス
+ * @returns {NativePointer} UClass ポインタ（失敗時は NULL）
+ */
+function loadActorClassByName(className) {
+    var actorClass = AActor_GetPrivateStaticClass();
+    if (actorClass.isNull()) {
+        return ptr(0);
+    }
+    var buffer = Memory.alloc((className.length + 1) * 2);
+    buffer.writeUtf16String(className);
+    return StaticLoadClass(actorClass, ptr(0), buffer, ptr(0), 0, ptr(0));
+}
+
+/**
+ * 登録済み全アイテム ID の UClass ポインタを一括ロードしてキャッシュする。
+ * @returns {boolean} 全クラスロード成功時 true
+ */
 function initItemClass() {
     if (itemClassesInitialized) {
         return true;
     }
-    var TempMap = new Map();
-    for (var [Id, ClassName] of RegisterItemClass) {
-        var Clazz = loadActorClassByName(ClassName);
-        if (Clazz.isNull()) {
+    var tempMap = new Map();
+    for (var entry of REGISTER_ITEM_CLASS) {
+        var id = entry[0];
+        var className = entry[1];
+        var clazz = loadActorClassByName(className);
+        if (clazz.isNull()) {
             return false;
         }
-        TempMap.set(Id, Clazz);
+        tempMap.set(id, clazz);
     }
-    ResolvedItemClass = TempMap;
+    resolvedItemClass = tempMap;
     itemClassesInitialized = true;
     return true;
 }
 
+/**
+ * GameMode 初期化時に各役職の StartingDropTable をカスタム初期装備へ書き換える。
+ * @param {InvocationArguments} args - 関数引数（args[0]: ADH_GameMode）
+ */
+function onInitGameEnter(args) {
+    try {
+        var gameMode = args[0];
+        if (gameMode.isNull()) {
+            return;
+        }
+        var gameInstance = UDH_GameInstance_GetInstance(gameMode);
+        if (gameInstance.isNull()) {
+            return;
+        }
+        var playerRoleList = gameInstance.add(OFF_GAME_INSTANCE_PLAYER_ROLE_LIST);
+        if (!initItemClass()) {
+            return;
+        }
+
+        var roleCount = getArraySize(playerRoleList);
+        if (roleCount === 0 || roleCount > MAX_ROLE_COUNT) {
+            return;
+        }
+        for (var i = 0; i < roleCount; i++) {
+            var roleEntryPtr = getArrayItemAddr(playerRoleList, 8, i);
+            if (roleEntryPtr === null) {
+                continue;
+            }
+            var roleData = roleEntryPtr.readPointer();
+            if (roleData.isNull()) {
+                continue;
+            }
+            var onlineName = getString(roleData.add(OFF_ROLE_DATA_ONLINE_NAME));
+            var desiredInventory = ROLE_INIT_INVENTORY.get(onlineName);
+            if (!desiredInventory || desiredInventory.length === 0) {
+                continue;
+            }
+            var startingDropTable = roleData.add(OFF_ROLE_DATA_STARTING_DROP_TABLE).readPointer();
+            if (startingDropTable.isNull()) {
+                continue;
+            }
+            var table = startingDropTable.add(OFF_DROP_TABLE_ENTRIES);
+
+            if (!arrayResize(table, SIZEOF_DROP_TABLE_ENTRY, desiredInventory.length)) {
+                continue;
+            }
+            table.add(OFF_TARRAY_NUM).writeU32(desiredInventory.length);
+            for (var j = 0; j < desiredInventory.length; j++) {
+                var inventoryInfo = desiredInventory[j];
+                if (!inventoryInfo || inventoryInfo.length !== 2) {
+                    continue;
+                }
+                var classId = inventoryInfo[0];
+                var desiredNum = inventoryInfo[1];
+                var clazz = resolvedItemClass.get(classId);
+                if (!clazz || clazz.isNull()) {
+                    continue;
+                }
+
+                var inventoryList = getArrayItemAddr(table, SIZEOF_DROP_TABLE_ENTRY, j);
+                if (inventoryList === null) {
+                    continue;
+                }
+                if (!arrayInit(inventoryList, 8, 1, 1)) {
+                    continue;
+                }
+                var itemClassSlot = getArrayItemAddr(inventoryList, 8, 0);
+                if (itemClassSlot === null) {
+                    continue;
+                }
+                inventoryList.add(0x10).writeFloat(1.0);       // 重み
+                inventoryList.add(0x14).writeU32(desiredNum);  // 最小生成数
+                inventoryList.add(0x18).writeU32(0);           // 最大生成数
+                inventoryList.add(0x1C).writeU32(1);           // スタック数
+                inventoryList.add(0x20).writeU64(0);           // パディング（8バイト）
+
+                itemClassSlot.writePointer(clazz);
+            }
+        }
+    } catch (e) {}
+}
+
+// ============================================================================
+// 3. フック適用
+// ============================================================================
+
 Interceptor.attach(ADH_GameMode_InitGame_addr, {
-    onEnter: function (args) {
-        try {
-            var GameMode = args[0];
-            if (GameMode.isNull()) {
-                return;
-            }
-            var GameInstance = UDH_GameInstance_GetInstance(GameMode);
-            if (GameInstance.isNull()) {
-                return;
-            }
-            var PlayerRoleList = GameInstance.add(0x3B8);
-            if (!initItemClass()) {
-                return;
-            }
-
-            var roleCount = getArraySize(PlayerRoleList);
-            if (roleCount === 0 || roleCount > 64) {
-                return;
-            }
-            for (var i = 0; i < roleCount; i++) {
-                var RoleEntryPtr = getArrayItemAddr(PlayerRoleList, 8, i);
-                if (RoleEntryPtr === null) {
-                    continue;
-                }
-                var RoleData = RoleEntryPtr.readPointer();
-                if (RoleData.isNull()) {
-                    continue;
-                }
-                var OnlineName = getString(RoleData.add(0x48));
-                var DesiredInventory = RoleInitInventory.get(OnlineName);
-                if (!DesiredInventory || DesiredInventory.length === 0) {
-                    continue;
-                }
-                var StartingDropTable = RoleData.add(0x128).readPointer();
-                if (StartingDropTable.isNull()) {
-                    continue;
-                }
-                var Table = StartingDropTable.add(0x40);
-
-                if (!arrayResize(Table, 40, DesiredInventory.length)) {
-                    continue;
-                }
-                Table.add(8).writeU32(DesiredInventory.length);
-                for (var j = 0; j < DesiredInventory.length; j++) {
-                    var InventoryInfo = DesiredInventory[j];
-                    if (!InventoryInfo || InventoryInfo.length !== 2) {
-                        continue;
-                    }
-                    var ClassId = InventoryInfo[0];
-                    var DesiredNum = InventoryInfo[1];
-                    var Clazz = ResolvedItemClass.get(ClassId);
-                    if (!Clazz || Clazz.isNull()) {
-                        continue;
-                    }
-
-                    var InventoryList = getArrayItemAddr(Table, 40, j);
-                    if (InventoryList === null) {
-                        continue;
-                    }
-                    if (!arrayInit(InventoryList, 8, 1, 1)) {
-                        continue;
-                    }
-                    var ItemClass = getArrayItemAddr(InventoryList, 8, 0);
-                    if (ItemClass === null) {
-                        continue;
-                    }
-                    InventoryList.add(0x10).writeFloat(1.0);          // 重み
-                    InventoryList.add(0x14).writeU32(DesiredNum);     // 最小生成数
-                    InventoryList.add(0x18).writeU32(0);              // 最大生成数
-                    InventoryList.add(0x1C).writeU32(1);              // スタック数
-                    InventoryList.add(0x20).writeU64(0);              // パディング(8バイト)
-
-                    ItemClass.writePointer(Clazz);
-                }
-            }
-        } catch (e) {}
-    },
+    onEnter: onInitGameEnter,
 });

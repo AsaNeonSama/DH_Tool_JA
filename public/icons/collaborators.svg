@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="協力者">
+  <title>協力者</title>
+  <style>
+    .s { stroke: #2563eb; }
+    .f { fill: #2563eb; fill-opacity: 0.16; }
+    @media (prefers-color-scheme: dark) {
+      .s { stroke: #60a5fa; }
+      .f { fill: #60a5fa; fill-opacity: 0.2; }
+    }
+  </style>
+  <circle class="f s" cx="8.5" cy="8" r="3.5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="f s" d="M2.5 20a6 6 0 0 1 12 0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="f s" cx="17.25" cy="9" r="2.75" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s" d="M16.5 15a5 5 0 0 1 5 5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

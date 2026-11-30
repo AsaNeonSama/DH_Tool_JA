@@ -1,0 +1,21 @@
+{
+  "r2_base_url": "https://dh.asashishi.jp",
+  "mods": [
+    {
+      "id": "totem_spells",
+      "name": "カスタムスペル (新呪文5種)",
+      "description": "新呪文5種 (爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡) 用のクライアント側必須 PAK MOD。サーバー側の「カスタムスペル(新呪文5種)」と併用してください。",
+      "pak_filename": "DH_TotemSpells_Client_p.pak",
+      "image_filename": "DH_TotemSpells_Client_p.jpg",
+      "sha512": "103aa8c9400b0abbedb4d9c5692d74291914b8d26d98ec03cebb24e677c2514711323233ee27fdb439304a4b9a57534e3a832e0fd2cc8925672733df193e7246"
+    },
+    {
+      "id": "old_expanse",
+      "name": "旧広漠マップ (Old Expanse + OldSky)",
+      "description": "公式オリジナル版・透かしなし・牢屋の表示不具合なし。旧バージョンの広漠の地マップと旧ロビー空 (OldSky) を導入する PAK MOD。",
+      "pak_filename": "Old_Expanse_p.pak",
+      "image_filename": "Old_Expanse_p.jpg",
+      "sha512": "a9933304e428b5170b3e299219c8e2ad260741a25927e12c47b19e21ca06acfc4ec7a56c227aa944651c2585f1d5796f5cfc4fff0af5f637a4e0d931387f17b9"
+    }
+  ]
+}

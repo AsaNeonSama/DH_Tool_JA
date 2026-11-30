@@ -1,3 +1,5 @@
+//! Result types for IP Helper UDP/TCP socket ownership queries.
+
 /// Result of a UDP listener lookup via `GetExtendedUdpTable`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UdpLookupResult {

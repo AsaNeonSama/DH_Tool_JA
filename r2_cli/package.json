@@ -1,0 +1,19 @@
+{
+  "name": "dh-r2-upload-cli",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare R2 S3-compatible file upload CLI for DH_Tool_JA (upload-only)",
+  "scripts": {
+    "upload": "bun run src/upload.ts",
+    "typecheck": "bunx tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
+    "@smithy/fetch-http-handler": "^5.8.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="音声">
+  <title>音声</title>
+  <style>
+    .s { stroke: #7c3aed; }
+    .f { fill: #7c3aed; fill-opacity: 0.16; }
+    @media (prefers-color-scheme: dark) {
+      .s { stroke: #a78bfa; }
+      .f { fill: #a78bfa; fill-opacity: 0.2; }
+    }
+  </style>
+  <rect class="f s" x="9" y="3" width="6" height="11" rx="3" stroke-width="2"/>
+  <path class="s" d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

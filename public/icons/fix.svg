@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="修正">
+  <title>修正</title>
+  <style>
+    .s { stroke: #d97706; }
+    .f { fill: #d97706; fill-opacity: 0.16; }
+    @media (prefers-color-scheme: dark) {
+      .s { stroke: #fbbf24; }
+      .f { fill: #fbbf24; fill-opacity: 0.2; }
+    }
+  </style>
+  <path class="f s" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.1-3.1a5.5 5.5 0 0 1-7.4 7.4L6.7 20.3a2.1 2.1 0 1 1-3-3l6.7-6.7a5.5 5.5 0 0 1 7.4-7.4l-3.1 3.1Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

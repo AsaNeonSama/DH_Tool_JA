@@ -1,9 +1,20 @@
+use std::ffi::OsString;
+use std::fs;
 use std::mem::size_of;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use dh_win32::consts::process::{
+    DOS_HEADER_SIZE, DOS_LFANEW_OFFSET, DOS_MAGIC_MZ, IMAGE_FILE_MACHINE_AMD64,
+    MAX_REASONABLE_LFANEW, MIN_OPTIONAL_HEADER64_SIZE, NT_ADDRESS_OF_ENTRY_POINT_OFFSET,
+    NT_HEADER_READ_SIZE, NT_MACHINE_OFFSET, NT_OPTIONAL_MAGIC_OFFSET, NT_SIGNATURE_OFFSET,
+    NT_SIZE_OF_HEADERS_OFFSET, NT_SIZE_OF_IMAGE_OFFSET, NT_SIZE_OF_OPTIONAL_HEADER_OFFSET,
+    PE32_PLUS_OPTIONAL_MAGIC, PE_SIGNATURE,
+};
 use dh_win32::process::{
-    build_command_line, find_processes_by_name, is_process_alive, list_processes,
-    read_remote_peb_and_oep, spawn_suspended_console,
+    build_command_line, build_unicode_environment_block, find_processes_by_name, is_process_alive,
+    list_processes, parse_dos_lfanew, parse_pe32_plus_entry_rva, read_remote_peb_and_oep,
+    resolve_pe32_plus_oep_from_headers, spawn_suspended, spawn_suspended_console,
+    spawn_suspended_gui, SpawnOptions,
 };
 use dh_win32::structs::process::ProcessBasicInformation;
 
@@ -99,4 +110,239 @@ fn command_line_quoting_escapes_backslashes_quotes_and_empty_args() {
         cmd,
         r#""C:\Dir\Server.exe" "" "a\"b" trailing\ "slash\\\"quote""#
     );
+}
+
+#[test]
+fn spawn_options_defaults_and_gui_mode_work() {
+    assert_eq!(SpawnOptions::default(), SpawnOptions::console());
+    assert!(SpawnOptions::console().create_console);
+    assert!(!SpawnOptions::gui().create_console);
+
+    let cmd = Path::new(r"C:\Windows\System32\cmd.exe");
+    let args = vec!["/C".to_string(), "exit 0".to_string()];
+
+    let proc_gui = spawn_suspended_gui(cmd, &args, None).expect("spawn_suspended_gui");
+    let pe = read_remote_peb_and_oep(proc_gui.process_handle_raw()).expect("read PEB and OEP");
+    assert_ne!(pe.oep, 0);
+    proc_gui.resume().expect("resume gui process");
+    assert_eq!(proc_gui.wait_exit(5000).expect("wait gui process"), Some(0));
+
+    let proc_opts =
+        spawn_suspended(cmd, &args, None, &SpawnOptions::gui()).expect("spawn_suspended(gui)");
+    proc_opts.resume().expect("resume opts process");
+    assert_eq!(
+        proc_opts.wait_exit(5000).expect("wait opts process"),
+        Some(0)
+    );
+}
+
+#[test]
+fn spawned_process_is_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<dh_win32::SpawnedProcess>();
+}
+
+#[test]
+fn unicode_env_block_merges_case_insensitively_sorts_and_validates() {
+    let base: Vec<(OsString, OsString)> = vec![
+        (OsString::from("zeta"), OsString::from("1")),
+        (OsString::from("STEAMAPPID"), OsString::from("999")),
+        (OsString::from("Alpha"), OsString::from("base")),
+    ];
+    let overrides: Vec<(String, String)> = vec![
+        ("SteamAppId".to_string(), "1418630".to_string()),
+        ("SteamGameId".to_string(), "1418630".to_string()),
+        ("DH_JA".to_string(), "日本語環境変数".to_string()),
+    ];
+
+    let block = build_unicode_environment_block(base, &overrides).expect("build env block");
+    // Must end with double-NUL terminator.
+    assert!(block.len() >= 2);
+    assert_eq!(block[block.len() - 2], 0);
+    assert_eq!(block[block.len() - 1], 0);
+
+    // Parse entries back out from the UTF-16LE block.
+    let entries: Vec<String> = block[..block.len() - 1]
+        .split(|&c| c == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf16(s).expect("valid UTF-16 entry"))
+        .collect();
+    assert_eq!(
+        entries,
+        vec![
+            "Alpha=base",
+            "DH_JA=日本語環境変数",
+            "SteamAppId=1418630",
+            "SteamGameId=1418630",
+            "zeta=1",
+        ]
+    );
+
+    // Invalid keys/values must be rejected.
+    assert!(build_unicode_environment_block(
+        Vec::<(OsString, OsString)>::new(),
+        &[(String::new(), "1".to_string())]
+    )
+    .is_err());
+    assert!(build_unicode_environment_block(
+        Vec::<(OsString, OsString)>::new(),
+        &[("BAD=KEY".to_string(), "1".to_string())]
+    )
+    .is_err());
+    assert!(build_unicode_environment_block(
+        Vec::<(OsString, OsString)>::new(),
+        &[("BAD\0KEY".to_string(), "1".to_string())]
+    )
+    .is_err());
+    assert!(build_unicode_environment_block(
+        Vec::<(OsString, OsString)>::new(),
+        &[("GOOD_KEY".to_string(), "bad\0val".to_string())]
+    )
+    .is_err());
+}
+
+#[test]
+fn spawn_suspended_passes_env_overrides_without_mutating_parent() {
+    let temp_dir: PathBuf =
+        std::env::temp_dir().join(format!("dh_win32_env_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp_dir);
+    fs::create_dir_all(&temp_dir).expect("create temp dir");
+    let out_file: PathBuf = temp_dir.join("env_out.txt");
+
+    let mut options = SpawnOptions::gui();
+    options.env_overrides = vec![
+        ("SteamAppId".to_string(), "1418630".to_string()),
+        ("SteamGameId".to_string(), "1418630".to_string()),
+        ("DH_TEST_CUSTOM_KEY".to_string(), "OK_1418630".to_string()),
+    ];
+
+    let proc = spawn_suspended(
+        Path::new(r"C:\Windows\System32\cmd.exe"),
+        &[
+            "/C".to_string(),
+            "echo %SteamAppId%:%SteamGameId%:%DH_TEST_CUSTOM_KEY%:%SystemRoot%>env_out.txt"
+                .to_string(),
+        ],
+        Some(&temp_dir),
+        &options,
+    )
+    .expect("spawn cmd.exe with env overrides");
+    proc.resume().expect("resume cmd.exe");
+    assert_eq!(proc.wait_exit(5000).expect("wait cmd.exe"), Some(0));
+
+    let content = fs::read_to_string(&out_file).expect("read child env output");
+    let _ = fs::remove_dir_all(&temp_dir);
+    assert!(
+        content.starts_with("1418630:1418630:OK_1418630:"),
+        "child should receive SteamAppId/SteamGameId/custom env overrides; got: {content:?}"
+    );
+    assert!(
+        !content.trim().ends_with(':'),
+        "inherited SystemRoot must still be present; got: {content:?}"
+    );
+    assert!(
+        std::env::var("DH_TEST_CUSTOM_KEY").is_err(),
+        "parent process environment must not be mutated"
+    );
+}
+
+fn make_valid_dos_and_nt_headers() -> ([u8; DOS_HEADER_SIZE], [u8; NT_HEADER_READ_SIZE]) {
+    let mut dos: [u8; DOS_HEADER_SIZE] = [0u8; DOS_HEADER_SIZE];
+    dos[0..2].copy_from_slice(&DOS_MAGIC_MZ.to_le_bytes());
+    dos[DOS_LFANEW_OFFSET..DOS_LFANEW_OFFSET + 4].copy_from_slice(&0x100u32.to_le_bytes());
+
+    let mut nt: [u8; NT_HEADER_READ_SIZE] = [0u8; NT_HEADER_READ_SIZE];
+    nt[NT_SIGNATURE_OFFSET..NT_SIGNATURE_OFFSET + 4].copy_from_slice(&PE_SIGNATURE.to_le_bytes());
+    nt[NT_MACHINE_OFFSET..NT_MACHINE_OFFSET + 2]
+        .copy_from_slice(&IMAGE_FILE_MACHINE_AMD64.to_le_bytes());
+    nt[NT_SIZE_OF_OPTIONAL_HEADER_OFFSET..NT_SIZE_OF_OPTIONAL_HEADER_OFFSET + 2]
+        .copy_from_slice(&0x00F0u16.to_le_bytes());
+    nt[NT_OPTIONAL_MAGIC_OFFSET..NT_OPTIONAL_MAGIC_OFFSET + 2]
+        .copy_from_slice(&PE32_PLUS_OPTIONAL_MAGIC.to_le_bytes());
+    nt[NT_ADDRESS_OF_ENTRY_POINT_OFFSET..NT_ADDRESS_OF_ENTRY_POINT_OFFSET + 4]
+        .copy_from_slice(&0x1234u32.to_le_bytes());
+    nt[NT_SIZE_OF_IMAGE_OFFSET..NT_SIZE_OF_IMAGE_OFFSET + 4]
+        .copy_from_slice(&0x0002_0000u32.to_le_bytes());
+    nt[NT_SIZE_OF_HEADERS_OFFSET..NT_SIZE_OF_HEADERS_OFFSET + 4]
+        .copy_from_slice(&0x0400u32.to_le_bytes());
+    (dos, nt)
+}
+
+#[test]
+fn pe_header_parser_validates_bounds_and_rejects_malformed_headers() {
+    let (dos, nt) = make_valid_dos_and_nt_headers();
+    let entry = resolve_pe32_plus_oep_from_headers(0x7FF0_0000, 0x0001_4000_0000, &dos, &nt)
+        .expect("valid synthetic PE32+ headers");
+    assert_eq!(entry.entry_point_rva, 0x1234);
+    assert_eq!(entry.oep, 0x0001_4000_1234);
+
+    // DOS header bounds: short slice, invalid magic, overlapping/zero/negative/huge e_lfanew.
+    assert!(parse_dos_lfanew(&dos[..DOS_HEADER_SIZE - 1]).is_err());
+    let mut bad_dos = dos;
+    bad_dos[0] = 0;
+    assert!(parse_dos_lfanew(&bad_dos).is_err());
+    for bad_lfanew in [0u32, 0x10, 0x3F, MAX_REASONABLE_LFANEW + 1, 0xFFFF_FFF0] {
+        let mut d = dos;
+        d[DOS_LFANEW_OFFSET..DOS_LFANEW_OFFSET + 4].copy_from_slice(&bad_lfanew.to_le_bytes());
+        assert!(
+            parse_dos_lfanew(&d).is_err(),
+            "e_lfanew {bad_lfanew:#x} must be rejected"
+        );
+    }
+
+    // NT header bounds: short slice, bad PE sig, wrong machine, small optional header, PE32 magic,
+    // zero OEP, OEP >= SizeOfImage, zero SizeOfImage, inconsistent SizeOfHeaders.
+    assert!(parse_pe32_plus_entry_rva(&nt[..NT_HEADER_READ_SIZE - 1], 0x100).is_err());
+
+    let mut bad_sig = nt;
+    bad_sig[NT_SIGNATURE_OFFSET] = 0;
+    assert!(parse_pe32_plus_entry_rva(&bad_sig, 0x100).is_err());
+
+    let mut bad_machine = nt;
+    bad_machine[NT_MACHINE_OFFSET..NT_MACHINE_OFFSET + 2].copy_from_slice(&0x014Cu16.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&bad_machine, 0x100).is_err());
+
+    let mut small_opt = nt;
+    small_opt[NT_SIZE_OF_OPTIONAL_HEADER_OFFSET..NT_SIZE_OF_OPTIONAL_HEADER_OFFSET + 2]
+        .copy_from_slice(&(MIN_OPTIONAL_HEADER64_SIZE - 1).to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&small_opt, 0x100).is_err());
+
+    let mut pe32_magic = nt;
+    pe32_magic[NT_OPTIONAL_MAGIC_OFFSET..NT_OPTIONAL_MAGIC_OFFSET + 2]
+        .copy_from_slice(&0x010Bu16.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&pe32_magic, 0x100).is_err());
+
+    let mut zero_oep = nt;
+    zero_oep[NT_ADDRESS_OF_ENTRY_POINT_OFFSET..NT_ADDRESS_OF_ENTRY_POINT_OFFSET + 4]
+        .copy_from_slice(&0u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&zero_oep, 0x100).is_err());
+
+    let mut oob_oep = nt;
+    oob_oep[NT_ADDRESS_OF_ENTRY_POINT_OFFSET..NT_ADDRESS_OF_ENTRY_POINT_OFFSET + 4]
+        .copy_from_slice(&0x0002_0000u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&oob_oep, 0x100).is_err());
+
+    let mut zero_img = nt;
+    zero_img[NT_SIZE_OF_IMAGE_OFFSET..NT_SIZE_OF_IMAGE_OFFSET + 4]
+        .copy_from_slice(&0u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&zero_img, 0x100).is_err());
+
+    let mut tiny_headers = nt;
+    tiny_headers[NT_SIZE_OF_HEADERS_OFFSET..NT_SIZE_OF_HEADERS_OFFSET + 4]
+        .copy_from_slice(&0x100u32.to_le_bytes());
+    assert!(parse_pe32_plus_entry_rva(&tiny_headers, 0x100).is_err());
+
+    // Checked arithmetic overflow and null base/PEB rejection.
+    assert!(resolve_pe32_plus_oep_from_headers(0, 0x1000, &dos, &nt).is_err());
+    assert!(resolve_pe32_plus_oep_from_headers(0x1000, 0, &dos, &nt).is_err());
+    assert!(resolve_pe32_plus_oep_from_headers(0x1000, u64::MAX - 0x20, &dos, &nt).is_err());
+    assert!(resolve_pe32_plus_oep_from_headers(0x1000, u64::MAX - 0x500, &dos, &nt).is_err());
+
+    // Empty cwd must also be rejected cleanly.
+    assert!(spawn_suspended_console(
+        Path::new(r"C:\Windows\System32\cmd.exe"),
+        &[],
+        Some(Path::new(""))
+    )
+    .is_err());
 }

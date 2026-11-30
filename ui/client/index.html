@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DH_ClientLauncher — クライアントランチャー</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Dela+Gothic+One&family=JetBrains+Mono:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="wrapper">
+    <div id="topNeonRibbon" class="neon-ribbon" aria-hidden="true"></div>
+
+    <!-- Frameless Draggable Header (matching DH_ServerLauncher) -->
+    <header id="appHeader" class="console-header">
+      <div class="console-brand">
+        <div class="brand-emblem-wrap">
+          <div class="brand-emblem">
+            <div class="brand-emblem-inner">
+              <img src="icon.png" alt="DH_ClientLauncher" draggable="false">
+            </div>
+          </div>
+        </div>
+        <div class="console-title-group">
+          <span class="console-kicker">DH_TOOL_JA // CLIENT LAUNCHER</span>
+          <h1 class="console-title">DH_ClientLauncher</h1>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <div class="header-status-slot">
+          <span class="badge-wrap">
+            <span id="headerStatusBadge" class="badge badge-status status-idle">待機中</span>
+          </span>
+        </div>
+
+        <div class="window-controls" role="group" aria-label="ウィンドウ操作">
+          <button type="button" id="winMinBtn" class="win-ctrl-btn win-ctrl-min" title="最小化" aria-label="最小化">−</button>
+          <button type="button" id="winCloseBtn" class="win-ctrl-btn win-ctrl-close" title="終了" aria-label="終了">✕</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2-Tab Navigation (matching DH_ServerLauncher) -->
+    <nav class="nav-tabs" aria-label="メインナビゲーション">
+      <div class="nav-tab-wrap is-active" data-tab-wrap="launch">
+        <button type="button" class="nav-tab" data-tab="launch" aria-selected="true">
+          <span class="nav-tab-left">
+            <span class="nav-tab-num">01</span>
+            <span>起動・設定</span>
+          </span>
+          <span id="tabLaunchBadge" class="nav-tab-badge">パッチ/Mods 3</span>
+        </button>
+      </div>
+      <div class="nav-tab-wrap" data-tab-wrap="pak_mods">
+        <button type="button" class="nav-tab" data-tab="pak_mods" aria-selected="false">
+          <span class="nav-tab-left">
+            <span class="nav-tab-num">02</span>
+            <span>MOD管理</span>
+          </span>
+          <span id="tabPakModsBadge" class="nav-tab-badge">導入 0 / 1</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Symmetric 2-Tab Main Area (ZERO outer scrollbar) -->
+    <main class="console-body">
+      <section id="tab-launch" class="tab-panel is-active" aria-label="起動・設定">
+      <div class="split-layout">
+        <!-- Left Column: EXE Path + Patch Selection + Launch Controls -->
+        <section class="pane-col" aria-labelledby="sec-launch-pane">
+          <div class="section-bar">
+            <div class="section-tag-wrap">
+              <h2 id="sec-launch-pane" class="section-tag">クライアント起動・パッチ選択</h2>
+            </div>
+            <div class="section-accent-line" aria-hidden="true"></div>
+            <span id="builtinCountPill" class="count-pill count-pill-yellow">有効 2 / 3</span>
+          </div>
+
+          <div class="launcher-card">
+            <div class="nb-card-stripe" aria-hidden="true"></div>
+
+            <div class="launcher-card-body">
+              <!-- EXE Path -->
+              <div class="field-group">
+                <div class="field-label-row">
+                  <label for="exePathInput" class="field-label">実行ファイルパス</label>
+                  <span id="exeStatusPill" class="status-pill pill-missing">未検出</span>
+                </div>
+                <div class="exe-action-row">
+                  <input
+                    type="text"
+                    id="exePathInput"
+                    class="nb-input"
+                    spellcheck="false"
+                    autocomplete="off"
+                    placeholder="./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe"
+                  >
+                  <button type="button" id="pickExeBtn" class="nb-btn nb-btn-yellow">参照</button>
+                  <button type="button" id="autoDetectExeBtn" class="nb-btn nb-btn-blue">自動検出</button>
+                  <button type="button" id="refreshStatusBtn" class="nb-btn nb-btn-cyan nb-btn-icon" title="存在確認を再実行" aria-label="存在確認を再実行">↻</button>
+                </div>
+              </div>
+
+              <!-- Patch Selection -->
+              <div class="field-group patch-group">
+                <div class="field-label-row">
+                  <span class="field-label cyan">パッチ選択</span>
+                  <span id="launchModeBadge" class="mode-pill" hidden aria-hidden="true">内蔵DLL (2件 / Frida未使用)</span>
+                </div>
+
+                <div class="patch-stack" role="group" aria-label="パッチ選択">
+                  <button type="button" id="builtinEosFixBtn" class="builtin-tile tile-eos" aria-pressed="true">
+                    <span class="builtin-tile-border">
+                      <span class="builtin-tile-face">
+                        <span class="builtin-tile-left">
+                          <span class="builtin-tile-title">EOS修復</span>
+                          <span class="kind-badge kind-eos">公式再接続の不具合修正</span>
+                        </span>
+                        <span class="builtin-state-pill" data-state-pill="eos_fix">ON</span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <button type="button" id="builtinConsoleBtn" class="builtin-tile tile-console" aria-pressed="true">
+                    <span class="builtin-tile-border">
+                      <span class="builtin-tile-face">
+                        <span class="builtin-tile-left">
+                          <span class="builtin-tile-title">UEデバッグコンソール</span>
+                          <span class="kind-badge kind-console">~/F10 で喚起</span>
+                        </span>
+                        <span class="builtin-state-pill" data-state-pill="client_console">ON</span>
+                      </span>
+                    </span>
+                  </button>
+
+                  <button type="button" id="builtinVoiceBtn" class="builtin-tile tile-voice" aria-pressed="false">
+                    <span class="builtin-tile-border">
+                      <span class="builtin-tile-face">
+                        <span class="builtin-tile-left">
+                          <span class="builtin-tile-title">自有音声クライアント</span>
+                          <span class="kind-badge kind-voice">音声チャット</span>
+                        </span>
+                        <span class="builtin-state-pill" data-state-pill="voice_chat">OFF</span>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom-Pinned Launch Controls -->
+            <div class="launcher-card-footer">
+              <div class="launch-status-row">
+                <span class="launch-status-label">プロセス状態</span>
+                <span id="processDetailText" class="launch-status-value">待機中</span>
+              </div>
+
+              <div class="launch-buttons-row">
+                <span class="nb-cta-wrap launch-primary-wrap">
+                  <button type="button" id="launchBtn" class="nb-cta-btn cta-pink cta-lg">
+                    <span class="nb-cta-face">
+                      <span id="launchBtnLabel" class="cta-label">ゲーム起動</span>
+                      <span class="cta-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                    </span>
+                  </button>
+                </span>
+
+                <button type="button" id="terminateBtn" class="nb-btn nb-btn-red terminate-btn" disabled>強制終了</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Column: Full-Height Scrollable Execution Log -->
+        <section class="pane-col" aria-labelledby="sec-log-pane">
+          <div class="section-bar">
+            <div class="section-tag-wrap accent-pink">
+              <h2 id="sec-log-pane" class="section-tag">実行ログ</h2>
+            </div>
+            <div class="section-accent-line" aria-hidden="true"></div>
+            <span id="logCountPill" class="count-pill count-pill-dark">0件</span>
+            <button type="button" id="clearLogBtn" class="nb-btn nb-btn-bar">クリア</button>
+          </div>
+
+          <div class="log-panel">
+            <div class="log-toolbar">
+              <div class="log-filters" role="group" aria-label="ログフィルタ">
+                <button type="button" class="filter-chip is-active" data-filter="ALL">すべて</button>
+                <button type="button" class="filter-chip" data-filter="DLL">DLL</button>
+                <button type="button" class="filter-chip" data-filter="PAK">PAK</button>
+                <button type="button" class="filter-chip" data-filter="ERR">エラー</button>
+              </div>
+
+              <div class="log-controls">
+                <label class="autoscroll-toggle">
+                  <input type="checkbox" id="autoScrollToggle" checked>
+                  <span>自動追従</span>
+                </label>
+                <button type="button" id="copyLogBtn" class="nb-btn nb-btn-xs nb-btn-cyan">コピー</button>
+              </div>
+            </div>
+
+            <div id="logFeed" class="log-feed" role="log" aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+      </section>
+
+      <!-- TAB 02: Client PAK MOD Distribution & SHA-512 Management -->
+      <section id="tab-pak_mods" class="tab-panel" aria-labelledby="sec-pak-mods">
+        <div class="pak-mods-layout">
+          <div class="section-bar">
+            <div class="section-tag-wrap accent-pink">
+              <h2 id="sec-pak-mods" class="section-tag">クライアント PAK MOD 管理 (SHA-512 検証)</h2>
+            </div>
+            <div class="section-accent-line" aria-hidden="true"></div>
+            <span id="pakSummaryPill" class="count-pill count-pill-yellow">検証済み 0 / 2</span>
+            <button type="button" id="openPakFolderBtn" class="nb-btn nb-btn-bar nb-btn-yellow">フォルダを開く</button>
+            <button type="button" id="reverifyAllPaksBtn" class="nb-btn nb-btn-bar nb-btn-cyan">すべて再検証</button>
+          </div>
+
+          <div class="pak-folder-strip">
+            <div class="pak-folder-info">
+              <span class="pak-folder-tag">管理ディレクトリ</span>
+              <span id="pakManagedDirText" class="pak-folder-path">ゲーム実行ファイル未検出</span>
+            </div>
+          </div>
+
+          <div id="pakModList" class="pak-mod-list" role="region" aria-label="PAK MOD 一覧"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Ultra-Slim 1-Line Footer (1:1 parity with DH_ServerLauncher) -->
+    <footer class="app-footer">
+      <span class="footer-brand">
+        <span class="fb-author">アサネオン</span>
+        <span class="fb-sep">/</span>
+        <span class="fb-google-grad">Build With Antigravity</span>
+      </span>
+      <div class="footer-right">
+        <button type="button" id="footerUpdateBtn" class="footer-license-btn footer-update-btn" title="最新の正式リリースを確認">更新確認</button>
+        <button type="button" id="footerLicenseBtn" class="footer-license-btn" title="ライセンス情報を表示">LICENSE</button>
+        <span id="footerVersion" class="footer-version">DH_ClientLauncher v2.1.0</span>
+        <div class="footer-dots" aria-hidden="true">
+          <span class="dot dot-b"></span>
+          <span class="dot dot-g"></span>
+          <span class="dot dot-y"></span>
+          <span class="dot dot-r"></span>
+          <span class="dot dot-p"></span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- In-App Neo-Brutalist License Modal (1:1 parity with DH_ServerLauncher) -->
+  <div id="licenseModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="licenseModalTitle" aria-hidden="true">
+    <div class="nb-modal-shell">
+      <div class="nb-modal-dialog">
+        <div class="nb-modal-inner">
+          <div class="nb-modal-stripe" aria-hidden="true"></div>
+          <div class="nb-modal-header">
+            <div class="nb-modal-title-group">
+              <span class="nb-modal-kicker">LICENSE</span>
+              <h2 id="licenseModalTitle" class="nb-modal-title">DH_Tool_JA ライセンス情報</h2>
+            </div>
+            <button type="button" id="licenseCloseBtn" class="win-ctrl-btn win-ctrl-close" title="閉じる" aria-label="閉じる">✕</button>
+          </div>
+          <div class="nb-modal-body">
+            <pre id="licenseModalText" class="license-pre">読み込み中...</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Neo-Brutalist PAK MOD Delete Confirmation Modal -->
+  <div id="pakDeleteModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pakDeleteModalTitle" aria-hidden="true">
+    <div class="nb-modal-shell nb-modal-shell-confirm">
+      <div class="nb-modal-dialog">
+        <div class="nb-modal-inner">
+          <div class="nb-modal-stripe" aria-hidden="true"></div>
+          <div class="nb-modal-header">
+            <div class="nb-modal-title-group">
+              <span class="nb-modal-kicker nb-modal-kicker-danger">CONFIRM</span>
+              <h2 id="pakDeleteModalTitle" class="nb-modal-title">MODを削除しますか？</h2>
+            </div>
+            <button type="button" id="pakDeleteCloseBtn" class="win-ctrl-btn win-ctrl-close" title="閉じる" aria-label="閉じる">✕</button>
+          </div>
+          <div class="nb-modal-body nb-confirm-body">
+            <p id="pakDeleteTargetName" class="confirm-target-name"></p>
+            <p class="confirm-lead"><code>~dh_tool_mods\</code> から以下のファイルを削除します。</p>
+            <ul class="confirm-file-list">
+              <li><code id="pakDeletePakFile"></code></li>
+              <li><code id="pakDeleteSigFile"></code></li>
+            </ul>
+            <p class="confirm-safe-note">※ <code>Content\Paks\</code> 内の他のプレイヤー導入済み MOD ファイルには一切影響しません。</p>
+            <div class="confirm-actions">
+              <button type="button" id="pakDeleteCancelBtn" class="nb-btn">キャンセル</button>
+              <button type="button" id="pakDeleteConfirmBtn" class="nb-btn nb-btn-red">削除する</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Neo-Brutalist PAK MOD Preview Lightbox Modal -->
+  <div id="pakImageModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pakImageModalTitle" aria-hidden="true">
+    <div class="nb-modal-shell nb-modal-shell-preview">
+      <div class="nb-modal-dialog">
+        <div class="nb-modal-inner">
+          <div class="nb-modal-stripe" aria-hidden="true"></div>
+          <div class="nb-modal-header">
+            <div class="nb-modal-title-group">
+              <span class="nb-modal-kicker">PREVIEW</span>
+              <h2 id="pakImageModalTitle" class="nb-modal-title">MOD プレビュー</h2>
+            </div>
+            <button type="button" id="pakImageCloseBtn" class="win-ctrl-btn win-ctrl-close" title="閉じる" aria-label="閉じる">✕</button>
+          </div>
+          <div class="nb-modal-body nb-preview-body">
+            <div class="pak-lightbox-frame">
+              <img id="pakImageModalImg" class="pak-lightbox-img" alt="">
+            </div>
+            <div id="pakImageModalCaption" class="pak-lightbox-caption"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Neo-Brutalist Official Release Auto-Update Modal -->
+  <div id="updateModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle" aria-hidden="true">
+    <div class="nb-modal-shell nb-modal-shell-update">
+      <div class="nb-modal-dialog">
+        <div class="nb-modal-inner">
+          <div class="nb-modal-stripe" aria-hidden="true"></div>
+          <div class="nb-modal-header">
+            <div class="nb-modal-title-group">
+              <span class="nb-modal-kicker nb-modal-kicker-update">UPDATE</span>
+              <h2 id="updateModalTitle" class="nb-modal-title">新しい正式リリースがあります</h2>
+            </div>
+            <button type="button" id="updateCloseBtn" class="win-ctrl-btn win-ctrl-close" title="閉じる" aria-label="閉じる">✕</button>
+          </div>
+          <div class="nb-modal-body update-modal-body">
+            <div class="update-version-strip">
+              <span id="updateCurrentVer" class="update-ver-chip">現在 v2.1.0</span>
+              <span class="update-ver-arrow" aria-hidden="true">→</span>
+              <span id="updateLatestVer" class="update-ver-chip is-latest">最新 v2.2.0</span>
+              <span id="updateMetaText" class="update-meta-text"></span>
+            </div>
+            <pre id="updateNotesText" class="update-notes-pre"></pre>
+            <div id="updateProgressBox" class="pak-progress-box update-progress-box" style="display:none;">
+              <div class="pak-progress-track">
+                <div id="updateProgressFill" class="pak-progress-fill is-indeterminate"></div>
+              </div>
+              <div class="pak-progress-meta">
+                <span id="updateProgressStage" class="pak-progress-stage">準備中...</span>
+                <span id="updateProgressStats" class="pak-progress-stats"></span>
+              </div>
+            </div>
+            <div class="confirm-actions">
+              <button type="button" id="updateLaterBtn" class="nb-btn">今は更新しない</button>
+              <button type="button" id="updateCancelBtn" class="nb-btn nb-btn-red" style="display:none;">キャンセル</button>
+              <button type="button" id="updateConfirmBtn" class="nb-btn nb-btn-green">今すぐ更新して再起動</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="assertive" aria-atomic="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

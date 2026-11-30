@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" role="img" aria-label="座標デバッグ">
+  <title>座標デバッグ</title>
+  <style>
+    .s { stroke: #059669; }
+    .f { fill: #059669; fill-opacity: 0.16; }
+    .d { fill: #059669; }
+    @media (prefers-color-scheme: dark) {
+      .s { stroke: #34d399; }
+      .f { fill: #34d399; fill-opacity: 0.2; }
+      .d { fill: #34d399; }
+    }
+  </style>
+  <circle class="f s" cx="12" cy="12" r="7" stroke-width="2"/>
+  <path class="s" d="M12 2.5v3.5M12 18v3.5M2.5 12H6M18 12h3.5" stroke-width="2" stroke-linecap="round"/>
+  <circle class="d" cx="12" cy="12" r="2"/>
+</svg>
