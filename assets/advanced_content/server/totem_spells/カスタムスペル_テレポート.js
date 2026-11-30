@@ -33,6 +33,9 @@
         ADH_PrisonerPawn_GetPrivateStaticClass: 0xEF3D00,
         ADH_NitroInventory_GetPrivateStaticClass: 0xEE4FE0,
         AActor_K2_TeleportTo: 0x22E14B0,
+        AActor_TeleportTo: 0x22EB150,
+        AActor_ForceNetUpdate: 0x22D8050,
+        ADH_PlayerController_GetRealPrisonerPawn: 0xE3A3A0,
         ADH_PrisonerPawn_GetBrig: 0xE6B350,
         ADH_BrigCell_FreePrisoner: 0xE69380,
         ADH_DestructibleActor_BreakApart: 0xDBFB20,
@@ -50,7 +53,10 @@
     var OFFSETS = {
         ADH_Character_CurrentHealth: 0x94C,
         ADH_HumanCharacter_bSpiritWalking: 0xC71,
-        ADH_HumanCharacter_SpiritWalkTimerHandle: 0xD50
+        ADH_HumanCharacter_SpiritWalkTimerHandle: 0xD50,
+        ADH_PrisonerPawn_bIsDead: 0x34C,
+        ADH_BrigCell_bHasFreedPrisoner: 0x2B0,
+        ADH_BrigCell_Prisoner: 0x2F0
     };
 
     var VANILLA_PATHS = {
@@ -78,6 +84,9 @@
     var ADH_PrisonerPawn_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.ADH_PrisonerPawn_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
     var ADH_NitroInventory_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.ADH_NitroInventory_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
     var AActor_K2_TeleportTo = new NativeFunction(moduleBase.add(RVA.AActor_K2_TeleportTo), 'uint8', ['pointer', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
+    var AActor_TeleportTo = new NativeFunction(moduleBase.add(RVA.AActor_TeleportTo), 'uint8', ['pointer', 'pointer', 'pointer', 'uint8', 'uint8'], { abi: 'win64', exceptions: 'propagate' });
+    var AActor_ForceNetUpdate = new NativeFunction(moduleBase.add(RVA.AActor_ForceNetUpdate), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
+    var ADH_PlayerController_GetRealPrisonerPawn = new NativeFunction(moduleBase.add(RVA.ADH_PlayerController_GetRealPrisonerPawn), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var ADH_PrisonerPawn_GetBrig = new NativeFunction(moduleBase.add(RVA.ADH_PrisonerPawn_GetBrig), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var ADH_BrigCell_FreePrisoner = new NativeFunction(moduleBase.add(RVA.ADH_BrigCell_FreePrisoner), 'uint8', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var ADH_DestructibleActor_BreakApart = new NativeFunction(moduleBase.add(RVA.ADH_DestructibleActor_BreakApart), 'void', ['pointer', 'uint8'], { abi: 'win64', exceptions: 'propagate' });
@@ -89,6 +98,10 @@
     var AActor_GetWorldTimerManager = new NativeFunction(moduleBase.add(RVA.AActor_GetWorldTimerManager), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var FTimerManager_FindTimer = new NativeFunction(moduleBase.add(RVA.FTimerManager_FindTimer), 'pointer', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var FTimerManager_InternalClearTimer = new NativeFunction(moduleBase.add(RVA.FTimerManager_InternalClearTimer), 'void', ['pointer', 'uint64'], { abi: 'win64', exceptions: 'propagate' });
+
+    // 転移座標受け渡し用スクラッチバッファ（FVector / FRotator）
+    var teleportDestLocBuf = Memory.alloc(12);
+    var teleportDestRotBuf = Memory.alloc(12);
 
     // UClass キャッシュおよびランタイム管理テーブル
     var cachedClasses = {
@@ -176,7 +189,108 @@
     }
 
     /**
-     * テレポート（TS_Teleport）の詠唱可否を判定する（術者が生存状態であること）。
+     * 術者が牢獄に収容中の生存囚人（分身操作中を含む）であれば、実体 ADH_PrisonerPawn と収容先 ADH_BrigCell を返す。
+     * 餓死済みの囚人・切断済み・解放済みセル・永久霊体（DeathCount >= 2）は null を返す。
+     * @param {NativePointer} casterPS - 術者の ADH_PlayerState ポインタ。
+     * @returns {{prisonerPawn: NativePointer, brig: NativePointer}|null} 有効な牢獄収容情報（該当なし時は null）。
+     */
+    function getLivingBrigPrisonerAndCell(casterPS) {
+        if (!casterPS || casterPS.isNull() || core.isPendingKill(casterPS)) {
+            return null;
+        }
+        try {
+            // FreePrisoner は切断済みプレイヤーを拒否する（ADH_PlayerState::bIsDisconnected +0x571）
+            if (casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDisconnected).readU8() !== 0) {
+                return null;
+            }
+            var pc = core.getControllerFromPlayerState(casterPS);
+            if (pc.isNull()) {
+                return null;
+            }
+            // 分身操作中でも実体 ADH_PrisonerPawn（PS+0x638 / PS+0x280 / PC+0x250）を取得
+            var prisonerPawn = ADH_PlayerController_GetRealPrisonerPawn(pc);
+            if (prisonerPawn.isNull()) {
+                var curPawn = core.getCurrentPawnFromPlayerState(casterPS);
+                if (!curPawn.isNull() && !core.isPendingKill(curPawn) && core.isA(curPawn, getPrisonerPawnClass())) {
+                    prisonerPawn = curPawn;
+                }
+            }
+            if (prisonerPawn.isNull() || core.isPendingKill(prisonerPawn)) {
+                return null;
+            }
+            if (prisonerPawn.add(OFFSETS.ADH_PrisonerPawn_bIsDead).readU8() !== 0) {
+                return null;
+            }
+            var brig = ADH_PrisonerPawn_GetBrig(prisonerPawn);
+            if (brig.isNull() || core.isPendingKill(brig)) {
+                return null;
+            }
+            if (brig.add(OFFSETS.ADH_BrigCell_bHasFreedPrisoner).readU8() !== 0) {
+                return null;
+            }
+            var brigPrisoner = brig.add(OFFSETS.ADH_BrigCell_Prisoner).readPointer();
+            if (brigPrisoner.isNull() || !brigPrisoner.equals(casterPS)) {
+                return null;
+            }
+            return {
+                prisonerPawn: prisonerPawn,
+                brig: brig
+            };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * 登録済みのテレポート霊界入場エフェクトに対し、短時間後の解除時刻を設定する。
+     * @param {NativePointer} humanPtr - ADH_HumanCharacter ポインタ。
+     * @param {{world: NativePointer, timeSeconds: number}} wt - 現在のワールドと経過秒。
+     */
+    function scheduleSpiritWalkExit(humanPtr, wt) {
+        if (!humanPtr || humanPtr.isNull() || !wt || wt.world.isNull()) {
+            return;
+        }
+        var entry = teleportSpiritWalkMap.get(humanPtr.toString());
+        if (entry) {
+            entry.exitAt = wt.timeSeconds + CONFIG.teleportSpiritWalkExitDelaySec;
+        }
+    }
+
+    /**
+     * 指定キャラクターをトーテム上空（Z + 100）へ瞬間移動させ、衝突で失敗した場合は無検証テレポートへフォールバックする。
+     * @param {NativePointer} humanPtr - 移動対象の ADH_HumanCharacter ポインタ。
+     * @param {{x: number, y: number, z: number}} totemLoc - 転移先トーテムのワールド座標。
+     * @returns {boolean} 瞬間移動に成功した場合は true。
+     */
+    function executeActorTeleport(humanPtr, totemLoc) {
+        if (!humanPtr || humanPtr.isNull() || !totemLoc) {
+            return false;
+        }
+        if (!Number.isFinite(totemLoc.x) || !Number.isFinite(totemLoc.y) || !Number.isFinite(totemLoc.z)) {
+            return false;
+        }
+        teleportDestLocBuf.writeFloat(totemLoc.x);
+        teleportDestLocBuf.add(4).writeFloat(totemLoc.y);
+        teleportDestLocBuf.add(8).writeFloat(totemLoc.z + 100.0);
+        teleportDestRotBuf.writeFloat(0.0);
+        teleportDestRotBuf.add(4).writeFloat(0.0);
+        teleportDestRotBuf.add(8).writeFloat(0.0);
+
+        var ok = (AActor_K2_TeleportTo(humanPtr, teleportDestLocBuf, teleportDestRotBuf) & 1) !== 0;
+        if (!ok) {
+            // 狭所や船体付近で FindTeleportSpot が失敗した場合のみ bNoCheck=1 で強制転移する
+            ok = (AActor_TeleportTo(humanPtr, teleportDestLocBuf, teleportDestRotBuf, 0, 1) & 1) !== 0;
+        }
+        if (ok) {
+            AActor_ForceNetUpdate(humanPtr);
+        }
+        return ok;
+    }
+
+    /**
+     * テレポート（TS_Teleport）の詠唱可否を判定する。
+     * フィールド生存中（bIsDead === 0）または牢獄内の生存囚人（bIsDead === 1 でも FreePrisoner 解除対象）であれば詠唱可能。
+     * 牢獄餓死後・リスポーン待機中・永久霊体（DeathCount >= 2）・切断済みは不可とする。
      * @param {NativePointer} spellPtr - UDH_TotemSpell ポインタ。
      * @param {NativePointer} inCasterPtr - 術者アクターポインタ。
      * @returns {boolean} 詠唱可能であれば true。
@@ -186,7 +300,14 @@
         if (casterPS.isNull() || core.isPendingKill(casterPS)) {
             return false;
         }
-        return casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDead).readU8() === 0;
+        if (casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDisconnected).readU8() !== 0) {
+            return false;
+        }
+        if (casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDead).readU8() === 0) {
+            return true;
+        }
+        // 死亡後の牢獄収容中は ADH_PlayerState::bIsDead が 1 のまま維持されるため、生存囚人かつ有効セルかを検証
+        return getLivingBrigPrisonerAndCell(casterPS) !== null;
     }
 
     /**
@@ -213,6 +334,16 @@
         if (casterPS.isNull() || core.isPendingKill(casterPS)) {
             return false;
         }
+        if (casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDisconnected).readU8() !== 0) {
+            return false;
+        }
+
+        var isDeadFlag = casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDead).readU8() !== 0;
+        var brigInfo = getLivingBrigPrisonerAndCell(casterPS);
+        if (isDeadFlag && !brigInfo) {
+            return false;
+        }
+
         var castTier = spellPtr.add(BASE_OFFSETS.UDH_TotemSpell_CastTier).readU8();
 
         activeTeleportTargets.set(spellPtr.toString(), {
@@ -221,23 +352,26 @@
             castTier: castTier
         });
 
-        // 発動直後の霊界入場エフェクト再生（既に霊界歩行中なら維持）
-        var human = core.getHumanFromPlayerState(casterPS);
-        if (core.isHumanAlive(human) && human.add(OFFSETS.ADH_HumanCharacter_bSpiritWalking).readU8() === 0) {
-            clearSpiritWalkTimer(human);
-            ADH_HumanCharacter_SetIsSpiritWalking(human, 1, CONFIG.teleportSpiritWalkFallbackSec);
-            teleportSpiritWalkMap.set(human.toString(), {
-                human: human,
-                exitAt: wt.timeSeconds + CONFIG.teleportSpiritWalkFallbackSec
-            });
+        // フィールド生存中のみ霊界入場エフェクトを再生（牢獄囚人や牢獄からの分身には適用しない）
+        if (!isDeadFlag && !brigInfo) {
+            var human = core.getHumanFromPlayerState(casterPS);
+            if (core.isHumanAlive(human) && human.add(OFFSETS.ADH_HumanCharacter_bSpiritWalking).readU8() === 0) {
+                clearSpiritWalkTimer(human);
+                ADH_HumanCharacter_SetIsSpiritWalking(human, 1, CONFIG.teleportSpiritWalkFallbackSec);
+                teleportSpiritWalkMap.set(human.toString(), {
+                    human: human,
+                    exitAt: wt.timeSeconds + CONFIG.teleportSpiritWalkFallbackSec
+                });
+            }
         }
 
-        core.log('[TS_Teleport] 詠唱開始 段階' + (castTier >= 2 ? (castTier - 1) : 0) + ' target=' + targetPtr);
+        core.log('[TS_Teleport] 詠唱開始 段階' + (castTier >= 2 ? (castTier - 1) : 0) +
+            (brigInfo ? ' [牢獄]' : '') + ' target=' + targetPtr);
         return true;
     }
 
     /**
-     * テレポート（TS_Teleport）の詠唱完了時処理（牢獄脱出・ニトロ破壊・転移・段階別体力倍率・霊界解除予約）を行う。
+     * テレポート（TS_Teleport）の詠唱完了時処理（トーテム生存検証・牢獄脱出・ニトロ破壊・転移・段階別体力倍率・霊界解除予約）を行う。
      * @param {NativePointer} spellPtr - 完了した TS_Teleport インスタンスポインタ。
      */
     function handleTeleportOnExpired(spellPtr) {
@@ -253,27 +387,43 @@
         if (!casterPS || casterPS.isNull() || core.isPendingKill(casterPS)) {
             return;
         }
+        if (casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDisconnected).readU8() !== 0) {
+            return;
+        }
 
-        // 投獄中（ADH_PrisonerPawn）の場合は牢獄から解放してから移動
-        var curPawn = core.getCurrentPawnFromPlayerState(casterPS);
-        if (!curPawn.isNull() && !core.isPendingKill(curPawn) && core.isA(curPawn, getPrisonerPawnClass())) {
-            var brig = ADH_PrisonerPawn_GetBrig(curPawn);
-            if (!brig.isNull() && !core.isPendingKill(brig)) {
-                ADH_BrigCell_FreePrisoner(brig, casterPS);
+        // 牢獄解放前にトーテムの生存と有効座標を確認し、破壊済みなら牢獄脱出させずに中断する
+        var totemValid = Boolean(
+            tp.totem && !tp.totem.isNull() && !core.isPendingKill(tp.totem) &&
+            core.isA(tp.totem, getThrallTotemClass())
+        );
+        var totemLoc = totemValid ? core.getActorLocation(tp.totem) : null;
+        if (!totemLoc || !Number.isFinite(totemLoc.x) || !Number.isFinite(totemLoc.y) || !Number.isFinite(totemLoc.z)) {
+            if (casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDead).readU8() === 0) {
+                scheduleSpiritWalkExit(core.getHumanFromPlayerState(casterPS), wt);
             }
+            core.log('[TS_Teleport] 対象トーテム消失のため転移中断');
+            return;
+        }
+
+        // 牢獄収容中（分身操作中を含む）なら同期的に解放し、新規 ADH_HumanCharacter をスポーン・憑依させる
+        var freedFromBrig = false;
+        var brigInfo = getLivingBrigPrisonerAndCell(casterPS);
+        if (brigInfo) {
+            var freed = ADH_BrigCell_FreePrisoner(brigInfo.brig, casterPS);
+            if ((freed & 1) === 0) {
+                core.log('[TS_Teleport] 牢獄解放失敗のため転移中断 brig=' + brigInfo.brig);
+                return;
+            }
+            freedFromBrig = true;
+        }
+
+        // 永久霊体（ADH_Character::IsAlive は true だが bIsDead === 1）や詠唱中死亡を転移対象から除外
+        if (casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsDead).readU8() !== 0) {
+            return;
         }
 
         var human = core.getHumanFromPlayerState(casterPS);
         if (!core.isHumanAlive(human)) {
-            return;
-        }
-
-        // トーテムが移動前に破壊されていた場合は霊界解除のみ行う
-        if (!tp.totem || tp.totem.isNull() || core.isPendingKill(tp.totem)) {
-            var deadEntry = teleportSpiritWalkMap.get(human.toString());
-            if (deadEntry && !wt.world.isNull()) {
-                deadEntry.exitAt = wt.timeSeconds + CONFIG.teleportSpiritWalkExitDelaySec;
-            }
             return;
         }
 
@@ -287,20 +437,8 @@
             }
         }
 
-        var totemLoc = core.getActorLocation(tp.totem);
-        if (totemLoc) {
-            var destLoc = Memory.alloc(12);
-            destLoc.writeFloat(totemLoc.x);
-            destLoc.add(4).writeFloat(totemLoc.y);
-            destLoc.add(8).writeFloat(totemLoc.z + 100.0);
-
-            var destRot = Memory.alloc(12);
-            destRot.writeFloat(0.0);
-            destRot.add(4).writeFloat(0.0);
-            destRot.add(8).writeFloat(0.0);
-
-            AActor_K2_TeleportTo(human, destLoc, destRot);
-
+        var teleported = executeActorTeleport(human, totemLoc);
+        if (teleported) {
             // 段階 1（TST_ONE）のみトーテムを破壊
             if (tp.castTier === 2) {
                 ADH_DestructibleActor_BreakApart(tp.totem, 0);
@@ -315,13 +453,14 @@
                 }
             }
             core.log('[TS_Teleport] 転移完了 段階' + (tp.castTier >= 2 ? (tp.castTier - 1) : 0) +
+                (freedFromBrig ? ' [牢獄脱出]' : '') +
+                ' dest=(' + totemLoc.x.toFixed(0) + ',' + totemLoc.y.toFixed(0) + ',' + (totemLoc.z + 100).toFixed(0) + ')');
+        } else {
+            core.log('[TS_Teleport] 転移失敗 human=' + human +
                 ' dest=(' + totemLoc.x.toFixed(0) + ',' + totemLoc.y.toFixed(0) + ',' + (totemLoc.z + 100).toFixed(0) + ')');
         }
 
-        var entry = teleportSpiritWalkMap.get(human.toString());
-        if (entry && !wt.world.isNull()) {
-            entry.exitAt = wt.timeSeconds + CONFIG.teleportSpiritWalkExitDelaySec;
-        }
+        scheduleSpiritWalkExit(human, wt);
     }
 
     /**

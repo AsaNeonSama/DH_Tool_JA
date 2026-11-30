@@ -1,7 +1,8 @@
 /**
  * @file 食人鬼登攀補強パッチ（デフォルト自動注入）。
- * 食人鬼（ADH_CannibalCharacter）の急斜面・垂直氷壁・岸壁でのスタックを解消する 2 段階登攀補強と、
- * 軍艦・舷梯への乗船を完全に禁止する 3 層登船防止ガードを提供する。
+ * 食人鬼（ADH_CannibalCharacter）に対し、45 m（4500 UU）以内の完全な可歩行 NavMesh 経路を
+ * 優先しつつ、迂回路がない急斜面・垂直氷壁・高崖（Expanse 旧/新マップの 25〜55 m 級岸壁含む）での
+ * スタックを解消する 2 段階登攀補強と、軍艦・舷梯への乗船を完全に禁止する 3 層登船防止ガードを提供する。
  * バニラ BP_CannibalController_C / ThreatTable / TargetCharacter と完全互換を維持し、
  * 通常野生動物（狼・熊・野生ネズミ・兎・アザラシ等）には一切干渉しない。
  */
@@ -21,6 +22,8 @@
     var WALKABLE_SLOPE_COS_78 = Math.cos(78.0 * Math.PI / 180.0);
     var WALKABLE_RECOVER_COS_75 = Math.cos(75.0 * Math.PI / 180.0);
     var MAX_GANGWAY_CACHE = 2048;
+    // ENavigationQueryResult::Success（完全な可歩行 NavMesh 経路が成立した場合の戻り値）
+    var NAV_QUERY_RESULT_SUCCESS = 3;
 
     var CONFIG = {
         walkableFloorAngleDeg: 78.0,
@@ -29,9 +32,13 @@
         climbExitDistUU: 180.0,
         stuckCheckIntervalSec: 0.70,
         stuckMinProgressUU: 70.0,
+        // 45 m（4500 UU）以内に完全な可歩行 NavMesh 経路がある場合は壁登りを抑止して通常移動を優先する
+        navWalkablePriorityMaxDistUU: 4500.0,
+        // NavMesh 端点投影誤差を見込んだ直線距離の高速除外マージン（UU）
+        navQueryFastRejectMarginUU: 1000.0,
         elevatedDzUU: 95.0,
-        elevatedMaxXyUU: 950.0,
-        closeWallXyUU: 450.0,
+        elevatedMaxXyUU: 2200.0,
+        closeWallXyUU: 900.0,
         minCloseProgressUU: 90.0,
         minZProgressUU: 45.0,
         vaultVelZNormal: 520.0,
@@ -40,18 +47,19 @@
         vaultVelXY: 420.0,
         vaultCooldownSec: 1.2,
         climbFlySpeed: 900.0,
-        climbVelZ: 420.0,
+        climbVelZ: 480.0,
         climbVelXY: 210.0,
         climbBackoffVelXY: 220.0,
         climbBackoffVelZ: 280.0,
-        climbBackoffSec: 0.26,
+        climbBackoffSec: 0.30,
         crestVelXY: 460.0,
         crestVelZ: -40.0,
         crestDurationSec: 0.42,
         climbTopMarginUU: 35.0,
         climbMinClearanceUU: 150.0,
-        climbMaxDurationSec: 4.5,
-        climbMaxZGainUU: 1400.0,
+        climbMaxDurationSec: 18.0,
+        climbMaxZGainUU: 6500.0,
+        climbMaxNoZCount: 6,
         climbCooldownSec: 0.85,
         climbStuckGraceSec: 1.5,
 
@@ -108,7 +116,8 @@
         UCharacterMovementComponent_IsWalkable: 0x241D1E0,
         UCharacterMovementComponent_K2_FindFloor: 0x241D5A0,
         UCharacterMovementComponent_SetWalkableFloorAngle: 0x242E4E0,
-        UCharacterMovementComponent_SetMovementMode: 0x242D7D0
+        UCharacterMovementComponent_SetMovementMode: 0x242D7D0,
+        UNavigationSystemV1_GetPathLength: 0x2C8E320
     };
 
     // WinDump および逆アセンブル検証済み構造体オフセット
@@ -146,6 +155,7 @@
 
         ADH_AIController_TargetCharacter: 0x378,
         ADH_AIController_ControlledCharacter: 0x380,
+        ADH_AIController_ChaseFilter: 0x398,
         ADH_AIController_bChaseTargetCharacter: 0x3AD,
         ADH_AIController_StuckTimerHandle: 0x3C0,
 
@@ -268,6 +278,12 @@
         moduleBase.add(RVA.UCharacterMovementComponent_SetMovementMode),
         'void', ['pointer', 'uint8', 'uint8'], { abi: 'win64', exceptions: 'propagate' }
     );
+    // 静的 NavMesh 経路長照会関数（引数: WorldContext, PathStart&, PathEnd&, OutPathLength&, NavData, FilterClass）
+    var UNavigationSystemV1_GetPathLength = new NativeFunction(
+        moduleBase.add(RVA.UNavigationSystemV1_GetPathLength),
+        'int32', ['pointer', 'pointer', 'pointer', 'pointer', 'pointer', 'pointer'],
+        { abi: 'win64', exceptions: 'propagate' }
+    );
 
     // ゲームスレッド専用の再利用作業バッファ
     var rotatorBuf = Memory.alloc(16);
@@ -278,6 +294,9 @@
     var floorLocBuf = Memory.alloc(16);
     var floorResultBuf = Memory.alloc(0xA0);
     var nameFStrBuf = Memory.alloc(16);
+    var navStartBuf = Memory.alloc(16);
+    var navEndBuf = Memory.alloc(16);
+    var navPathLenBuf = Memory.alloc(8);
     var zeroHitBytes = new Array(0xA0);
     for (var zi = 0; zi < 0xA0; zi++) {
         zeroHitBytes[zi] = 0;
@@ -986,6 +1005,68 @@
     }
 
     /**
+     * 現在座標から目標座標まで、指定距離以内の完全な可歩行 NavMesh 経路が存在するか照会する。
+     * UNavigationSystemV1::GetPathLength（0x2C8E320）は完全経路成立時のみ ENavigationQueryResult::Success（3）を返し、
+     * 部分経路は Fail（2）となるため、通常経路による迂回可能性を正確に判定できる。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {NativePointer} ctrlPtr - ADH_AIController ポインタ（WorldContext および ChaseFilter 参照元）。
+     * @param {{x: number, y: number, z: number}|null} fromLoc - 始点ワールド座標。
+     * @param {{x: number, y: number, z: number}|null} toLoc - 終点ワールド座標。
+     * @param {number} maxPathLenUU - 可歩行経路として優先する最大経路長（UU）。
+     * @returns {boolean} 完全な可歩行経路が maxPathLenUU 以内に存在すれば true。
+     */
+    function hasWalkableNavPathWithin(worldPtr, ctrlPtr, fromLoc, toLoc, maxPathLenUU) {
+        if (!fromLoc || !toLoc || !Number.isFinite(maxPathLenUU) || maxPathLenUU <= 0.0) {
+            return false;
+        }
+        var euclid3D = distance3D(fromLoc, toLoc);
+        if (!Number.isFinite(euclid3D) || euclid3D > maxPathLenUU + CONFIG.navQueryFastRejectMarginUU) {
+            return false;
+        }
+        var worldContext = ptr(0);
+        var filterClass = ptr(0);
+        if (ctrlPtr && !ctrlPtr.isNull() && !isPendingKill(ctrlPtr)) {
+            worldContext = ctrlPtr;
+            try {
+                var cf = ctrlPtr.add(OFFSETS.ADH_AIController_ChaseFilter).readPointer();
+                if (!cf.isNull() && !isPendingKill(cf)) {
+                    filterClass = cf;
+                }
+            } catch (eCf) {}
+        } else if (worldPtr && !worldPtr.isNull() && !isPendingKill(worldPtr)) {
+            worldContext = worldPtr;
+        }
+        if (worldContext.isNull()) {
+            return false;
+        }
+        try {
+            navStartBuf.writeFloat(fromLoc.x);
+            navStartBuf.add(4).writeFloat(fromLoc.y);
+            navStartBuf.add(8).writeFloat(fromLoc.z);
+            navEndBuf.writeFloat(toLoc.x);
+            navEndBuf.add(4).writeFloat(toLoc.y);
+            navEndBuf.add(8).writeFloat(toLoc.z);
+            navPathLenBuf.writeFloat(-1.0);
+
+            var queryResult = UNavigationSystemV1_GetPathLength(
+                worldContext,
+                navStartBuf,
+                navEndBuf,
+                navPathLenBuf,
+                ptr(0),
+                filterClass
+            );
+            if (queryResult !== NAV_QUERY_RESULT_SUCCESS) {
+                return false;
+            }
+            var pathLen = navPathLenBuf.readFloat();
+            return Number.isFinite(pathLen) && pathLen >= 0.0 && pathLen <= maxPathLenUU;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
      * 食人鬼エントリに紐づく CharacterMovementComponent の逆引き登録を解除する。
      * @param {Object|null} entry - 追跡中の食人鬼エントリ。
      */
@@ -1475,7 +1556,7 @@
                     entry.climbLastZCheckAt = nowTimeSec + 0.25;
                     if (nowTimeSec >= entry.climbBackoffUntil && dzStep < 20.0) {
                         entry.climbNoZCount++;
-                        if (entry.climbNoZCount >= 4) {
+                        if (entry.climbNoZCount >= CONFIG.climbMaxNoZCount) {
                             exitCannibalWallClimb(entry, ctrl, nowTimeSec);
                             return false;
                         }
@@ -1671,27 +1752,53 @@
                     try { moveStatus = AAIController_GetMoveStatus(ctrl); } catch (eMs) {}
                     try { partialPath = (AAIController_HasPartialPath(ctrl) & 1) !== 0; } catch (ePp) {}
 
-                    // 条件 A: ターゲットが高所（dz >= 95 UU）で崖下停滞・部分経路停止 -> 垂直氷壁登攀へ即移行（船体は遮断）
+                    // 軍艦上のターゲットには跳躍・登攀を行わないため NavMesh クエリも省略する
+                    var targetOnShip = isTargetOnShip(target, tLoc);
+                    // このスタック判定ウィンドウ内で最大 1 回だけ NavMesh 経路長を遅延照会する（-1: 未照会, 0: なし, 1: あり）
+                    var walkableState = -1;
+
+                    // 条件 A: ターゲットが高所（dz >= 95 UU）で崖下停滞・部分経路停止
+                    // 45 m（4500 UU）以内の完全な可歩行 NavMesh 経路が存在する場合は通常経路移動を優先して登攀を抑止する
                     var elevatedStalled = (dz >= CONFIG.elevatedDzUU && distXY <= CONFIG.elevatedMaxXyUU &&
                         ((closedDist < CONFIG.minCloseProgressUU && zGainWin < CONFIG.minZProgressUU) ||
                          (distXY <= CONFIG.closeWallXyUU && (moveStatus !== 3 || partialPath))));
-                    if (canClimbNow && elevatedStalled) {
-                        if (enterCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds)) {
-                            tickCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds);
-                            continue;
+                    if (canClimbNow && !targetOnShip && elevatedStalled) {
+                        walkableState = hasWalkableNavPathWithin(
+                            wt.world, ctrl, cLoc, tLoc, CONFIG.navWalkablePriorityMaxDistUU
+                        ) ? 1 : 0;
+                        if (walkableState === 0) {
+                            if (enterCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds)) {
+                                tickCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds);
+                                continue;
+                            }
                         }
                     }
 
                     // 条件 B: 障害物・壁に引っかかり実移動 < 70 UU（船体・舷梯は跳躍・登攀ともに遮断）
-                    if (moved >= CONFIG.stuckMinProgressUU) {
+                    // 45 m 以内の完全な可歩行経路がある場合は 1 回目の減速では介入せず、連続 2 回以上スタック（stuckCount >= 2）時のみフォールバックする
+                    if (moved >= CONFIG.stuckMinProgressUU || targetOnShip) {
                         entry.stuckCount = 0;
                     } else {
                         entry.stuckCount++;
-                        if (canClimbNow && (dz >= CONFIG.elevatedDzUU || entry.stuckCount >= 2 ||
-                            !triggerCannibalVault(wt.world, entry, target, cLoc, tLoc, wt.timeSeconds))) {
-                            if (enterCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds)) {
-                                tickCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds);
-                                continue;
+                        if (canClimbNow) {
+                            var physicallyStuck = (entry.stuckCount >= 2);
+                            var needsNavCheck = (!physicallyStuck || (dz < CONFIG.elevatedDzUU && entry.stuckCount < 3));
+                            if (needsNavCheck && walkableState === -1) {
+                                walkableState = hasWalkableNavPathWithin(
+                                    wt.world, ctrl, cLoc, tLoc, CONFIG.navWalkablePriorityMaxDistUU
+                                ) ? 1 : 0;
+                            }
+                            if (physicallyStuck || walkableState === 0) {
+                                var shouldClimb = (dz >= CONFIG.elevatedDzUU ||
+                                    (physicallyStuck && walkableState === 0) ||
+                                    entry.stuckCount >= 3 ||
+                                    !triggerCannibalVault(wt.world, entry, target, cLoc, tLoc, wt.timeSeconds));
+                                if (shouldClimb) {
+                                    if (enterCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds)) {
+                                        tickCannibalWallClimb(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds);
+                                        continue;
+                                    }
+                                }
                             }
                         }
                     }
@@ -1852,5 +1959,5 @@
         onEnter: onGameStateTickEnter
     });
 
-    log('初期化完了（食人鬼 垂直壁登攀+<78度傾角復帰 + 2B軍艦・舷梯3層登船防止ガード + バニラThreatTable互換）');
+    log('初期化完了（食人鬼 45m以内可歩行NavMesh優先 + 高崖登攀(65m/18s)+<78度傾角復帰 + 2B軍艦・舷梯3層登船防止ガード + バニラThreatTable互換）');
 })();

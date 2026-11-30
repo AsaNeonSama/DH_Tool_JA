@@ -289,10 +289,26 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
     assert!(
         bomb_mice_script
             .source
-            .contains("bombMiceExplosionDamage: 7.0")
+            .contains("bombMiceExplosionDamage: 8.0")
             && bomb_mice_script.source.contains("0x25570C0")
             && bomb_mice_script.source.contains("0x255FCF0"),
-        "TS_BombMice must use damage 7.0 with zero-CDO-mutation deferred explosion spawn (0x25570C0 / 0x255FCF0)"
+        "TS_BombMice must use damage 8.0 with zero-CDO-mutation deferred explosion spawn (0x25570C0 / 0x255FCF0)"
+    );
+    assert!(
+        bomb_mice_script
+            .source
+            .contains("bombMiceWalkableNavMaxDistUU: 4500.0")
+            && bomb_mice_script.source.contains("0x2C8E320")
+            && bomb_mice_script
+                .source
+                .contains("bombMiceClimbMaxZGainUU: 6500.0"),
+        "TS_BombMice must prioritize <=45m walkable NavMesh via GetPathLength (0x2C8E320) and support tall Expanse cliffs (6500 UU)"
+    );
+    assert!(
+        teleport_script.source.contains("0xE3A3A0")
+            && teleport_script.source.contains("0x22EB150")
+            && teleport_script.source.contains("getLivingBrigPrisonerAndCell"),
+        "TS_Teleport must resolve living Brig prisoners via GetRealPrisonerPawn (0xE3A3A0) and fallback to AActor::TeleportTo (0x22EB150)"
     );
     assert!(
         bomb_mice_script.source.contains("0xE84190")

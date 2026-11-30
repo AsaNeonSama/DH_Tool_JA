@@ -1,8 +1,9 @@
 /**
  * @file カスタムスペル「爆弾ネズミ（TS_BombMice_C）」実装パッチ。
  * バニラネズミ（BP_Prey_Rat）を召喚しつつ CDO を即座に野生ネズミ既定値へ復元し、
- * 純 JS 専用 AAIController による 4 段階 NavMesh 経路探索、78 度斜面踏破・2 段階垂直壁登攀、
- * 3 層軍艦・舷梯登船防止ガード、ゼロ CDO 改変の遅延爆発スポーン（Damage=7.0）、および接近 0.4 秒起爆（撃破・死亡時は非起爆解除）を行う。
+ * 純 JS 専用 AAIController による 4 段階 NavMesh 経路探索、45 m 以内の歩行可能 NavMesh 経路優先判定、
+ * 78 度斜面踏破・2 段階垂直壁登攀（高崖対応）、3 層軍艦・舷梯登船防止ガード、
+ * ゼロ CDO 改変の遅延爆発スポーン（Damage=8.0）、および接近 0.4 秒起爆（撃破・死亡時は非起爆解除）を行う。
  * 前提: カスタムスペル_基盤.js（globalThis.__dhTotemSpells）が先に読み込まれていること。
  */
 (function () {
@@ -19,9 +20,10 @@
     var moduleBase = core.moduleBase;
     var BASE_OFFSETS = core.OFFSETS;
 
-    // 78 度可歩行斜面および 75 度復帰ヒステリシス判定用コサイン閾値
+    // 78 度可歩行斜面・75 度復帰ヒステリシス閾値および ENavigationQueryResult::Success 定数
     var WALKABLE_SLOPE_COS_78 = Math.cos(78.0 * Math.PI / 180.0);
     var WALKABLE_RECOVER_COS_75 = Math.cos(75.0 * Math.PI / 180.0);
+    var NAV_QUERY_RESULT_SUCCESS = 3;
     var MAX_GANGWAY_CACHE = 2048;
 
     // 爆弾ネズミ（TS_BombMice）パラメータ: 召喚ネズミ移動物理 + 純 JS 専用 NavMesh 経路探索 + 軍艦ガード
@@ -58,24 +60,26 @@
         bombMiceStuckCheckIntervalSec: 0.65,
         bombMiceStuckMinProgressUU: 70.0,
         bombMiceWallClimbExemptDistUU: 160.0,
+        bombMiceWalkableNavMaxDistUU: 4500.0,
         bombMiceElevatedDzUU: 95.0,
-        bombMiceElevatedMaxXyUU: 950.0,
-        bombMiceCloseWallXyUU: 450.0,
+        bombMiceElevatedMaxXyUU: 2200.0,
+        bombMiceCloseWallXyUU: 900.0,
         bombMiceMinCloseProgressUU: 90.0,
         bombMiceMinZProgressUU: 45.0,
         bombMiceClimbFlySpeed: 900.0,
-        bombMiceClimbVelZ: 480.0,
+        bombMiceClimbVelZ: 520.0,
         bombMiceClimbVelXY: 230.0,
         bombMiceClimbBackoffVelXY: 220.0,
         bombMiceClimbBackoffVelZ: 280.0,
-        bombMiceClimbBackoffSec: 0.26,
+        bombMiceClimbBackoffSec: 0.30,
+        bombMiceClimbNoZMaxCount: 6,
         bombMiceCrestVelXY: 520.0,
         bombMiceCrestVelZ: -40.0,
         bombMiceCrestDurationSec: 0.42,
         bombMiceClimbTopMarginUU: 35.0,
         bombMiceClimbMinClearanceUU: 150.0,
-        bombMiceClimbMaxDurationSec: 4.5,
-        bombMiceClimbMaxZGainUU: 1400.0,
+        bombMiceClimbMaxDurationSec: 18.0,
+        bombMiceClimbMaxZGainUU: 6500.0,
         bombMiceClimbCooldownSec: 0.85,
         bombMiceSlopeRecoverGraceSec: 0.30,
         bombMiceSlopeRecoverMinZGainUU: 35.0,
@@ -95,7 +99,7 @@
         bombMiceDetourDurationSec: 0.85,
         bombMiceTriggerRadiusUU: 200.0,
         bombMiceFuseSec: 0.4,
-        bombMiceExplosionDamage: 7.0,
+        bombMiceExplosionDamage: 8.0,
         bombMiceExplosionInnerRadius: 150.0,
         bombMiceExplosionOuterRadius: 1000.0
     };
@@ -116,6 +120,7 @@
         AAIController_StopMovement: 0x2D7A130,
         AAIController_GetMoveStatus: 0x2D6BFB0,
         AAIController_HasPartialPath: 0x2D6D670,
+        UNavigationSystemV1_GetPathLength: 0x2C8E320,
         UNavigationSystemV1_K2_ProjectPointToNavigation: 0x2C91A40,
         UNavigationSystemV1_K2_GetRandomReachablePointInRadius: 0x2C91890,
         ADH_Character_SetShouldRun: 0xD71200,
@@ -244,6 +249,8 @@
     var AAIController_StopMovement = new NativeFunction(moduleBase.add(RVA.AAIController_StopMovement), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var AAIController_GetMoveStatus = new NativeFunction(moduleBase.add(RVA.AAIController_GetMoveStatus), 'uint8', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var AAIController_HasPartialPath = new NativeFunction(moduleBase.add(RVA.AAIController_HasPartialPath), 'uint8', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
+    // UNavigationSystemV1::GetPathLength(UObject* WorldContext, const FVector& Start, const FVector& End, float& OutLen, ANavigationData* NavData, TSubclassOf<UNavigationQueryFilter> FilterClass) -> ENavigationQueryResult::Type (int32)
+    var UNavigationSystemV1_GetPathLength = new NativeFunction(moduleBase.add(RVA.UNavigationSystemV1_GetPathLength), 'int32', ['pointer', 'pointer', 'pointer', 'pointer', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UNavigationSystemV1_K2_ProjectPointToNavigation = new NativeFunction(moduleBase.add(RVA.UNavigationSystemV1_K2_ProjectPointToNavigation), 'uint8', ['pointer', 'pointer', 'pointer', 'pointer', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UNavigationSystemV1_K2_GetRandomReachablePointInRadius = new NativeFunction(moduleBase.add(RVA.UNavigationSystemV1_K2_GetRandomReachablePointInRadius), 'uint8', ['pointer', 'pointer', 'pointer', 'float', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var ADH_Character_SetShouldRun = new NativeFunction(moduleBase.add(RVA.ADH_Character_SetShouldRun), 'void', ['pointer', 'uint8'], { abi: 'win64', exceptions: 'propagate' });
@@ -263,6 +270,9 @@
     var navPointBuf = Memory.alloc(16);
     var navOutBuf = Memory.alloc(16);
     var navExtentBuf = Memory.alloc(16);
+    var navPathStartBuf = Memory.alloc(16);
+    var navPathEndBuf = Memory.alloc(16);
+    var navPathLenBuf = Memory.alloc(8);
     var rotatorBuf = Memory.alloc(16);
     var traceStartBuf = Memory.alloc(16);
     var traceEndBuf = Memory.alloc(16);
@@ -1040,6 +1050,48 @@
     }
 
     /**
+     * 現在位置から目標位置まで指定距離以内の完全な歩行可能 NavMesh 経路が存在するか判定する。
+     * UNavigationSystemV1::GetPathLength は完全経路のみ Success(3) を返し、部分経路は Fail(2) を返す。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {{x: number, y: number, z: number}|null} fromLoc - 始点ワールド座標。
+     * @param {{x: number, y: number, z: number}|null} toLoc - 終点ワールド座標。
+     * @param {number} maxLengthUU - 許容する最大経路長（UU）。
+     * @returns {boolean} 完全な歩行可能 NavMesh 経路が maxLengthUU 以内に存在すれば true。
+     */
+    function hasWalkableNavPathWithinLimit(worldPtr, fromLoc, toLoc, maxLengthUU) {
+        if (!worldPtr || worldPtr.isNull() || core.isPendingKill(worldPtr) || !fromLoc || !toLoc) {
+            return false;
+        }
+        if (!Number.isFinite(maxLengthUU) || maxLengthUU <= 0.0) {
+            return false;
+        }
+        // 三角不等式により直線距離が上限を超える場合は Recast 照会を省略する
+        if (core.distance3D(fromLoc, toLoc) > maxLengthUU) {
+            return false;
+        }
+        try {
+            writeFVector(navPathStartBuf, fromLoc);
+            writeFVector(navPathEndBuf, toLoc);
+            navPathLenBuf.writeFloat(-1.0);
+            var queryRes = UNavigationSystemV1_GetPathLength(
+                worldPtr,
+                navPathStartBuf,
+                navPathEndBuf,
+                navPathLenBuf,
+                ptr(0), // 既定 ANavigationData を自動解決
+                ptr(0)  // 既定クエリフィルタを使用
+            );
+            if (queryRes !== NAV_QUERY_RESULT_SUCCESS) {
+                return false;
+            }
+            var pathLen = navPathLenBuf.readFloat();
+            return Number.isFinite(pathLen) && pathLen >= 0.0 && pathLen <= maxLengthUU;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
      * 4 段階の NavMesh 経路探索（MoveToActor -> 最近傍 NavMesh 投影 -> 周辺到達可能点 -> 近距離直進）を発行する。
      * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {NativePointer} ctrl - AAIController ポインタ。
@@ -1388,7 +1440,7 @@
                     mEntry.climbLastZCheckAt = nowTimeSec + 0.25;
                     if (nowTimeSec >= mEntry.climbBackoffUntil && dzStep < 20.0) {
                         mEntry.climbNoZCount++;
-                        if (mEntry.climbNoZCount >= 4) {
+                        if (mEntry.climbNoZCount >= CONFIG.bombMiceClimbNoZMaxCount) {
                             exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
                             return false;
                         }
@@ -1508,37 +1560,85 @@
             var dxT = chosen.loc.x - ratLoc.x;
             var dyT = chosen.loc.y - ratLoc.y;
             var distXY = Math.sqrt(dxT * dxT + dyT * dyT);
-            var canClimbNow = (distToTarget > CONFIG.bombMiceWallClimbExemptDistUU && nowTimeSec >= (mEntry.climbCooldownUntil || 0.0));
+            var canClimbNow = (distToTarget > CONFIG.bombMiceWallClimbExemptDistUU &&
+                nowTimeSec >= (mEntry.climbCooldownUntil || 0.0) &&
+                !isTargetOnShip(chosen.human, chosen.loc));
 
             if (prevLoc) {
                 var movedDist = core.distance3D(ratLoc, prevLoc);
                 var closedDist = (typeof prevDist === 'number') ? (prevDist - distToTarget) : movedDist;
                 var zGainWin = ratLoc.z - prevLoc.z;
 
-                // 条件 A: ターゲットが高所（dz >= 95 UU）で崖下停滞・部分経路停止 -> 垂直登攀へ即移行（船体は遮断）
-                var elevatedStalled = (dz >= CONFIG.bombMiceElevatedDzUU && distXY <= CONFIG.bombMiceElevatedMaxXyUU &&
-                    ((closedDist < CONFIG.bombMiceMinCloseProgressUU && zGainWin < CONFIG.bombMiceMinZProgressUU) ||
-                     (distXY <= CONFIG.bombMiceCloseWallXyUU && (moveStatus !== 3 || partialPath))));
-                if (canClimbNow && elevatedStalled) {
-                    if (enterBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec)) {
-                        tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec);
-                        return;
-                    }
-                }
-
-                // 条件 B: 壁・岩に引っかかり実移動 < 70 UU（船体・舷梯は跳躍・登攀ともに遮断）
                 if (movedDist >= CONFIG.bombMiceStuckMinProgressUU) {
                     mEntry.stuckCount = 0;
                 } else {
                     mEntry.stuckCount++;
-                    if (canClimbNow && (dz >= CONFIG.bombMiceElevatedDzUU || mEntry.stuckCount >= 2 ||
-                        !triggerBombMouseVault(worldPtr, mEntry, chosen.human, ratLoc, chosen.loc, nowTimeSec))) {
+                }
+
+                // 登攀発動直前のみ 1 検査窓につき最大 1 回だけ 45 m 以内の歩行可能 NavMesh 経路を遅延照会する
+                var walkableNavChecked = false;
+                var hasWalkableNav = false;
+                var climbRejectedInTick = false;
+
+                /**
+                 * 現在のスタック検査窓内で最大 1 回だけ完全歩行可能 NavMesh 経路の有無を照会する。
+                 * @returns {boolean} 45 m 以内の完全歩行可能 NavMesh 経路が存在すれば true。
+                 */
+                function checkWalkableNavOnce() {
+                    if (!walkableNavChecked) {
+                        walkableNavChecked = true;
+                        hasWalkableNav = hasWalkableNavPathWithinLimit(
+                            worldPtr,
+                            ratLoc,
+                            chosen.loc,
+                            CONFIG.bombMiceWalkableNavMaxDistUU
+                        );
+                    }
+                    return hasWalkableNav;
+                }
+
+                // 条件 A: ターゲットが高所（dz >= 95 UU）で崖下停滞・部分経路停止 -> 45 m 以内に完全歩行可能経路がなければ垂直登攀へ移行（船体は遮断）
+                var elevatedStalled = (dz >= CONFIG.bombMiceElevatedDzUU && distXY <= CONFIG.bombMiceElevatedMaxXyUU &&
+                    ((closedDist < CONFIG.bombMiceMinCloseProgressUU && zGainWin < CONFIG.bombMiceMinZProgressUU) ||
+                     (distXY <= CONFIG.bombMiceCloseWallXyUU && (moveStatus !== 3 || partialPath))));
+                if (canClimbNow && elevatedStalled) {
+                    if (mEntry.stuckCount >= 2 || !checkWalkableNavOnce()) {
                         if (enterBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec)) {
                             tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec);
                             return;
                         }
-                    } else if (mEntry.stuckCount >= 3) {
-                        // 登攀クールダウン中の連続スタック時は周辺 NavMesh へ一時迂回（自爆しない）
+                        climbRejectedInTick = true;
+                    } else if (partialPath || moveStatus !== 3) {
+                        // 45 m 以内の完全歩行可能 NavMesh 経路が存在するため登攀を抑止し、通常追尾へ復帰させる
+                        forceRepath = true;
+                    }
+                }
+
+                // 条件 B: 壁・岩に引っかかり実移動 < 70 UU（船体・舷梯は跳躍・登攀ともに遮断）
+                if (movedDist < CONFIG.bombMiceStuckMinProgressUU) {
+                    var shouldClimbStuck = false;
+                    if (canClimbNow && !climbRejectedInTick) {
+                        if (mEntry.stuckCount >= 2) {
+                            // 2 回連続の物理スタック時は歩行可能経路の有無に関わらず登攀へフォールバックする
+                            shouldClimbStuck = true;
+                        } else if (dz >= CONFIG.bombMiceElevatedDzUU) {
+                            if (!checkWalkableNavOnce()) {
+                                shouldClimbStuck = true;
+                            } else {
+                                triggerBombMouseVault(worldPtr, mEntry, chosen.human, ratLoc, chosen.loc, nowTimeSec);
+                            }
+                        } else if (!triggerBombMouseVault(worldPtr, mEntry, chosen.human, ratLoc, chosen.loc, nowTimeSec) &&
+                            !checkWalkableNavOnce()) {
+                            shouldClimbStuck = true;
+                        }
+                    }
+                    if (shouldClimbStuck &&
+                        enterBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec)) {
+                        tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec);
+                        return;
+                    }
+                    if (mEntry.stuckCount >= 3) {
+                        // 登攀クールダウン中・船体遮断中の連続スタック時は周辺 NavMesh へ一時迂回（自爆しない）
                         try {
                             writeFVector(navPointBuf, ratLoc);
                             var detourOk = UNavigationSystemV1_K2_GetRandomReachablePointInRadius(
@@ -1890,7 +1990,7 @@
 
         if (loc && !expCls.isNull()) {
             // ゼロ CDO 改変（遅延スポーン）:
-            // BeginDeferredActorSpawnFromClass -> 個体インスタンスのみへ Damage=7.0 等を設定 -> FinishSpawningActor
+            // BeginDeferredActorSpawnFromClass -> 個体インスタンスのみへ Damage=8.0 等を設定 -> FinishSpawningActor
             // とすることで火薬樽・ニトロ・ボイラーへの波及を完全に防止する
             inBombMouseDetonation++;
             try {

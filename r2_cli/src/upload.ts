@@ -7,17 +7,30 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { S3Client } from "@aws-sdk/client-s3";
-import { Upload } from "@aws-sdk/lib-storage";
+import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
+  PutObjectCommand,
+  S3Client,
+  UploadPartCommand,
+} from "@aws-sdk/client-s3";
+import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 
 /** 既定の環境設定ファイル相対パス（`tools/r2_cli/src` から `tools/r2_config.env`）。 */
 const DEFAULT_ENV_FILE_PATH = path.resolve(import.meta.dir, "../../r2_config.env");
 
-/** マルチパートアップロードの 1 パートあたりサイズ（16 MiB）。 */
-const MULTIPART_PART_SIZE_BYTES = 16 * 1024 * 1024;
+/** マルチパートアップロードの 1 パートあたりサイズ（8 MiB）。 */
+const MULTIPART_PART_SIZE_BYTES = 8 * 1024 * 1024;
 
 /** マルチパートアップロードの同時並列数。 */
 const MULTIPART_CONCURRENCY = 4;
+
+/** 単一 HTTP リクエストのタイムアウト時間（300 秒）。 */
+const PART_REQUEST_TIMEOUT_MS = 300_000;
+
+/** パート送信失敗時の最大リトライ回数。 */
+const MAX_PART_RETRIES = 6;
 
 /** 拡張子と Content-Type の対応表。 */
 const CONTENT_TYPE_BY_EXT: Readonly<Record<string, string>> = {
@@ -382,7 +395,56 @@ function buildPublicUrl(publicDomain: string, objectKey: string): string {
 }
 
 /**
- * 単一ファイルを Cloudflare R2 へストリームアップロード（大容量時は自動マルチパート）する。
+ * 単一パートを指数バックオフ付きで R2 へ送信し、返却された ETag を返す。
+ * @param client S3 クライアント
+ * @param bucket バケット名
+ * @param key オブジェクトキー
+ * @param uploadId マルチパートアップロード ID
+ * @param partNumber パート番号（1 始まり）
+ * @param body パートデータ本体
+ * @returns パートの ETag 文字列
+ */
+async function uploadPartWithRetry(
+  client: S3Client,
+  bucket: string,
+  key: string,
+  uploadId: string,
+  partNumber: number,
+  body: Buffer
+): Promise<string> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= MAX_PART_RETRIES; attempt += 1) {
+    try {
+      const resp = await client.send(
+        new UploadPartCommand({
+          Bucket: bucket,
+          Key: key,
+          UploadId: uploadId,
+          PartNumber: partNumber,
+          Body: body,
+          ContentLength: body.length,
+        })
+      );
+      if (!resp.ETag) {
+        throw new Error(`Part ${partNumber} の ETag が返却されませんでした。`);
+      }
+      return resp.ETag;
+    } catch (err: unknown) {
+      lastError = err;
+      if (attempt < MAX_PART_RETRIES) {
+        const waitMs = attempt * 1500;
+        console.warn(
+          `  [RETRY] Part ${partNumber} 送信失敗 (${attempt}/${MAX_PART_RETRIES})、${waitMs}ms 後に再試行します...`
+        );
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+/**
+ * 単一ファイルを Cloudflare R2 へアップロード（16 MiB 超は明示的 S3 マルチパート）する。
  * @param client 初期化済み S3 クライアント
  * @param config R2 接続設定
  * @param localPath アップロード元ファイルパス
@@ -426,41 +488,122 @@ async function uploadSingleFile(
 
   console.log(`[UPLOAD] ${key} (${formatBytes(stat.size)}, ${contentType}) を送信中...`);
   const startedAt = Date.now();
-  let lastLoggedPct = -1;
 
-  const fileStream = fs.createReadStream(resolvedPath);
-  const uploader = new Upload({
-    client,
-    params: {
-      Bucket: config.bucket,
-      Key: key,
-      Body: fileStream,
-      ContentType: contentType,
-      Metadata: {
-        sha512,
-      },
-    },
-    partSize: MULTIPART_PART_SIZE_BYTES,
-    queueSize: MULTIPART_CONCURRENCY,
-    leavePartsOnError: false,
-  });
-
-  uploader.on("httpUploadProgress", (progress) => {
-    const loaded = progress.loaded ?? 0;
-    const total = progress.total ?? stat.size;
-    if (total <= 0) {
-      return;
+  if (stat.size <= MULTIPART_PART_SIZE_BYTES) {
+    const body = fs.readFileSync(resolvedPath);
+    await client.send(
+      new PutObjectCommand({
+        Bucket: config.bucket,
+        Key: key,
+        Body: body,
+        ContentLength: body.length,
+        ContentType: contentType,
+        Metadata: { sha512 },
+      })
+    );
+    const elapsedSec = Math.max(0.001, (Date.now() - startedAt) / 1000);
+    const speed = formatBytes(Math.round(stat.size / elapsedSec));
+    console.log(`  進捗: 100% (${formatBytes(stat.size)} / ${formatBytes(stat.size)}, ${speed}/s)`);
+  } else {
+    const totalParts = Math.ceil(stat.size / MULTIPART_PART_SIZE_BYTES);
+    const createResp = await client.send(
+      new CreateMultipartUploadCommand({
+        Bucket: config.bucket,
+        Key: key,
+        ContentType: contentType,
+        Metadata: { sha512 },
+      })
+    );
+    const uploadId = createResp.UploadId;
+    if (!uploadId) {
+      throw new Error("マルチパートアップロードの UploadId 取得に失敗しました。");
     }
-    const pct = Math.min(100, Math.floor((loaded * 100) / total));
-    if (pct >= lastLoggedPct + 10 || pct === 100) {
-      lastLoggedPct = pct;
-      const elapsedSec = Math.max(0.001, (Date.now() - startedAt) / 1000);
-      const speed = formatBytes(Math.round(loaded / elapsedSec));
-      console.log(`  進捗: ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)}, ${speed}/s)`);
-    }
-  });
+    console.log(
+      `  [MULTIPART] 開始: 全 ${totalParts} パート (${formatBytes(MULTIPART_PART_SIZE_BYTES)}/part, 並列 ${MULTIPART_CONCURRENCY})`
+    );
 
-  await uploader.done();
+    const completedParts: { PartNumber: number; ETag: string }[] = new Array(totalParts);
+    const fd = fs.openSync(resolvedPath, "r");
+    let nextPartIndex = 0;
+    let uploadedBytes = 0;
+    let finishedParts = 0;
+
+    try {
+      const workerCount = Math.min(MULTIPART_CONCURRENCY, totalParts);
+      const workers: Promise<void>[] = [];
+
+      for (let w = 0; w < workerCount; w += 1) {
+        workers.push(
+          (async () => {
+            while (true) {
+              const partIdx = nextPartIndex;
+              nextPartIndex += 1;
+              if (partIdx >= totalParts) {
+                return;
+              }
+              const partNumber = partIdx + 1;
+              const offset = partIdx * MULTIPART_PART_SIZE_BYTES;
+              const partLen = Math.min(MULTIPART_PART_SIZE_BYTES, stat.size - offset);
+              const partBuf = Buffer.allocUnsafe(partLen);
+              let readTotal = 0;
+              while (readTotal < partLen) {
+                const n = fs.readSync(fd, partBuf, readTotal, partLen - readTotal, offset + readTotal);
+                if (n <= 0) {
+                  throw new Error(`Part ${partNumber} のファイル読込が途中で終了しました。`);
+                }
+                readTotal += n;
+              }
+
+              const etag = await uploadPartWithRetry(
+                client,
+                config.bucket,
+                key,
+                uploadId,
+                partNumber,
+                partBuf
+              );
+              completedParts[partIdx] = { PartNumber: partNumber, ETag: etag };
+              uploadedBytes += partLen;
+              finishedParts += 1;
+
+              const pct = Math.min(100, Math.floor((uploadedBytes * 100) / stat.size));
+              const elapsedSec = Math.max(0.001, (Date.now() - startedAt) / 1000);
+              const speed = formatBytes(Math.round(uploadedBytes / elapsedSec));
+              console.log(
+                `  進捗: [${finishedParts}/${totalParts}] ${pct}% (${formatBytes(uploadedBytes)} / ${formatBytes(stat.size)}, ${speed}/s)`
+              );
+            }
+          })()
+        );
+      }
+
+      await Promise.all(workers);
+
+      await client.send(
+        new CompleteMultipartUploadCommand({
+          Bucket: config.bucket,
+          Key: key,
+          UploadId: uploadId,
+          MultipartUpload: { Parts: completedParts },
+        })
+      );
+    } catch (err: unknown) {
+      try {
+        await client.send(
+          new AbortMultipartUploadCommand({
+            Bucket: config.bucket,
+            Key: key,
+            UploadId: uploadId,
+          })
+        );
+      } catch {
+        // 中断クリーンアップ失敗時は元のエラーを優先する
+      }
+      throw err;
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
 
   const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(2);
   console.log(`[OK] アップロード完了 (${elapsedSec}s): ${publicUrl}`);
@@ -501,6 +644,10 @@ async function main(): Promise<void> {
     forcePathStyle: true,
     requestChecksumCalculation: "WHEN_REQUIRED",
     responseChecksumValidation: "WHEN_REQUIRED",
+    // Bun on Windows で NodeHttpHandler が大容量 PUT 送信で停滞する問題を回避するため native fetch を使用
+    requestHandler: new FetchHttpHandler({
+      requestTimeout: PART_REQUEST_TIMEOUT_MS,
+    }),
     credentials: {
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
