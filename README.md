@@ -197,7 +197,6 @@
 > [!TIP]
 > - **ローカル環境（`127.0.0.1`）から出航する場合**：自分の PC 上で `DH_ServerLauncher.exe` を起動し、同じ PC から接続（ホスト自身の接続や動作確認など）する場合は、`127.0.0.1` と `DH_ServerLauncher.exe` に表示されたポートを組み合わせて（例：`127.0.0.1:7777`）、ゲーム内の出航に入力してゲームへ接続してください。
 > - **Hamachi を利用する場合**：[Hamachi](https://www.vpn.net/) を使用してプレイする場合、`DH_ServerLauncher.exe` でサーバーを起動した後、自身に割り当てられた Hamachi のプライベート仮想ネットワーク IP（通常は `25.x.x.x`）と、`DH_ServerLauncher.exe` に表示されたポートを、ゲーム内の出航で組み合わせて入力し、ゲームへ接続してください。
-> - **Discord のゲーム誤検出について**：実行ファイル名を `*Launcher.exe` 形式（`DH_ClientLauncher.exe` / `DH_ServerLauncher.exe`）に統一しているため、`steamapps\common\Dread Hunger\` 配下に配置しても Discord の標準ランチャー除外ルールでゲーム本体として誤検出されません。旧バージョンから移行して Discord に履歴が残っている場合は、「ユーザー設定 → アクティビティ設定 → 登録済みのゲーム」から古いランチャー項目を削除してください。
 
 <p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
