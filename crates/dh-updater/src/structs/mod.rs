@@ -16,6 +16,33 @@ pub struct SemVer {
     pub patch: u64,
 }
 
+/// Parsed semantic version (`MAJOR.MINOR.PATCH`) with optional prerelease identifier.
+///
+/// Precedence follows `SemVer` 2.0.0: core `(major, minor, patch)` is compared first; for equal
+/// core versions, an official stable Release (`prerelease == None`) strictly outranks any
+/// Pre-Release (`prerelease == Some(_)`).
+#[derive(Debug, Clone)]
+pub struct ParsedVersion {
+    /// Major version component.
+    pub major: u64,
+    /// Minor version component.
+    pub minor: u64,
+    /// Patch version component.
+    pub patch: u64,
+    /// Optional prerelease suffix after `'-'` (`None` denotes an official stable release).
+    pub prerelease: Option<String>,
+}
+
+/// Target GitHub Release channel selectable by the user when applying a launcher update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    /// Official stable GitHub Release (`prerelease == false` and stable `X.Y.Z` tag).
+    Release,
+    /// GitHub Pre-Release (`prerelease == true` or `SemVer` prerelease tag).
+    Prerelease,
+}
+
 /// Minimal deserialized subset of a GitHub Release asset object.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubReleaseAsset {
@@ -59,16 +86,18 @@ pub struct GitHubReleasePayload {
     pub assets: Vec<GitHubReleaseAsset>,
 }
 
-/// Verified metadata for a newer official GitHub Release ready for user confirmation.
+/// Verified metadata for a GitHub Release or Pre-Release candidate carrying the target launcher asset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateAvailableInfo {
-    /// Currently running launcher version string.
-    pub current_version: String,
-    /// Normalized stable `MAJOR.MINOR.PATCH` version of the available release.
-    pub latest_version: String,
-    /// Original GitHub release tag name.
+pub struct UpdateCandidateInfo {
+    /// Release channel (`"release"` or `"prerelease"`).
+    pub channel: UpdateChannel,
+    /// `true` when this candidate is a pre-release build.
+    pub is_prerelease: bool,
+    /// Original GitHub release tag name (e.g. `"v2.1.1"` or `"v2.1.2-pre.<uuidv7>"`).
     pub tag_name: String,
+    /// Normalized semantic version string without leading `'v'`/`'V'`.
+    pub version: String,
     /// Display title of the release.
     pub release_name: String,
     /// Truncated UTF-8 safe release notes for display in the update modal.
@@ -83,20 +112,75 @@ pub struct UpdateAvailableInfo {
     pub asset_size: u64,
     /// Verified HTTPS GitHub download URL for the matched asset.
     pub download_url: String,
-    /// Optional expected lowercase 64-character SHA-256 hex digest.
-    pub expected_sha256: Option<String>,
+    /// Optional expected lowercase 64-character SHA-256 hex digest reported by GitHub.
+    pub sha256: Option<String>,
+    /// `true` when this candidate strictly outranks the currently running version.
+    pub is_newer_than_current: bool,
+    /// `true` when this candidate has the exact same version precedence as the currently running version.
+    pub is_same_as_current: bool,
 }
 
-/// Result returned to the launcher UI after checking GitHub for a newer official release.
+/// Result returned to the launcher UI after checking GitHub Releases for both official and pre-release channels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCheckResult {
-    /// Currently running launcher version string.
+    /// Normalized currently running launcher version string.
     pub current_version: String,
-    /// `true` when a strictly newer official stable release with the target asset was found.
-    pub update_available: bool,
-    /// Detailed release metadata when `update_available` is `true`.
-    pub update: Option<UpdateAvailableInfo>,
+    /// `true` when the currently running launcher build is a pre-release version.
+    pub current_is_prerelease: bool,
+    /// `true` when no strictly higher official stable Release exists (and if none exists on GitHub, current is not a pre-release).
+    pub is_current_latest_release: bool,
+    /// `true` ONLY when an official stable Release strictly higher than the current version exists.
+    /// Pre-releases never trigger automatic startup prompts by themselves.
+    pub should_auto_prompt_release: bool,
+    /// Highest valid official stable GitHub Release carrying the target executable asset, if any.
+    pub latest_release: Option<UpdateCandidateInfo>,
+    /// Highest valid GitHub Pre-Release carrying the target executable asset, if any.
+    pub latest_prerelease: Option<UpdateCandidateInfo>,
+}
+
+/// Internal ranked candidate pairing effective version precedence with its UI metadata during selection.
+#[derive(Debug, Clone)]
+pub(crate) struct RankedReleaseCandidate {
+    /// Effective semantic version used for precedence ordering.
+    pub(crate) sort_version: ParsedVersion,
+    /// Publication timestamp used as a deterministic tie-breaker when versions match.
+    pub(crate) published_at: String,
+    /// Candidate metadata DTO surfaced to the frontend when selected.
+    pub(crate) info: UpdateCandidateInfo,
+}
+
+/// Incremental aggregator tracking the highest official Release and Pre-Release across paginated responses.
+#[derive(Debug, Clone)]
+pub(crate) struct ReleaseCandidateTracker {
+    /// Normalized display string for the currently running launcher version.
+    pub(crate) current_version_display: String,
+    /// Parsed `SemVer` representation of the currently running launcher version, if valid.
+    pub(crate) current_parsed: Option<ParsedVersion>,
+    /// `true` when the currently running launcher build is a pre-release version.
+    pub(crate) current_is_prerelease: bool,
+    /// Best official stable Release candidate discovered so far.
+    pub(crate) best_release: Option<RankedReleaseCandidate>,
+    /// Best Pre-Release candidate discovered so far.
+    pub(crate) best_prerelease: Option<RankedReleaseCandidate>,
+}
+
+/// Raw JSON body and optional validated `rel="next"` pagination link returned for a single releases API page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleasePageResponse {
+    /// Raw JSON array payload for this page (or `"[]"` when no releases exist).
+    pub json_body: String,
+    /// Validated HTTPS GitHub URL for the next page from the HTTP `Link` header, if any.
+    pub next_page_url: Option<String>,
+}
+
+/// Classified error returned when fetching a single GitHub Releases API page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReleasePageFetchError {
+    /// Transient transport or HTTP `5xx` error eligible for same-page retry without consuming page turns.
+    Retryable(String),
+    /// Non-retryable client, security, rate-limit, or protocol error that aborts pagination immediately.
+    Fatal(String),
 }
 
 /// Lifecycle stage reported while downloading, verifying, and applying a launcher self-update.
@@ -173,6 +257,24 @@ pub struct OwnedWinHttpHandle {
 pub struct TempFileGuard {
     /// Guarded staging file path (`None` once disarmed).
     pub(crate) path: Option<PathBuf>,
+}
+
+/// RAII wrapper around an owned Win32 process `HANDLE` closed automatically on drop.
+#[cfg(windows)]
+pub struct OwnedProcessHandle {
+    /// Owned process handle opened with `PROCESS_SYNCHRONIZE`.
+    pub(crate) raw: windows::Win32::Foundation::HANDLE,
+}
+
+/// Result of waiting for a previously running executable process to terminate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessWaitOutcome {
+    /// Target process exited (or had already terminated before opening the handle).
+    Exited,
+    /// Target process did not exit within the configured timeout.
+    TimedOut,
+    /// Waiting failed due to an OS error or invalid access; caller must not retry.
+    Failed,
 }
 
 /// Timeout configuration passed to `WinHTTP` session initialization.

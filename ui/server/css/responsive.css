@@ -1,0 +1,31 @@
+/* レスポンシブ調整・アニメーション低減メディアクエリ */
+@media (max-width: 860px) {
+  .console-layout {
+    grid-template-columns: 1fr;
+  }
+  .nav-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rules-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mod-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .telemetry-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neon-ribbon::before,
+  .pulse-dot,
+  .countdown-inline-dot,
+  .nb-cta-btn .cta-dots span,
+  .pak-loading-dots span,
+  .update-progress-fill.is-indeterminate,
+  .toast,
+  .toast.is-leaving {
+    animation: none !important;
+  }
+}

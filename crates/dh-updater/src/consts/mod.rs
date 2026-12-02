@@ -1,6 +1,21 @@
-/// GitHub API endpoint returning the latest official (non-draft, non-prerelease) release.
-pub const GITHUB_LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/AsaNeonSama/DH_Tool_JA/releases/latest";
+/// Number of GitHub Releases requested per API page.
+pub const GITHUB_RELEASES_PER_PAGE: usize = 15;
+
+/// GitHub API endpoint returning recent official Releases and Pre-Releases (15 items per page).
+pub const GITHUB_RELEASES_LIST_URL: &str =
+    "https://api.github.com/repos/AsaNeonSama/DH_Tool_JA/releases?per_page=15";
+
+/// Maximum number of `Link: rel="next"` page turns after the initial page (at most 4 pages total).
+pub const MAX_RELEASE_PAGE_TURNS: usize = 3;
+
+/// Maximum transient network/5xx retries per individual releases page (excluded from page-turn budget).
+pub const MAX_RELEASE_PAGE_NETWORK_RETRIES: usize = 2;
+
+/// Base backoff duration (ms) between transient per-page network retries.
+pub const RELEASE_PAGE_RETRY_BASE_DELAY_MS: u64 = 300;
+
+/// Maximum number of `Link` response headers inspected per HTTP response.
+pub const MAX_LINK_HEADERS_PER_RESPONSE: usize = 16;
 
 /// Asset filename published in GitHub Releases for the client launcher.
 pub const CLIENT_LAUNCHER_ASSET_NAME: &str = "DH_ClientLauncher.exe";
@@ -65,6 +80,21 @@ pub const UPDATE_TEMP_SUFFIX: &str = ".update.tmp";
 
 /// Suffix appended to the replaced executable path before cleanup on the next launch.
 pub const UPDATE_BACKUP_SUFFIX: &str = ".old";
+
+/// Command-line flag prefix used to pass the exiting updater PID to the relaunched process.
+pub const UPDATE_WAIT_PID_ARG_PREFIX: &str = "--dh-wait-pid=";
+
+/// Maximum time in milliseconds the relaunched process waits for the old PID to exit (15 s).
+pub const UPDATE_OLD_CLEANUP_TIMEOUT_MS: u32 = 15_000;
+
+/// Brief post-exit settle retry count for transient NTFS/AV locks immediately after process exit.
+pub const UPDATE_POST_EXIT_SETTLE_MAX_ATTEMPTS: usize = 5;
+
+/// Delay in milliseconds between post-exit settle removal attempts (`<= 500 ms` total).
+pub const UPDATE_POST_EXIT_SETTLE_INTERVAL_MS: u64 = 100;
+
+/// Background thread name used while waiting for the previous executable to exit before cleanup.
+pub const UPDATE_CLEANUP_THREAD_NAME: &str = "dh-updater-cleanup";
 
 /// DOS MZ magic bytes required at offset 0 of a Windows PE executable.
 pub const PE_DOS_MAGIC: [u8; 2] = *b"MZ";

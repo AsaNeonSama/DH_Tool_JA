@@ -1,6 +1,5 @@
 use std::iter::Peekable;
 use std::str::Chars;
-use std::sync::Arc;
 
 use crate::consts::console::{status_code, MAX_LOG_TEXT_CHARS, MAX_SAFE_INT_F64};
 use crate::format::{format_local_time, sanitize_log_text};
@@ -9,12 +8,6 @@ use crate::structs::console::{ConsoleLogRecord, ConsoleLogSink};
 use crate::structs::languages::{
     ConsoleLogDetailCode, ConsoleLogEvent, LogCategoryCode, ResultBadgeCode,
 };
-
-/// Returns a no-op `ConsoleLogSink` that discards emitted records.
-#[must_use]
-pub fn noop_console_log_sink() -> ConsoleLogSink {
-    Arc::new(|_: ConsoleLogRecord| {})
-}
 
 /// Formats a numeric value using JavaScript-compatible integer rendering when exact.
 pub(super) fn format_js_number(value: f64) -> String {

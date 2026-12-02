@@ -189,6 +189,49 @@ fn embedded_pak_manifest_is_valid_and_matches_staged_totem_spells_pak_sha512() {
     assert!(is_valid_sha512_hex(&old_expanse.sha512));
     assert!(validate_safe_pak_filename(&old_expanse.pak_filename).is_ok());
 
+    let quest_ja: &PakModManifestEntry = manifest
+        .mods
+        .iter()
+        .find(|e| e.id == "quest_ja")
+        .expect("quest_ja entry must exist");
+    assert_eq!(quest_ja.pak_filename, "DH_QuestJa_Client_p.pak");
+    assert_eq!(
+        quest_ja.image_filename.as_deref(),
+        Some("DH_QuestJa_Client_p.jpg")
+    );
+    assert_eq!(
+        build_r2_pak_download_url(&manifest.r2_base_url, &quest_ja.pak_filename)
+            .expect("quest_ja r2 pak url valid"),
+        "https://dh.asashishi.jp/DH_QuestJa_Client_p.pak"
+    );
+    assert_eq!(
+        build_r2_mod_image_url(
+            &manifest.r2_base_url,
+            &quest_ja.pak_filename,
+            quest_ja.image_filename.as_deref()
+        )
+        .expect("quest_ja r2 image url valid"),
+        (
+            "DH_QuestJa_Client_p.jpg".to_string(),
+            "https://dh.asashishi.jp/DH_QuestJa_Client_p.jpg".to_string()
+        )
+    );
+    assert!(is_valid_sha512_hex(&quest_ja.sha512));
+    assert!(validate_safe_pak_filename(&quest_ja.pak_filename).is_ok());
+
+    let staged_quest_pak: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("assets")
+        .join("advanced_content")
+        .join("client")
+        .join("paked")
+        .join("quest_ja")
+        .join("DH_QuestJa_Client_p.pak");
+    let actual_quest_sha: String =
+        sha512_file_hex(&staged_quest_pak).expect("hash staged quest pak");
+    assert_eq!(quest_ja.sha512, actual_quest_sha);
+
     let official_sig: Vec<u8> = sample_official_sig_bytes();
     assert_eq!(sha512_bytes_hex(&official_sig), OFFICIAL_BASE_SIG_SHA512);
     assert!(verify_embedded_official_sig().is_ok());

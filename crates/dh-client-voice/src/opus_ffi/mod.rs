@@ -169,9 +169,10 @@ fn alloc_aligned_state_buffer(raw_size: i32) -> Result<Vec<u128>, OpusError> {
 unsafe impl Send for OpusEncoder {}
 
 impl OpusEncoder {
-    /// Allocates and configures a `48 kHz` mono VOIP Opus encoder (`32 kbps`, In-Band FEC,
-    /// `15%` expected packet loss, DTX, `OPUS_SIGNAL_VOICE`, complexity `5`) using Rust-owned
-    /// 16-byte-aligned storage.
+    /// Allocates and configures a `48 kHz` mono VOIP Opus encoder (`48 kbps`, In-Band FEC,
+    /// `10%` expected packet loss, DTX disabled to prevent `libopus 1.1-beta` mid-sentence talkspurt
+    /// dropouts since `RNNoise` + `VadGateState` already gates silence cleanly, `OPUS_SIGNAL_VOICE`,
+    /// complexity `8`) using Rust-owned 16-byte-aligned storage.
     pub fn new_voice_48k_mono(api: OpusApiTable) -> Result<Self, OpusError> {
         // SAFETY: Pure size query with valid channel count `1`.
         let raw_size: i32 = unsafe { (api.encoder_get_size)(OPUS_VOICE_CHANNELS) };
@@ -198,7 +199,7 @@ impl OpusEncoder {
                 OPUS_SET_PACKET_LOSS_PERC_REQUEST,
                 OPUS_VOICE_EXPECTED_LOSS_PERC,
             ),
-            (OPUS_SET_DTX_REQUEST, 1),
+            (OPUS_SET_DTX_REQUEST, 0),
             (OPUS_SET_SIGNAL_REQUEST, OPUS_SIGNAL_VOICE),
             (OPUS_SET_COMPLEXITY_REQUEST, OPUS_VOICE_COMPLEXITY),
         ];

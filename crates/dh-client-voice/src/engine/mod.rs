@@ -1,16 +1,23 @@
 pub mod capture;
+pub mod crypto;
 pub mod endpoint;
 pub mod playout;
 
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
-use dh_voice_proto::{encode_bye_into, encode_hello_into, MAX_PACKET_SIZE};
+use dh_voice_proto::{SessionTx, MAX_PACKET_SIZE};
 
 use crate::consts::dsp::{DSP_FRAME_SAMPLES_10MS, LOCAL_ENERGY_STALE_WINDOW_MS};
-use crate::consts::engine::{HELLO_KEEPALIVE_INTERVAL_MS, HELLO_RETRY_INTERVAL_MS};
+use crate::consts::engine::{
+    HELLO_KEEPALIVE_INTERVAL_MS, HELLO_RETRY_INTERVAL_MS, KEEPALIVE_CONFIRM_INTERVAL_MS,
+};
 use crate::dsp::decay_meter_energy;
+use crate::engine::crypto::{
+    active_tx_session, begin_client_handshake, is_session_confirmed, reset_client_crypto_state,
+    reset_if_server_liveness_expired,
+};
 use crate::logger::log_line;
 use crate::structs::engine::{
     ClientVoiceSession, DecodedPlayoutFrame, TxCapturePipeline, VoiceRxState,
@@ -18,6 +25,9 @@ use crate::structs::engine::{
 use crate::structs::opus::{OpusApiTable, OpusEncoder};
 use crate::structs::wasapi::{CaptureFrameFactory, CaptureFrameHandler, WasapiSession};
 
+pub use crypto::{
+    configure_pinned_identity_for_test, embedded_pinned_identity, process_incoming_dhv3_packet,
+};
 pub use endpoint::{
     cached_game_endpoint, endpoint_fingerprint, on_dhv2_datagram_received,
     on_socket_close_observed, on_socket_send_to_observed, parse_sockaddr_storage,
@@ -34,7 +44,7 @@ pub(crate) static CACHED_ENDPOINT_SOCKET_PTR: AtomicUsize = AtomicUsize::new(0);
 /// Active local transmit gate synchronized with `UDH_OnlineVoice::bWantsToTalk` (`+0x80`).
 pub(crate) static LOCAL_WANTS_TO_TALK: AtomicBool = AtomicBool::new(false);
 
-/// Server-assigned authoritative `peer_slot` (`1..=64`, or `0` prior to `HelloAck`).
+/// Server-assigned authoritative `peer_slot` (`1..=64`, or `0` prior to authenticated `HelloAck`).
 pub(crate) static ASSIGNED_PEER_SLOT: AtomicU16 = AtomicU16::new(0);
 
 /// Lock-free `f32::to_bits()` mirror of smoothed local microphone volume meter energy (`0.0..=1.0`).
@@ -80,12 +90,6 @@ pub fn set_local_wants_to_talk(wants: bool) {
     LOCAL_WANTS_TO_TALK.store(wants, Ordering::Release);
 }
 
-/// Returns the currently assigned server `peer_slot` (`0` before `HelloAck`).
-#[must_use]
-pub fn assigned_peer_slot() -> u16 {
-    ASSIGNED_PEER_SLOT.load(Ordering::Acquire)
-}
-
 /// Returns the monotonic millisecond timestamp relative to `LOCAL_ENERGY_EPOCH`.
 fn local_energy_now_ms() -> u64 {
     let epoch: &Instant = LOCAL_ENERGY_EPOCH.get_or_init(Instant::now);
@@ -125,10 +129,11 @@ pub fn read_local_mic_energy() -> f32 {
     decay_meter_energy(stored, elapsed_ms, LOCAL_ENERGY_STALE_WINDOW_MS)
 }
 
-/// Starts the Pure-Rust Dedicated Server voice session (Opus + WASAPI capture/loopback + DSP TX
-/// + RX jitter table). Called once on the UE4 Game Thread when entering a Dedicated Server match.
+/// Starts the Pure-Rust Dedicated Server `DHV3` encrypted voice session (Opus, WASAPI, DSP TX,
+/// RX jitter table, and `Noise_NK` crypto state). Called once on the UE4 Game Thread when entering
+/// a Dedicated Server match.
 pub fn start_match_session(opus_api: OpusApiTable) {
-    ASSIGNED_PEER_SLOT.store(0, Ordering::Release);
+    reset_client_crypto_state();
     reset_local_mic_energy();
 
     {
@@ -145,8 +150,8 @@ pub fn start_match_session(opus_api: OpusApiTable) {
                 let mut tx: TxCapturePipeline = TxCapturePipeline::new(encoder);
                 Box::new(
                     move |cap_frame: &[f32; DSP_FRAME_SAMPLES_10MS],
-                          render_opt: Option<&[f32; DSP_FRAME_SAMPLES_10MS]>| {
-                        tx.on_capture_10ms(cap_frame, render_opt);
+                          render_frames: &[[f32; DSP_FRAME_SAMPLES_10MS]]| {
+                        tx.on_capture_10ms(cap_frame, render_frames);
                     },
                 )
             });
@@ -173,13 +178,15 @@ pub fn start_match_session(opus_api: OpusApiTable) {
     session.logged_first_hello = false;
 }
 
-/// Stops the Dedicated Server voice session cleanly: transmits `DHV2::Bye`, stops & joins
-/// WASAPI threads (releasing mic handles for Lobby EOS), and clears RX/endpoint state.
+/// Stops the Dedicated Server voice session cleanly: transmits encrypted `DHV3::Bye`, stops & joins
+/// WASAPI threads (releasing mic handles for Lobby EOS), and clears crypto/RX/endpoint state.
 pub fn stop_match_session() {
     let slot: u16 = ASSIGNED_PEER_SLOT.swap(0, Ordering::AcqRel);
-    let mut bye_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
-    if let Ok(len) = encode_bye_into(&mut bye_buf, slot) {
-        let _sent: bool = send_raw_dhv2_packet(&bye_buf[..len]);
+    if let Some(tx_session) = active_tx_session() {
+        let mut bye_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+        if let Ok(len) = tx_session.encrypt_bye_into(&mut bye_buf, slot) {
+            let _sent: bool = send_raw_dhv2_packet(&bye_buf[..len]);
+        }
     }
 
     LOCAL_WANTS_TO_TALK.store(false, Ordering::Release);
@@ -198,6 +205,8 @@ pub fn stop_match_session() {
         session.logged_ack_slot = 0;
         session.logged_first_hello = false;
     }
+
+    reset_client_crypto_state();
 
     {
         let mut rx: MutexGuard<'_, VoiceRxState> =
@@ -239,18 +248,25 @@ pub fn shutdown_for_process_detach(process_terminating: bool) {
     }
 }
 
-/// Drives initial `DHV2::Hello` registration (`1 s` retry until `HelloAck`) and `3 s` steady-state
-/// keepalives on the UE4 Game Thread.
+/// Drives initial `DHV3::HelloInit` `Noise_NK` handshakes (`1 s` retry until authenticated
+/// `HelloAck`), fast encrypted `Keepalive` confirmation (`500 ms` until `KeepaliveAck`/`PeerMap`),
+/// steady-state `3 s` encrypted `Keepalive`s, and `10 s` server-liveness re-handshake recovery.
 pub fn tick_hello_keepalive(discovered_local_uid: Option<&str>, now: Instant) {
     let mut session: MutexGuard<'_, ClientVoiceSession> = session_state()
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
 
+    let rehandshake_triggered: bool = reset_if_server_liveness_expired(now);
+    if rehandshake_triggered {
+        session.last_hello_sent = None;
+        session.logged_ack_slot = 0;
+    }
+
     let current_slot: u16 = ASSIGNED_PEER_SLOT.load(Ordering::Acquire);
     if current_slot != 0 && session.logged_ack_slot != current_slot {
         session.logged_ack_slot = current_slot;
         log_line(&format!(
-            "DHV2 HelloAck received: assigned peer_slot={current_slot}"
+            "DHV3 Noise_NK HelloAck verified: assigned peer_slot={current_slot}"
         ));
     }
 
@@ -272,11 +288,15 @@ pub fn tick_hello_keepalive(discovered_local_uid: Option<&str>, now: Instant) {
         return;
     }
 
-    let interval_ms: u64 = if current_slot == 0 {
+    let active_tx: Option<Arc<SessionTx>> = active_tx_session();
+    let interval_ms: u64 = if active_tx.is_none() || current_slot == 0 {
         HELLO_RETRY_INTERVAL_MS
+    } else if !is_session_confirmed() {
+        KEEPALIVE_CONFIRM_INTERVAL_MS
     } else {
         HELLO_KEEPALIVE_INTERVAL_MS
     };
+
     let should_send: bool = match session.last_hello_sent {
         None => true,
         Some(prev) => now.saturating_duration_since(prev) >= Duration::from_millis(interval_ms),
@@ -285,12 +305,25 @@ pub fn tick_hello_keepalive(discovered_local_uid: Option<&str>, now: Instant) {
         return;
     }
 
-    let mut hello_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
-    if let Ok(wire_len) = encode_hello_into(&mut hello_buf, uid_ref) {
-        if send_raw_dhv2_packet(&hello_buf[..wire_len]) {
+    let mut wire_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    if let Some(tx_session) = active_tx {
+        if current_slot != 0 {
+            if let Ok(wire_len) = tx_session.encrypt_keepalive_into(&mut wire_buf, false) {
+                if send_raw_dhv2_packet(&wire_buf[..wire_len]) {
+                    session.last_hello_sent = Some(now);
+                }
+            }
+            return;
+        }
+    }
+
+    if let Some(wire_len) = begin_client_handshake(uid_ref, now, &mut wire_buf) {
+        if send_raw_dhv2_packet(&wire_buf[..wire_len]) {
             if !session.logged_first_hello {
                 session.logged_first_hello = true;
-                log_line(&format!("first DHV2 Hello sent (wire_bytes={wire_len})"));
+                log_line(&format!(
+                    "first DHV3 encrypted HelloInit sent (wire_bytes={wire_len})"
+                ));
             }
             session.last_hello_sent = Some(now);
         }

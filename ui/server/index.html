@@ -12,7 +12,7 @@
     <div class="shell-inner">
       <div class="neon-ribbon" data-tauri-drag-region aria-hidden="true"></div>
 
-      <!-- Frameless Draggable Neo-Brutalist Header -->
+      <!-- フレームレスドラッグ対応ヘッダー -->
       <header class="app-header" data-tauri-drag-region>
         <div class="brand-group" data-tauri-drag-region>
           <div class="brand-emblem-wrap" data-tauri-drag-region>
@@ -45,7 +45,7 @@
         </div>
       </header>
 
-      <!-- 4-Tab Navigation -->
+      <!-- 4 タブナビゲーション -->
       <nav class="nav-tabs" aria-label="メインナビゲーション">
         <div class="nav-tab-wrap is-active" data-tab-wrap="console">
           <button type="button" class="nav-tab" data-tab="console">
@@ -80,23 +80,23 @@
               <span class="nav-tab-num">04</span>
               <span>基本設定</span>
             </span>
-            <span id="tabSettingsBadge" class="nav-tab-badge">JSON</span>
+            <span class="nav-tab-badge">JSON</span>
           </button>
         </div>
       </nav>
 
-      <!-- Global Alert Strip -->
+      <!-- グローバル警告バー -->
       <div id="globalAlertStrip" class="alert-strip" role="alert">
         <span id="globalAlertText"></span>
         <button type="button" id="btnAlertGotoSettings" class="nb-btn btn-xs btn-dark">基本設定を開く</button>
       </div>
 
-      <!-- Main Zero-Outer-Scroll Content -->
+      <!-- 外側スクロールなしのメインコンテンツ領域 -->
       <main class="main-content">
         <!-- ==================== TAB 01: アプリ内蔵コンソール ==================== -->
         <section id="tab-console" class="tab-panel is-active">
           <div class="console-layout">
-            <!-- Left: Admin Console Controls -->
+            <!-- 左カラム: 管理者コンソール操作 -->
             <div class="pane-col console-left-pane">
               <div class="section-bar">
                 <div class="section-tag-wrap">
@@ -105,8 +105,8 @@
                 <div class="section-accent-line"></div>
               </div>
 
-              <!-- 6 Neo-Brutalist Operation Tiles -->
-              <div id="consoleOpGrid" class="op-grid">
+              <!-- 6 種操作メニュータイル -->
+              <div class="op-grid">
                 <div class="op-tile-wrap is-active" data-op-wrap="console_command">
                   <button type="button" class="op-tile-btn op-blue" data-op="console_command">
                     <span>コンソール命令</span>
@@ -145,12 +145,12 @@
                 </div>
               </div>
 
-              <!-- Dynamic Console Action Card -->
+              <!-- 動的コンソール操作カード -->
               <div class="nb-card accent-blue console-form-card">
                 <div class="nb-card-stripe"></div>
 
                 <div class="console-form-fields">
-                  <!-- Target Player / Role -->
+                  <!-- 対象プレイヤー / 役職 -->
                   <div id="consoleTargetGroup" class="field-group">
                     <div class="field-label-row">
                       <label class="field-label" for="conTargetRole">対象プレイヤー</label>
@@ -163,7 +163,7 @@
                     <input id="conCustomTarget" class="nb-input" type="text" placeholder="プレイヤー名 / 役職キー (例: Captain)" style="display:none;">
                   </div>
 
-                  <!-- Sub-form: console_command -->
+                  <!-- サブフォーム: コンソール命令 -->
                   <div id="conPanelCommand" class="field-stack">
                     <div class="field-group">
                       <label class="field-label cyan" for="conCommandType">命令タイプ</label>
@@ -220,7 +220,7 @@
                     </div>
                   </div>
 
-                  <!-- Sub-form: set_human -->
+                  <!-- サブフォーム: ステータス設定 -->
                   <div id="conPanelStatus" class="field-stack" style="display:none;">
                     <div class="field-group">
                       <label class="field-label cyan" for="conStatusProp">設定タイプ</label>
@@ -239,7 +239,7 @@
                     </div>
                   </div>
 
-                  <!-- Sub-form: add_item -->
+                  <!-- サブフォーム: アイテム追加 -->
                   <div id="conPanelItem" class="field-stack" style="display:none;">
                     <input id="conItemFilter" type="hidden" value="">
                     <div class="field-group">
@@ -255,7 +255,7 @@
                     </div>
                   </div>
 
-                  <!-- Sub-form: set_storage -->
+                  <!-- サブフォーム: ストレージ設定 -->
                   <div id="conPanelStorage" class="field-stack" style="display:none;">
                     <div class="field-group">
                       <label class="field-label cyan" for="conStorageLimit">ストレージ容量</label>
@@ -264,7 +264,7 @@
                     </div>
                   </div>
 
-                  <!-- Sub-form: send_thrall_msg -->
+                  <!-- サブフォーム: チャット送信 -->
                   <div id="conPanelChat" class="field-stack" style="display:none;">
                     <div class="toggle-row compact-toggle">
                       <span class="toggle-title">全体ブロードキャスト <span class="chip info">ON: 全員 / OFF: 個別</span></span>
@@ -279,13 +279,13 @@
                     </div>
                   </div>
 
-                  <!-- Sub-form: kick_player -->
+                  <!-- サブフォーム: プレイヤーキック -->
                   <div id="conPanelKick" class="field-stack" style="display:none;">
                     <div class="info-callout">対象プレイヤーをサーバーから即時キックします。</div>
                   </div>
                 </div>
 
-                <!-- Pinned Bottom Actions (keeps left & right column bottom edges pixel-aligned) -->
+                <!-- 下部固定の送信アクション（左右カラムの下端を厳密一致） -->
                 <div class="console-form-footer">
                   <div id="conAutoBroadcastWrap" class="toggle-row compact-toggle">
                     <span class="toggle-title">操作内容をゲーム内へ自動ブロードキャスト</span>
@@ -307,7 +307,7 @@
               </div>
             </div>
 
-            <!-- Right: Flex-Filling Live Console Dispatch Log -->
+            <!-- 右カラム: フレックス伸縮するリアルタイムコンソール実行ログ -->
             <div class="pane-col pane-fill">
               <div class="section-bar">
                 <div class="section-tag-wrap accent-pink">
@@ -327,7 +327,7 @@
 
         <!-- ==================== TAB 02: サーバー起動・MOD ==================== -->
         <section id="tab-mods" class="tab-panel">
-          <!-- Unified Internal Scrollable Setup & MOD Catalog -->
+          <!-- 内部スクロール対応の試合設定・MOD カタログ -->
           <div class="mods-scroll-area">
             <div class="section-bar">
               <div class="section-tag-wrap">
@@ -385,7 +385,7 @@
               <div id="defaultModsStrip" class="default-mods-chips"></div>
             </div>
 
-            <!-- Partition 1: Client-Cooperation Required MODs -->
+            <!-- 分類 1: クライアント導入必須 MOD -->
             <div class="section-bar">
               <div class="section-tag-wrap accent-purple">
                 <span class="section-tag is-purple">クライアント導入必須 MOD</span>
@@ -399,7 +399,7 @@
               <div id="clientRequiredModGrid" class="mod-grid client-grid"></div>
             </div>
 
-            <!-- Partition 2: Practical Server-Only MODs (1..13) -->
+            <!-- 分類 2: 実用系サーバー単体 MOD (1〜13) -->
             <div class="section-bar">
               <div class="section-tag-wrap">
                 <span class="section-tag">実用系 MOD (サーバーのみ)</span>
@@ -413,7 +413,7 @@
               <div id="practicalModGrid" class="mod-grid"></div>
             </div>
 
-            <!-- Partition 3: Fun / Variant Server-Only MODs (14..22) -->
+            <!-- 分類 3: バラエティ・特殊サーバー単体 MOD (14〜22) -->
             <div class="section-bar">
               <div class="section-tag-wrap accent-yellow">
                 <span class="section-tag">バラエティ・特殊 MOD (サーバーのみ)</span>
@@ -428,7 +428,7 @@
             </div>
           </div>
 
-          <!-- Fixed Bottom Launch Bar -->
+          <!-- 下部固定のサーバー起動バー -->
           <div class="launch-footer-bar">
             <div id="modSummaryBar" class="launch-summary-text"></div>
             <div class="btn-row">
@@ -604,7 +604,7 @@
         </section>
       </main>
 
-      <!-- Ultra-Slim 1-Line Footer -->
+      <!-- 1 行スリムフッター -->
       <footer class="app-footer">
         <span class="footer-brand">
           <span class="fb-author">アサネオン</span>
@@ -612,9 +612,9 @@
           <span class="fb-google-grad">Build With Antigravity</span>
         </span>
         <div class="footer-right">
-          <button type="button" id="btnCheckUpdate" class="footer-license-btn footer-update-btn" title="最新の正式リリースを確認">更新確認</button>
+          <button type="button" id="btnCheckUpdate" class="footer-license-btn footer-update-btn" title="最新リリース・プレリリースを確認">更新確認</button>
           <button type="button" id="btnShowLicense" class="footer-license-btn" title="ライセンス情報を表示">LICENSE</button>
-          <span id="footerVersion" class="footer-version">DH_ServerLauncher v2.1.0</span>
+          <span id="footerVersion" class="footer-version">DH_ServerLauncher v2.1.1</span>
           <div class="footer-dots" aria-hidden="true">
             <span class="dot dot-b"></span>
             <span class="dot dot-g"></span>
@@ -627,7 +627,7 @@
     </div>
   </div>
 
-  <!-- In-App Neo-Brutalist License Modal -->
+  <!-- アプリ内ライセンス表示モーダル -->
   <div id="licenseModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="licenseModalTitle" aria-hidden="true">
     <div class="nb-modal-shell">
       <div class="nb-modal-dialog">
@@ -648,27 +648,109 @@
     </div>
   </div>
 
-  <!-- In-App Neo-Brutalist Official Release Auto-Update Modal -->
+  <!-- アプリ内リリース・プレリリース更新確認モーダル -->
   <div id="updateModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle" aria-hidden="true">
-    <div class="nb-modal-shell nb-modal-shell-update">
+    <div id="updateModalShell" class="nb-modal-shell nb-modal-shell-update">
       <div class="nb-modal-dialog">
         <div class="nb-modal-surface">
           <div class="nb-modal-stripe" aria-hidden="true"></div>
           <div class="nb-modal-header">
             <div class="nb-modal-title-group">
-              <span class="nb-modal-kicker nb-modal-kicker-update">UPDATE</span>
-              <h2 id="updateModalTitle" class="nb-modal-title">新しい正式リリースがあります</h2>
+              <span id="updateModalKicker" class="nb-modal-kicker nb-modal-kicker-update">UPDATE</span>
+              <h2 id="updateModalTitle" class="nb-modal-title">バージョン・更新確認</h2>
             </div>
             <button type="button" id="btnCloseUpdateModal" class="win-btn win-btn-close" title="閉じる" aria-label="閉じる">✕</button>
           </div>
           <div class="nb-modal-body update-modal-body">
-            <div class="update-version-strip">
-              <span id="updateCurrentVer" class="update-ver-chip">現在 v2.1.0</span>
-              <span class="update-ver-arrow" aria-hidden="true">→</span>
-              <span id="updateLatestVer" class="update-ver-chip is-latest">最新 v2.2.0</span>
-              <span id="updateMetaText" class="update-meta-text"></span>
+            <!-- 確認中ビュー -->
+            <div id="updateLoadingView" class="update-state-panel" style="display:none;">
+              <div class="pak-loading-dots is-lg" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <p class="update-state-title">最新リリース情報を確認中...</p>
+              <p id="updateLoadingSub" class="update-state-sub">GitHub から正式リリースおよびプレリリース一覧を取得しています。</p>
             </div>
-            <pre id="updateNotesText" class="update-notes-pre selectable"></pre>
+
+            <!-- 取得エラービュー -->
+            <div id="updateErrorView" class="update-state-panel is-error" style="display:none;">
+              <span class="update-error-badge">FETCH ERROR</span>
+              <p class="update-state-title">更新情報の取得に失敗しました</p>
+              <pre id="updateErrorText" class="update-error-pre selectable"></pre>
+              <p class="update-state-sub">ネットワーク接続または GitHub API 制限を確認してから「再確認」をお試しください。</p>
+            </div>
+
+            <!-- バージョン比較・選択ビュー -->
+            <div id="updateReadyView" class="update-ready-view" style="display:none;">
+              <div class="update-status-banner">
+                <div class="update-current-group">
+                  <span class="update-current-label">現在</span>
+                  <span id="updateCurrentVer" class="update-ver-chip is-release selectable">v2.1.1</span>
+                </div>
+                <span id="updateOverallBadge" class="update-status-pill is-up-to-date">最新の正式版です</span>
+              </div>
+
+              <div class="update-channels-scroll">
+                <!-- 正式リリース (Release) -->
+                <section id="updateReleaseCard" class="update-channel-card is-release" aria-label="正式リリース">
+                  <div class="update-card-head">
+                    <div class="update-card-tags">
+                      <span class="update-channel-tag tag-release">正式リリース / RELEASE</span>
+                      <span id="updateReleaseStatusBadge" class="update-card-status">適用中</span>
+                    </div>
+                    <button type="button" id="btnUpdateReleaseApply" class="nb-btn btn-update-primary update-channel-btn">正式版へ更新して再起動</button>
+                  </div>
+                  <div id="updateReleaseBody" class="update-card-content">
+                    <div class="update-card-ver-row">
+                      <span id="updateReleaseVer" class="update-ver-chip is-release selectable">v2.1.1</span>
+                      <span id="updateReleaseMeta" class="update-meta-text"></span>
+                    </div>
+                    <details id="updateReleaseNotesDetails" class="update-notes-details">
+                      <summary class="update-notes-summary">
+                        <span class="update-notes-summary-label">リリースノート</span>
+                        <span id="updateReleaseName" class="update-notes-summary-name"></span>
+                      </summary>
+                      <pre id="updateReleaseNotesText" class="update-notes-pre selectable"></pre>
+                    </details>
+                  </div>
+                  <div id="updateReleaseEmpty" class="update-card-empty" style="display:none;">
+                    公開中の正式リリースは見つかりませんでした。
+                  </div>
+                </section>
+
+                <!-- テスト版 (Pre-Release) -->
+                <section id="updatePrereleaseCard" class="update-channel-card is-prerelease" aria-label="テスト版プレリリース">
+                  <div class="update-card-head">
+                    <div class="update-card-tags">
+                      <span class="update-channel-tag tag-prerelease">テスト版 / PRE-RELEASE</span>
+                      <span class="update-caution-tag">開発・テスト向け</span>
+                      <span id="updatePrereleaseStatusBadge" class="update-card-status">利用可能</span>
+                    </div>
+                    <button type="button" id="btnUpdatePrereleaseApply" class="nb-btn btn-yellow update-channel-btn">この Pre-Release を適用</button>
+                  </div>
+                  <div id="updatePrereleaseBody" class="update-card-content">
+                    <div class="update-card-ver-row">
+                      <span id="updatePrereleaseVer" class="update-ver-chip is-prerelease selectable">v2.1.2</span>
+                      <span id="updatePrereleaseMeta" class="update-meta-text"></span>
+                    </div>
+                    <details id="updatePrereleaseNotesDetails" class="update-notes-details">
+                      <summary class="update-notes-summary">
+                        <span class="update-notes-summary-label">リリースノート</span>
+                        <span id="updatePrereleaseName" class="update-notes-summary-name"></span>
+                      </summary>
+                      <pre id="updatePrereleaseNotesText" class="update-notes-pre selectable"></pre>
+                    </details>
+                  </div>
+                  <div id="updatePrereleaseEmpty" class="update-card-empty" style="display:none;">
+                    利用可能なプレリリースはありません。
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <!-- 適用エラー・キャンセル通知 -->
+            <div id="updateInlineAlert" class="update-inline-alert selectable" role="alert" style="display:none;"></div>
+
+            <!-- ダウンロード・適用進捗 -->
             <div id="updateProgressBox" class="update-progress-box" style="display:none;">
               <div class="update-progress-track">
                 <div id="updateProgressFill" class="update-progress-fill is-indeterminate"></div>
@@ -678,10 +760,16 @@
                 <span id="updateProgressStats" class="update-progress-stats"></span>
               </div>
             </div>
-            <div class="update-actions">
-              <button type="button" id="btnUpdateLater" class="nb-btn">今は更新しない</button>
-              <button type="button" id="btnUpdateCancel" class="nb-btn btn-danger" style="display:none;">キャンセル</button>
-              <button type="button" id="btnUpdateConfirm" class="nb-btn btn-update-primary">今すぐ更新して再起動</button>
+
+            <!-- モーダルフッター操作 -->
+            <div class="update-modal-footer">
+              <div class="update-footer-left">
+                <button type="button" id="btnUpdateRetry" class="nb-btn btn-cyan">再確認</button>
+              </div>
+              <div class="update-footer-right">
+                <button type="button" id="btnUpdateCancel" class="nb-btn btn-red" style="display:none;">キャンセル</button>
+                <button type="button" id="btnUpdateLater" class="nb-btn">閉じる</button>
+              </div>
             </div>
           </div>
         </div>
@@ -691,6 +779,6 @@
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="./app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

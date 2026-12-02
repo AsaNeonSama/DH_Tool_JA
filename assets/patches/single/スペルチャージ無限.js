@@ -59,7 +59,6 @@
         APawn_PlayerState: 0x240,
         ADH_PlayerState_SpellManager: 0x488,
         ADH_SpellManager_CooldownMultiplier: 0x280,
-        ADH_SpellManager_SpellChargeLevel: 0x284,
         ADH_SpellManager_SpellCooldowns: 0x2A8,
     };
 

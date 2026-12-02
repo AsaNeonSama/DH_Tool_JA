@@ -105,7 +105,9 @@ fn read_u32_le(buf: &[u8], pos: &mut usize) -> Result<u32, String> {
         .ok_or_else(|| "unexpected EOF reading u32 from content MOD archive".to_string())?;
     let arr: [u8; 4] = slice
         .try_into()
-        .map_err(|_| "failed to parse u32 from content MOD archive".to_string())?;
+        .map_err(|_: std::array::TryFromSliceError| {
+            "failed to parse u32 from content MOD archive".to_string()
+        })?;
     *pos = end;
     Ok(u32::from_le_bytes(arr))
 }
@@ -120,7 +122,9 @@ fn read_u64_le(buf: &[u8], pos: &mut usize) -> Result<u64, String> {
         .ok_or_else(|| "unexpected EOF reading u64 from content MOD archive".to_string())?;
     let arr: [u8; 8] = slice
         .try_into()
-        .map_err(|_| "failed to parse u64 from content MOD archive".to_string())?;
+        .map_err(|_: std::array::TryFromSliceError| {
+            "failed to parse u64 from content MOD archive".to_string()
+        })?;
     *pos = end;
     Ok(u64::from_le_bytes(arr))
 }
@@ -140,8 +144,8 @@ fn unpack_archive_into(archive: &[u8], dest_dir: &Path) -> Result<u32, String> {
 
     for _ in 0..file_count {
         let path_len_u32: u32 = read_u32_le(archive, &mut pos)?;
-        let path_len: usize =
-            usize::try_from(path_len_u32).map_err(|_| "path length exceeds usize".to_string())?;
+        let path_len: usize = usize::try_from(path_len_u32)
+            .map_err(|_: std::num::TryFromIntError| "path length exceeds usize".to_string())?;
         let path_end: usize = pos
             .checked_add(path_len)
             .ok_or_else(|| "path offset overflow".to_string())?;
@@ -153,8 +157,8 @@ fn unpack_archive_into(archive: &[u8], dest_dir: &Path) -> Result<u32, String> {
         pos = path_end;
 
         let data_len_u64: u64 = read_u64_le(archive, &mut pos)?;
-        let data_len: usize =
-            usize::try_from(data_len_u64).map_err(|_| "asset length exceeds usize".to_string())?;
+        let data_len: usize = usize::try_from(data_len_u64)
+            .map_err(|_: std::num::TryFromIntError| "asset length exceeds usize".to_string())?;
         let data_end: usize = pos
             .checked_add(data_len)
             .ok_or_else(|| "data offset overflow".to_string())?;

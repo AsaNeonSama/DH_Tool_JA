@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use dh_updater::UpdateAvailableInfo;
+use dh_updater::UpdateCheckResult;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
@@ -661,8 +661,8 @@ pub struct GuiAppState {
     pub shared: Arc<Mutex<GuiSharedData>>,
     /// Asynchronously guarded slot holding the currently active supervisor task handle.
     pub supervisor_handle: Arc<AsyncMutex<Option<ActiveSupervisorHandle>>>,
-    /// Most recently checked official GitHub Release candidate ready for self-update.
-    pub pending_update: Arc<Mutex<Option<UpdateAvailableInfo>>>,
+    /// Most recently checked GitHub Releases (official + pre-release) ready for user-selected self-update.
+    pub pending_update: Arc<Mutex<Option<UpdateCheckResult>>>,
     /// Cancellation flag slot for an in-flight launcher self-update.
     pub update_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }

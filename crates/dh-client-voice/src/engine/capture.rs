@@ -1,7 +1,8 @@
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use dh_voice_proto::{
-    encode_voice_frame_into, FLAG_END_OF_TALKSPURT, FLAG_HAS_FEC, MAX_OPUS_PAYLOAD, MAX_PACKET_SIZE,
+    SessionTx, FLAG_END_OF_TALKSPURT, FLAG_HAS_FEC, MAX_OPUS_PAYLOAD, MAX_PACKET_SIZE,
 };
 
 use crate::consts::dsp::{
@@ -9,16 +10,15 @@ use crate::consts::dsp::{
     OPUS_FRAME_SAMPLES_20MS,
 };
 use crate::consts::engine::{TX_DIAG_FIRST_TX_LOGGED, TX_DIAG_NO_SLOT_LOGGED};
-use crate::consts::opus::OPUS_DTX_SILENCE_MAX_BYTES;
 use crate::dsp::{pcm_i16_rms_energy, smooth_meter_energy, DspPipeline};
+use crate::engine::crypto::active_tx_session;
 use crate::engine::{
-    reset_local_mic_energy, send_raw_dhv2_packet, store_local_mic_energy, ASSIGNED_PEER_SLOT,
-    LOCAL_WANTS_TO_TALK,
+    reset_local_mic_energy, send_raw_dhv2_packet, store_local_mic_energy, LOCAL_WANTS_TO_TALK,
 };
 use crate::logger::log_line;
 use crate::structs::dsp::DspFrameResult;
 use crate::structs::engine::TxCapturePipeline;
-use crate::structs::opus::OpusEncoder;
+use crate::structs::opus::{OpusEncoder, OpusError};
 
 impl TxCapturePipeline {
     /// Creates a new capture TX pipeline wrapping a fresh pure-Rust [`DspPipeline`] and
@@ -41,20 +41,23 @@ impl TxCapturePipeline {
         }
     }
 
-    /// Handles one `10 ms` (`480`-sample @ `48 kHz`) captured microphone frame and optional
-    /// loopback render reference frame on the WASAPI capture thread.
+    /// Handles one `10 ms` (`480`-sample @ `48 kHz`) captured microphone frame and any queued
+    /// chronological loopback render reference frames on the WASAPI capture thread.
     pub fn on_capture_10ms(
         &mut self,
         capture_mono_f32: &[f32; DSP_FRAME_SAMPLES_10MS],
-        render_mono_f32: Option<&[f32; DSP_FRAME_SAMPLES_10MS]>,
+        render_frames: &[[f32; DSP_FRAME_SAMPLES_10MS]],
     ) {
         let wants_talk: bool = LOCAL_WANTS_TO_TALK.load(Ordering::Acquire);
-        let peer_slot: u16 = ASSIGNED_PEER_SLOT.load(Ordering::Acquire);
+
+        if !render_frames.is_empty() {
+            self.dsp.feed_render_frames(render_frames);
+        }
 
         if !wants_talk {
             if self.in_talkspurt {
-                if peer_slot != 0 {
-                    self.emit_end_of_talkspurt(peer_slot);
+                if let Some(tx_session) = active_tx_session() {
+                    self.emit_end_of_talkspurt(&tx_session, tx_session.peer_slot());
                 }
                 self.in_talkspurt = false;
             }
@@ -64,13 +67,11 @@ impl TxCapturePipeline {
             }
             self.has_first_half = false;
             self.first_half_speech = false;
-            self.dsp.warmup_aec_10ms(capture_mono_f32, render_mono_f32);
+            self.dsp.warmup_aec_10ms(capture_mono_f32, None);
             return;
         }
 
-        let dsp_res: DspFrameResult = self
-            .dsp
-            .process_capture_10ms(capture_mono_f32, render_mono_f32);
+        let dsp_res: DspFrameResult = self.dsp.process_capture_10ms(capture_mono_f32, None);
 
         let raw_energy: f32 = if dsp_res.speech_active {
             pcm_i16_rms_energy(&dsp_res.pcm_i16)
@@ -98,22 +99,24 @@ impl TxCapturePipeline {
         self.has_first_half = false;
         self.first_half_speech = false;
 
-        if peer_slot == 0 {
+        let tx_session_opt: Option<Arc<SessionTx>> = active_tx_session();
+        let Some(tx_session): Option<Arc<SessionTx>> = tx_session_opt else {
             if speech_active && (self.diag_flags & TX_DIAG_NO_SLOT_LOGGED) == 0 {
                 self.diag_flags |= TX_DIAG_NO_SLOT_LOGGED;
-                log_line("TX skipped: speech detected while peer_slot == 0 (awaiting HelloAck)");
+                log_line("TX skipped: speech detected while awaiting DHV3 Noise_NK HelloAck");
             }
             return;
-        }
+        };
+        let peer_slot: u16 = tx_session.peer_slot();
 
         if speech_active {
-            match self
+            if let Ok(enc_len) = self
                 .encoder
                 .encode_20ms(&self.pcm_20ms, &mut self.opus_scratch)
             {
-                Ok(enc_len) if enc_len > OPUS_DTX_SILENCE_MAX_BYTES => {
+                if enc_len > 0 {
                     let payload: &[u8] = &self.opus_scratch[..enc_len];
-                    if let Ok(wire_len) = encode_voice_frame_into(
+                    if let Ok(wire_len) = tx_session.encrypt_voice_frame_into(
                         &mut self.wire_scratch,
                         peer_slot,
                         FLAG_HAS_FEC,
@@ -125,7 +128,7 @@ impl TxCapturePipeline {
                         if sent && (self.diag_flags & TX_DIAG_FIRST_TX_LOGGED) == 0 {
                             self.diag_flags |= TX_DIAG_FIRST_TX_LOGGED;
                             log_line(&format!(
-                                "first DHV2 VoiceFrame transmitted (peer_slot={peer_slot}, wire_bytes={wire_len}, energy={:.3})",
+                                "first DHV3 encrypted VoiceFrame transmitted (peer_slot={peer_slot}, wire_bytes={wire_len}, energy={:.3})",
                                 self.smoothed_energy
                             ));
                         }
@@ -136,24 +139,17 @@ impl TxCapturePipeline {
                         self.in_talkspurt = true;
                     }
                 }
-                Ok(_) => {
-                    // Opus DTX silence/comfort packet (`<= 2 B`): suppress TX cleanly.
-                    if self.in_talkspurt {
-                        self.emit_end_of_talkspurt(peer_slot);
-                        self.in_talkspurt = false;
-                    }
-                }
-                Err(_) => {}
             }
         } else if self.in_talkspurt {
-            self.emit_end_of_talkspurt(peer_slot);
+            self.emit_end_of_talkspurt(&tx_session, peer_slot);
             self.in_talkspurt = false;
         }
     }
 
-    /// Sends a zero-payload `DHV2` end-of-talkspurt control frame for `peer_slot`.
-    fn emit_end_of_talkspurt(&mut self, peer_slot: u16) {
-        if let Ok(wire_len) = encode_voice_frame_into(
+    /// Sends an encrypted zero-payload `DHV3` end-of-talkspurt control frame for `peer_slot` and
+    /// resets Opus encoder predictor state so the next talkspurt begins cleanly.
+    fn emit_end_of_talkspurt(&mut self, tx_session: &SessionTx, peer_slot: u16) {
+        if let Ok(wire_len) = tx_session.encrypt_voice_frame_into(
             &mut self.wire_scratch,
             peer_slot,
             FLAG_END_OF_TALKSPURT,
@@ -167,5 +163,6 @@ impl TxCapturePipeline {
                 .tx_timestamp
                 .wrapping_add(u32::try_from(OPUS_FRAME_SAMPLES_20MS).unwrap_or(960));
         }
+        let _reset: Result<(), OpusError> = self.encoder.reset();
     }
 }

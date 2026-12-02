@@ -14,7 +14,7 @@
   <div id="wrapper">
     <div id="topNeonRibbon" class="neon-ribbon" aria-hidden="true"></div>
 
-    <!-- Frameless Draggable Header (matching DH_ServerLauncher) -->
+    <!-- フレームレスドラッグ対応ヘッダー -->
     <header id="appHeader" class="console-header">
       <div class="console-brand">
         <div class="brand-emblem-wrap">
@@ -44,7 +44,7 @@
       </div>
     </header>
 
-    <!-- 2-Tab Navigation (matching DH_ServerLauncher) -->
+    <!-- 2 タブナビゲーション -->
     <nav class="nav-tabs" aria-label="メインナビゲーション">
       <div class="nav-tab-wrap is-active" data-tab-wrap="launch">
         <button type="button" class="nav-tab" data-tab="launch" aria-selected="true">
@@ -66,11 +66,11 @@
       </div>
     </nav>
 
-    <!-- Symmetric 2-Tab Main Area (ZERO outer scrollbar) -->
+    <!-- 外側スクロールなしの 2 タブメイン領域 -->
     <main class="console-body">
       <section id="tab-launch" class="tab-panel is-active" aria-label="起動・設定">
       <div class="split-layout">
-        <!-- Left Column: EXE Path + Patch Selection + Launch Controls -->
+        <!-- 左カラム: 実行ファイルパス・パッチ選択・起動操作 -->
         <section class="pane-col" aria-labelledby="sec-launch-pane">
           <div class="section-bar">
             <div class="section-tag-wrap">
@@ -84,7 +84,7 @@
             <div class="nb-card-stripe" aria-hidden="true"></div>
 
             <div class="launcher-card-body">
-              <!-- EXE Path -->
+              <!-- 実行ファイルパス -->
               <div class="field-group">
                 <div class="field-label-row">
                   <label for="exePathInput" class="field-label">実行ファイルパス</label>
@@ -105,7 +105,7 @@
                 </div>
               </div>
 
-              <!-- Patch Selection -->
+              <!-- パッチ選択 -->
               <div class="field-group patch-group">
                 <div class="field-label-row">
                   <span class="field-label cyan">パッチ選択</span>
@@ -152,7 +152,7 @@
               </div>
             </div>
 
-            <!-- Bottom-Pinned Launch Controls -->
+            <!-- 下部固定の起動操作エリア -->
             <div class="launcher-card-footer">
               <div class="launch-status-row">
                 <span class="launch-status-label">プロセス状態</span>
@@ -175,7 +175,7 @@
           </div>
         </section>
 
-        <!-- Right Column: Full-Height Scrollable Execution Log -->
+        <!-- 右カラム: 全高スクロール対応の実行ログ -->
         <section class="pane-col" aria-labelledby="sec-log-pane">
           <div class="section-bar">
             <div class="section-tag-wrap accent-pink">
@@ -210,7 +210,7 @@
       </div>
       </section>
 
-      <!-- TAB 02: Client PAK MOD Distribution & SHA-512 Management -->
+      <!-- タブ 02: クライアント PAK MOD 配信・SHA-512 検証管理 -->
       <section id="tab-pak_mods" class="tab-panel" aria-labelledby="sec-pak-mods">
         <div class="pak-mods-layout">
           <div class="section-bar">
@@ -235,7 +235,7 @@
       </section>
     </main>
 
-    <!-- Ultra-Slim 1-Line Footer (1:1 parity with DH_ServerLauncher) -->
+    <!-- 1 行スリムフッター -->
     <footer class="app-footer">
       <span class="footer-brand">
         <span class="fb-author">アサネオン</span>
@@ -243,9 +243,9 @@
         <span class="fb-google-grad">Build With Antigravity</span>
       </span>
       <div class="footer-right">
-        <button type="button" id="footerUpdateBtn" class="footer-license-btn footer-update-btn" title="最新の正式リリースを確認">更新確認</button>
+        <button type="button" id="footerUpdateBtn" class="footer-license-btn footer-update-btn" title="最新リリース・プレリリースを確認">更新確認</button>
         <button type="button" id="footerLicenseBtn" class="footer-license-btn" title="ライセンス情報を表示">LICENSE</button>
-        <span id="footerVersion" class="footer-version">DH_ClientLauncher v2.1.0</span>
+        <span id="footerVersion" class="footer-version">DH_ClientLauncher v2.1.1</span>
         <div class="footer-dots" aria-hidden="true">
           <span class="dot dot-b"></span>
           <span class="dot dot-g"></span>
@@ -257,7 +257,7 @@
     </footer>
   </div>
 
-  <!-- In-App Neo-Brutalist License Modal (1:1 parity with DH_ServerLauncher) -->
+  <!-- アプリ内ライセンス表示モーダル -->
   <div id="licenseModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="licenseModalTitle" aria-hidden="true">
     <div class="nb-modal-shell">
       <div class="nb-modal-dialog">
@@ -278,7 +278,7 @@
     </div>
   </div>
 
-  <!-- In-App Neo-Brutalist PAK MOD Delete Confirmation Modal -->
+  <!-- アプリ内 PAK MOD 削除確認モーダル -->
   <div id="pakDeleteModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pakDeleteModalTitle" aria-hidden="true">
     <div class="nb-modal-shell nb-modal-shell-confirm">
       <div class="nb-modal-dialog">
@@ -309,7 +309,7 @@
     </div>
   </div>
 
-  <!-- In-App Neo-Brutalist PAK MOD Preview Lightbox Modal -->
+  <!-- アプリ内 PAK MOD プレビュー拡大モーダル -->
   <div id="pakImageModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pakImageModalTitle" aria-hidden="true">
     <div class="nb-modal-shell nb-modal-shell-preview">
       <div class="nb-modal-dialog">
@@ -333,27 +333,109 @@
     </div>
   </div>
 
-  <!-- In-App Neo-Brutalist Official Release Auto-Update Modal -->
+  <!-- アプリ内リリース・プレリリース更新確認モーダル -->
   <div id="updateModalBackdrop" class="nb-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle" aria-hidden="true">
-    <div class="nb-modal-shell nb-modal-shell-update">
+    <div id="updateModalShell" class="nb-modal-shell nb-modal-shell-update">
       <div class="nb-modal-dialog">
         <div class="nb-modal-inner">
           <div class="nb-modal-stripe" aria-hidden="true"></div>
           <div class="nb-modal-header">
             <div class="nb-modal-title-group">
-              <span class="nb-modal-kicker nb-modal-kicker-update">UPDATE</span>
-              <h2 id="updateModalTitle" class="nb-modal-title">新しい正式リリースがあります</h2>
+              <span id="updateModalKicker" class="nb-modal-kicker nb-modal-kicker-update">UPDATE</span>
+              <h2 id="updateModalTitle" class="nb-modal-title">バージョン・更新確認</h2>
             </div>
             <button type="button" id="updateCloseBtn" class="win-ctrl-btn win-ctrl-close" title="閉じる" aria-label="閉じる">✕</button>
           </div>
           <div class="nb-modal-body update-modal-body">
-            <div class="update-version-strip">
-              <span id="updateCurrentVer" class="update-ver-chip">現在 v2.1.0</span>
-              <span class="update-ver-arrow" aria-hidden="true">→</span>
-              <span id="updateLatestVer" class="update-ver-chip is-latest">最新 v2.2.0</span>
-              <span id="updateMetaText" class="update-meta-text"></span>
+            <!-- 確認中ビュー -->
+            <div id="updateLoadingView" class="update-state-panel" style="display:none;">
+              <div class="pak-loading-dots is-lg" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <p class="update-state-title">最新リリース情報を確認中...</p>
+              <p id="updateLoadingSub" class="update-state-sub">GitHub から正式リリースおよびプレリリース一覧を取得しています。</p>
             </div>
-            <pre id="updateNotesText" class="update-notes-pre"></pre>
+
+            <!-- 取得エラービュー -->
+            <div id="updateErrorView" class="update-state-panel is-error" style="display:none;">
+              <span class="update-error-badge">FETCH ERROR</span>
+              <p class="update-state-title">更新情報の取得に失敗しました</p>
+              <pre id="updateErrorText" class="update-error-pre"></pre>
+              <p class="update-state-sub">ネットワーク接続または GitHub API 制限を確認してから「再確認」をお試しください。</p>
+            </div>
+
+            <!-- バージョン比較・選択ビュー -->
+            <div id="updateReadyView" class="update-ready-view" style="display:none;">
+              <div class="update-status-banner">
+                <div class="update-current-group">
+                  <span class="update-current-label">現在</span>
+                  <span id="updateCurrentVer" class="update-ver-chip is-release">v2.1.1</span>
+                </div>
+                <span id="updateOverallBadge" class="update-status-pill is-up-to-date">最新の正式版です</span>
+              </div>
+
+              <div class="update-channels-scroll">
+                <!-- 正式リリース (Release) -->
+                <section id="updateReleaseCard" class="update-channel-card is-release" aria-label="正式リリース">
+                  <div class="update-card-head">
+                    <div class="update-card-tags">
+                      <span class="update-channel-tag tag-release">正式リリース / RELEASE</span>
+                      <span id="updateReleaseStatusBadge" class="update-card-status">適用中</span>
+                    </div>
+                    <button type="button" id="updateReleaseApplyBtn" class="nb-btn nb-btn-green update-channel-btn">正式版へ更新して再起動</button>
+                  </div>
+                  <div id="updateReleaseBody" class="update-card-content">
+                    <div class="update-card-ver-row">
+                      <span id="updateReleaseVer" class="update-ver-chip is-release">v2.1.1</span>
+                      <span id="updateReleaseMeta" class="update-meta-text"></span>
+                    </div>
+                    <details id="updateReleaseNotesDetails" class="update-notes-details">
+                      <summary class="update-notes-summary">
+                        <span class="update-notes-summary-label">リリースノート</span>
+                        <span id="updateReleaseName" class="update-notes-summary-name"></span>
+                      </summary>
+                      <pre id="updateReleaseNotesText" class="update-notes-pre"></pre>
+                    </details>
+                  </div>
+                  <div id="updateReleaseEmpty" class="update-card-empty" style="display:none;">
+                    公開中の正式リリースは見つかりませんでした。
+                  </div>
+                </section>
+
+                <!-- テスト版 (Pre-Release) -->
+                <section id="updatePrereleaseCard" class="update-channel-card is-prerelease" aria-label="テスト版プレリリース">
+                  <div class="update-card-head">
+                    <div class="update-card-tags">
+                      <span class="update-channel-tag tag-prerelease">テスト版 / PRE-RELEASE</span>
+                      <span class="update-caution-tag">開発・テスト向け</span>
+                      <span id="updatePrereleaseStatusBadge" class="update-card-status">利用可能</span>
+                    </div>
+                    <button type="button" id="updatePrereleaseApplyBtn" class="nb-btn nb-btn-yellow update-channel-btn">この Pre-Release を適用</button>
+                  </div>
+                  <div id="updatePrereleaseBody" class="update-card-content">
+                    <div class="update-card-ver-row">
+                      <span id="updatePrereleaseVer" class="update-ver-chip is-prerelease">v2.1.2</span>
+                      <span id="updatePrereleaseMeta" class="update-meta-text"></span>
+                    </div>
+                    <details id="updatePrereleaseNotesDetails" class="update-notes-details">
+                      <summary class="update-notes-summary">
+                        <span class="update-notes-summary-label">リリースノート</span>
+                        <span id="updatePrereleaseName" class="update-notes-summary-name"></span>
+                      </summary>
+                      <pre id="updatePrereleaseNotesText" class="update-notes-pre"></pre>
+                    </details>
+                  </div>
+                  <div id="updatePrereleaseEmpty" class="update-card-empty" style="display:none;">
+                    利用可能なプレリリースはありません。
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <!-- 適用エラー・キャンセル通知 -->
+            <div id="updateInlineAlert" class="update-inline-alert" role="alert" style="display:none;"></div>
+
+            <!-- ダウンロード・適用進捗 -->
             <div id="updateProgressBox" class="pak-progress-box update-progress-box" style="display:none;">
               <div class="pak-progress-track">
                 <div id="updateProgressFill" class="pak-progress-fill is-indeterminate"></div>
@@ -363,10 +445,16 @@
                 <span id="updateProgressStats" class="pak-progress-stats"></span>
               </div>
             </div>
-            <div class="confirm-actions">
-              <button type="button" id="updateLaterBtn" class="nb-btn">今は更新しない</button>
-              <button type="button" id="updateCancelBtn" class="nb-btn nb-btn-red" style="display:none;">キャンセル</button>
-              <button type="button" id="updateConfirmBtn" class="nb-btn nb-btn-green">今すぐ更新して再起動</button>
+
+            <!-- モーダルフッター操作 -->
+            <div class="update-modal-footer">
+              <div class="update-footer-left">
+                <button type="button" id="updateRetryBtn" class="nb-btn nb-btn-cyan">再確認</button>
+              </div>
+              <div class="update-footer-right">
+                <button type="button" id="updateCancelBtn" class="nb-btn nb-btn-red" style="display:none;">キャンセル</button>
+                <button type="button" id="updateLaterBtn" class="nb-btn">閉じる</button>
+              </div>
             </div>
           </div>
         </div>
@@ -376,6 +464,6 @@
 
   <div id="toastContainer" class="toast-container" aria-live="assertive" aria-atomic="true"></div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

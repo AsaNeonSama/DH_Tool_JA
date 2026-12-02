@@ -62,8 +62,81 @@ fn compress_server_dll(
     Ok((sha256, raw_len))
 }
 
+/// Validates a build-time `SemVer` string (`X.Y.Z` or `X.Y.Z-<prerelease>`).
+fn is_valid_build_semver(version: &str) -> bool {
+    if version.is_empty() || version.contains('+') {
+        return false;
+    }
+    let (core, pre_opt): (&str, Option<&str>) = match version.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (version, None),
+    };
+    let mut parts: std::str::Split<'_, char> = core.split('.');
+    let Some(maj): Option<&str> = parts.next() else {
+        return false;
+    };
+    let Some(min): Option<&str> = parts.next() else {
+        return false;
+    };
+    let Some(pat): Option<&str> = parts.next() else {
+        return false;
+    };
+    if parts.next().is_some()
+        || maj.is_empty()
+        || min.is_empty()
+        || pat.is_empty()
+        || !maj.bytes().all(|b: u8| b.is_ascii_digit())
+        || !min.bytes().all(|b: u8| b.is_ascii_digit())
+        || !pat.bytes().all(|b: u8| b.is_ascii_digit())
+    {
+        return false;
+    }
+    if let Some(pre) = pre_opt {
+        if pre.is_empty()
+            || !pre.split('.').all(|seg: &str| {
+                !seg.is_empty()
+                    && seg
+                        .bytes()
+                        .all(|b: u8| b.is_ascii_alphanumeric() || b == b'-')
+            })
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Resolves the embedded launcher version from optional `DH_BUILD_VERSION` (supporting pre-release
+/// tags such as `v2.1.1-pre.<uuidv7>`) or falls back to `CARGO_PKG_VERSION`.
+fn resolve_build_version() -> Result<String, Box<dyn Error>> {
+    println!("cargo:rerun-if-env-changed=DH_BUILD_VERSION");
+    let raw: String = match env::var("DH_BUILD_VERSION")
+        .ok()
+        .map(|val: String| val.trim().to_string())
+        .filter(|val: &String| !val.is_empty())
+    {
+        Some(override_ver) => override_ver,
+        None => env::var("CARGO_PKG_VERSION")?,
+    };
+    let normalized: String = raw
+        .strip_prefix('v')
+        .or_else(|| raw.strip_prefix('V'))
+        .unwrap_or(&raw)
+        .to_string();
+    if !is_valid_build_semver(&normalized) {
+        return Err(format!(
+            "Invalid DH_BUILD_VERSION / CARGO_PKG_VERSION '{raw}': expected X.Y.Z or X.Y.Z-<prerelease>"
+        )
+        .into());
+    }
+    Ok(normalized)
+}
+
 /// Build script that embeds the zstd-compressed `dh_voice_server.dll` metadata and Tauri resources.
 fn main() -> Result<(), Box<dyn Error>> {
+    let build_version: String = resolve_build_version()?;
+    println!("cargo:rustc-env=DH_APP_VERSION={build_version}");
+
     let manifest_dir_raw: String = env::var("CARGO_MANIFEST_DIR")?;
     let manifest_dir: PathBuf = PathBuf::from(manifest_dir_raw);
     let out_dir_raw: String = env::var("OUT_DIR")?;

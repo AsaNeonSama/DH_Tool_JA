@@ -19,6 +19,8 @@ use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW
 #[cfg(windows)]
 use crate::consts::patch::{TOTAL_PATCH_COUNT, TRAMPOLINE_ALLOC_SIZE};
 #[cfg(windows)]
+use crate::consts::proxy::{WIN32_PATH_BUF_CAPACITY, WIN32_PATH_BUF_MAX};
+#[cfg(windows)]
 use crate::hooks::ptr_guard::is_plausible_user_addr;
 #[cfg(windows)]
 use crate::hooks::set_module_image;
@@ -168,8 +170,8 @@ pub fn apply_client_patches_if_target() -> PatchReport {
 /// Queries the full executable path of the current process via `GetModuleFileNameW`.
 #[cfg(windows)]
 fn current_process_exe_path() -> Option<String> {
-    let mut capacity: usize = crate::consts::proxy::WIN32_PATH_BUF_CAPACITY;
-    while capacity <= crate::consts::proxy::WIN32_PATH_BUF_MAX {
+    let mut capacity: usize = WIN32_PATH_BUF_CAPACITY;
+    while capacity <= WIN32_PATH_BUF_MAX {
         let mut buf: Vec<u16> = vec![0u16; capacity];
         // SAFETY: `buf` is a writable UTF-16 buffer of length `capacity`.
         let written: u32 = unsafe { GetModuleFileNameW(None, &mut buf) };

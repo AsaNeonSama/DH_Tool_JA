@@ -1,6 +1,14 @@
 /// Maximum number of `DHV2` packets drained inside a single `FSocketBSD::RecvFrom` call
 /// before returning control to UE4 (`WSAEWOULDBLOCK` emulation on flood).
-pub const MAX_DHV2_DRAIN_PER_RECV: usize = 128;
+pub const MAX_DHV2_DRAIN_PER_RECV: usize = 256;
+
+/// Preferred `WinSock` `SO_RCVBUF` sizes in bytes (`2 MiB -> 1 MiB` fallback) for the shared game
+/// UDP socket (UE4 `UIpNetDriver` defaults the client to only `32 KiB`, which drops datagrams when
+/// receiving up to 7 simultaneous speakers + combat snapshots during client frame hitches).
+pub const CLIENT_UDP_RCVBUF_TARGETS: [i32; 2] = [2_097_152, 1_048_576];
+
+/// Preferred `WinSock` `SO_SNDBUF` sizes in bytes (`1 MiB`) for the shared game UDP socket.
+pub const CLIENT_UDP_SNDBUF_TARGETS: [i32; 1] = [1_048_576];
 
 /// UE4 `ESocketReceiveFlags::Peek` bitmask (`MSG_PEEK` = `2`).
 pub const SOCKET_RECV_FLAG_PEEK: u32 = 2;
@@ -26,11 +34,19 @@ pub const SOCKADDR_INET_LEN: i32 = 16;
 /// Byte length of `WinSock` `SOCKADDR_IN6` (`28` bytes).
 pub const SOCKADDR_INET6_LEN: i32 = 28;
 
-/// Fast retry cadence in milliseconds for `DHV2::Hello` while awaiting initial `HelloAck`.
+/// Fast retry cadence in milliseconds for `DHV3::HelloInit` while awaiting `HelloAck`.
 pub const HELLO_RETRY_INTERVAL_MS: u64 = 1_000;
 
-/// Steady-state keepalive cadence in milliseconds for `DHV2::Hello` once `peer_slot` is assigned.
+/// Fast encrypted `Keepalive` cadence in milliseconds immediately after `HelloAck` until the
+/// server confirms session promotion via `KeepaliveAck` or `PeerMap`.
+pub const KEEPALIVE_CONFIRM_INTERVAL_MS: u64 = 500;
+
+/// Steady-state encrypted `Keepalive` cadence in milliseconds once the session is confirmed.
 pub const HELLO_KEEPALIVE_INTERVAL_MS: u64 = 3_000;
+
+/// Maximum silence window in milliseconds without any authenticated server `DHV3` packet before
+/// the client tears down the stale session and initiates a fresh `Noise_NK` handshake.
+pub const SERVER_LIVENESS_TIMEOUT_MS: u64 = 10_000;
 
 /// Maximum UTF-16 code units permitted when converting UE4 `FString` unique IDs.
 pub const MAX_UE4_UID_UTF16_LEN: usize = 256;

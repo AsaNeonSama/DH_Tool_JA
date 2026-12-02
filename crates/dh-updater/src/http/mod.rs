@@ -1,11 +1,16 @@
+use std::collections::HashSet;
+use std::fmt::Write as _;
 #[cfg(not(windows))]
 use std::path::Path;
 #[cfg(not(windows))]
 use std::sync::atomic::AtomicBool;
 
-use crate::structs::ParsedHttpsUrl;
 #[cfg(not(windows))]
-use crate::structs::{DownloadedUpdateAsset, UpdateCheckResult, UpdateProgressCallback};
+use crate::structs::{DownloadedUpdateAsset, UpdateProgressCallback};
+use crate::structs::{
+    GitHubReleasePayload, ParsedHttpsUrl, ReleaseCandidateTracker, ReleasePageFetchError,
+    ReleasePageResponse, UpdateCheckResult,
+};
 
 /// Parses a strict `https://` URL into host, port, and path-plus-query components for `WinHTTP`.
 pub fn parse_https_url(url: &str) -> Result<ParsedHttpsUrl, String> {
@@ -116,6 +121,152 @@ pub fn resolve_redirect_url(current: &ParsedHttpsUrl, location: &str) -> Result<
     Ok(candidate)
 }
 
+/// Splits an HTTP `Link` header value on top-level commas outside `<...>` and `"..."`.
+fn split_link_header_entries(header_value: &str) -> Vec<&str> {
+    let mut entries: Vec<&str> = Vec::new();
+    let mut start: usize = 0;
+    let mut in_angles: bool = false;
+    let mut in_quotes: bool = false;
+    let mut escaped: bool = false;
+
+    for (idx, byte) in header_value.bytes().enumerate() {
+        if in_quotes {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_quotes = false;
+            }
+            continue;
+        }
+        match byte {
+            b'<' => in_angles = true,
+            b'>' => in_angles = false,
+            b'"' if !in_angles => in_quotes = true,
+            b',' if !in_angles => {
+                if let Some(slice) = header_value.get(start..idx) {
+                    entries.push(slice);
+                }
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(tail) = header_value.get(start..) {
+        entries.push(tail);
+    }
+    entries
+}
+
+/// Extracts and validates the GitHub HTTPS `rel="next"` pagination URL from an HTTP `Link` header.
+/// Returns `Ok(None)` when no `rel="next"` entry is present, or `Err` if a `rel="next"` entry
+/// points to an invalid, non-HTTPS, or disallowed host.
+pub fn parse_next_link_header(
+    header_value: &str,
+    current: &ParsedHttpsUrl,
+) -> Result<Option<String>, String> {
+    for raw_entry in split_link_header_entries(header_value) {
+        let entry: &str = raw_entry.trim();
+        let Some(after_open): Option<&str> = entry.strip_prefix('<') else {
+            continue;
+        };
+        let Some((raw_url, params)): Option<(&str, &str)> = after_open.split_once('>') else {
+            continue;
+        };
+
+        let is_next: bool = params.split(';').skip(1).any(|raw_param: &str| {
+            let Some((name, raw_val)): Option<(&str, &str)> = raw_param.split_once('=') else {
+                return false;
+            };
+            if !name.trim().eq_ignore_ascii_case("rel") {
+                return false;
+            }
+            let val: &str = raw_val.trim();
+            let unquoted: &str = val
+                .strip_prefix('"')
+                .and_then(|s: &str| s.strip_suffix('"'))
+                .unwrap_or(val);
+            unquoted
+                .split_ascii_whitespace()
+                .any(|token: &str| token.eq_ignore_ascii_case("next"))
+        });
+
+        if is_next {
+            let validated_url: String = resolve_redirect_url(current, raw_url)?;
+            return Ok(Some(validated_url));
+        }
+    }
+
+    Ok(None)
+}
+
+/// Walks paginated GitHub Releases responses starting at `initial_url`, stopping early once both
+/// an official Release and a Pre-Release candidate are found, when no `rel="next"` page remains,
+/// or after `max_page_turns` page advances.
+///
+/// Transient per-page [`ReleasePageFetchError::Retryable`] failures are retried up to
+/// `max_network_retries_per_page` times without consuming the page-turn budget.
+pub fn collect_paginated_github_releases<F, S>(
+    initial_url: &str,
+    current_version: &str,
+    expected_asset_name: &str,
+    max_page_turns: usize,
+    max_network_retries_per_page: usize,
+    mut fetch_page: F,
+    mut on_retry_backoff: S,
+) -> Result<UpdateCheckResult, String>
+where
+    F: FnMut(&str, usize) -> Result<ReleasePageResponse, ReleasePageFetchError>,
+    S: FnMut(usize),
+{
+    let mut tracker: ReleaseCandidateTracker = ReleaseCandidateTracker::new(current_version);
+    let mut seen_urls: HashSet<String> = HashSet::with_capacity(max_page_turns.saturating_add(1));
+    let mut current_url: String = initial_url.to_string();
+    let mut page_turns: usize = 0;
+
+    loop {
+        if !seen_urls.insert(current_url.clone()) {
+            break;
+        }
+
+        let mut network_retries: usize = 0;
+        let page: ReleasePageResponse = loop {
+            match fetch_page(&current_url, page_turns) {
+                Ok(resp) => break resp,
+                Err(ReleasePageFetchError::Fatal(msg)) => return Err(msg),
+                Err(ReleasePageFetchError::Retryable(msg)) => {
+                    if network_retries >= max_network_retries_per_page {
+                        return Err(msg);
+                    }
+                    network_retries += 1;
+                    on_retry_backoff(network_retries);
+                }
+            }
+        };
+
+        let releases: Vec<GitHubReleasePayload> =
+            serde_json::from_str(&page.json_body).map_err(|err: serde_json::Error| {
+                format!("GitHub Releases JSON の解析に失敗しました: {err}")
+            })?;
+        let page_is_empty: bool = releases.is_empty();
+        tracker.ingest_releases(&releases, expected_asset_name)?;
+
+        if tracker.has_both_channels() || page_is_empty || page_turns >= max_page_turns {
+            break;
+        }
+
+        let Some(next_url): Option<String> = page.next_page_url else {
+            break;
+        };
+        page_turns += 1;
+        current_url = next_url;
+    }
+
+    Ok(tracker.finish())
+}
+
 /// Returns `true` when an HTTP `Content-Type` header indicates an HTML page instead of binary data.
 #[must_use]
 pub fn is_html_content_type(content_type: &str) -> bool {
@@ -133,7 +284,6 @@ pub fn is_html_content_type(content_type: &str) -> bool {
 pub fn bytes_to_hex_lower(bytes: &[u8]) -> String {
     let mut out: String = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
-        use std::fmt::Write;
         let _ = write!(&mut out, "{byte:02x}");
     }
     out
@@ -179,8 +329,8 @@ mod win_impl {
         WINHTTP_FLAG_SECURE, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2,
         WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3, WINHTTP_OPTION_REDIRECT_POLICY,
         WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_OPTION_SECURE_PROTOCOLS,
-        WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_FLAG_NUMBER,
-        WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
+        WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE, WINHTTP_QUERY_CUSTOM,
+        WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
     };
     use windows_core::PCWSTR;
 
@@ -188,18 +338,20 @@ mod win_impl {
         CHECK_CONNECT_TIMEOUT_MS, CHECK_RECEIVE_TIMEOUT_MS, CHECK_RESOLVE_TIMEOUT_MS,
         CHECK_SEND_TIMEOUT_MS, DOWNLOAD_CONNECT_TIMEOUT_MS, DOWNLOAD_RECEIVE_TIMEOUT_MS,
         DOWNLOAD_RESOLVE_TIMEOUT_MS, DOWNLOAD_SEND_TIMEOUT_MS, GITHUB_API_EXTRA_HEADERS,
-        GITHUB_LATEST_RELEASE_URL, MAX_RELEASE_JSON_BYTES, MAX_UPDATER_ASSET_BYTES,
+        GITHUB_RELEASES_LIST_URL, MAX_LINK_HEADERS_PER_RESPONSE, MAX_RELEASE_JSON_BYTES,
+        MAX_RELEASE_PAGE_NETWORK_RETRIES, MAX_RELEASE_PAGE_TURNS, MAX_UPDATER_ASSET_BYTES,
         MAX_UPDATE_REDIRECTS, PROGRESS_EMIT_INTERVAL_MS, PROGRESS_EMIT_MIN_BYTES,
-        UPDATER_STREAM_BUFFER_SIZE, UPDATER_USER_AGENT,
+        RELEASE_PAGE_RETRY_BASE_DELAY_MS, UPDATER_STREAM_BUFFER_SIZE, UPDATER_USER_AGENT,
     };
     use crate::http::{
-        bytes_to_hex_lower, compute_percent, is_allowed_github_https_url, is_html_content_type,
-        parse_https_url, resolve_redirect_url, to_wide_nul,
+        bytes_to_hex_lower, collect_paginated_github_releases, compute_percent,
+        is_allowed_github_host, is_allowed_github_https_url, is_html_content_type, parse_https_url,
+        parse_next_link_header, resolve_redirect_url, to_wide_nul,
     };
-    use crate::semver::evaluate_github_release_json;
     use crate::structs::{
-        DownloadedUpdateAsset, OwnedWinHttpHandle, ParsedHttpsUrl, UpdateCheckResult,
-        UpdateProgressCallback, UpdateProgressEvent, UpdateProgressStage, WinHttpTimeouts,
+        DownloadedUpdateAsset, OwnedWinHttpHandle, ParsedHttpsUrl, ReleasePageFetchError,
+        ReleasePageResponse, UpdateCheckResult, UpdateProgressCallback, UpdateProgressEvent,
+        UpdateProgressStage, WinHttpTimeouts,
     };
 
     impl OwnedWinHttpHandle {
@@ -304,22 +456,25 @@ mod win_impl {
         Ok(status)
     }
 
-    /// Queries a UTF-16 HTTP response header into a UTF-8 `String`.
-    fn query_header_string(
+    /// Queries a UTF-16 HTTP response header (built-in or custom) into a UTF-8 `String`,
+    /// advancing `header_index` on success for multi-valued headers.
+    fn query_header_string_named(
         request: &OwnedWinHttpHandle,
         info_level: u32,
+        header_name: PCWSTR,
         header_index: &mut u32,
     ) -> Option<String> {
         let mut byte_len: u32 = 0;
-        // SAFETY: Probe call with `None` buffer retrieves required header size in bytes.
+        let mut probe_index: u32 = *header_index;
+        // SAFETY: Probe call with `None` buffer retrieves required header size in bytes without advancing `*header_index`.
         let _probe: windows_core::Result<()> = unsafe {
             WinHttpQueryHeaders(
                 request.as_raw(),
                 info_level,
-                PCWSTR::null(),
+                header_name,
                 None,
                 &raw mut byte_len,
-                header_index,
+                &raw mut probe_index,
             )
         };
         if byte_len == 0 || byte_len > 65_536 {
@@ -333,7 +488,7 @@ mod win_impl {
             WinHttpQueryHeaders(
                 request.as_raw(),
                 info_level,
-                PCWSTR::null(),
+                header_name,
                 Some(buf.as_mut_ptr().cast::<c_void>()),
                 &raw mut actual_bytes,
                 header_index,
@@ -351,6 +506,38 @@ mod win_impl {
         Some(String::from_utf16_lossy(
             slice.get(..trimmed_len).unwrap_or(slice),
         ))
+    }
+
+    /// Queries a built-in UTF-16 HTTP response header into a UTF-8 `String`.
+    fn query_header_string(
+        request: &OwnedWinHttpHandle,
+        info_level: u32,
+        header_index: &mut u32,
+    ) -> Option<String> {
+        query_header_string_named(request, info_level, PCWSTR::null(), header_index)
+    }
+
+    /// Inspects all HTTP `Link` headers on `request` for a validated GitHub HTTPS `rel="next"` URL.
+    fn query_next_link_from_response(
+        request: &OwnedWinHttpHandle,
+        current: &ParsedHttpsUrl,
+    ) -> Result<Option<String>, String> {
+        let link_name_w: Vec<u16> = to_wide_nul("Link");
+        let mut header_index: u32 = 0;
+        for _ in 0..MAX_LINK_HEADERS_PER_RESPONSE {
+            let Some(header_value): Option<String> = query_header_string_named(
+                request,
+                WINHTTP_QUERY_CUSTOM,
+                PCWSTR(link_name_w.as_ptr()),
+                &mut header_index,
+            ) else {
+                break;
+            };
+            if let Some(next_url) = parse_next_link_header(&header_value, current)? {
+                return Ok(Some(next_url));
+            }
+        }
+        Ok(None)
     }
 
     /// Opens an HTTPS GET request with manual redirect policy and optional extra headers.
@@ -421,65 +608,82 @@ mod win_impl {
         Ok((conn, req, status))
     }
 
-    /// Queries GitHub's `/releases/latest` endpoint for the latest official stable release
-    /// containing `expected_asset_name` and compares it against `current_version`.
-    pub fn check_latest_official_release(
-        current_version: &str,
-        expected_asset_name: &str,
-    ) -> Result<UpdateCheckResult, String> {
-        let session: OwnedWinHttpHandle = open_winhttp_session(WinHttpTimeouts {
-            resolve_ms: CHECK_RESOLVE_TIMEOUT_MS,
-            connect_ms: CHECK_CONNECT_TIMEOUT_MS,
-            send_ms: CHECK_SEND_TIMEOUT_MS,
-            receive_ms: CHECK_RECEIVE_TIMEOUT_MS,
-        })?;
-
-        let mut current_url: String = GITHUB_LATEST_RELEASE_URL.to_string();
+    /// Fetches a single GitHub Releases API page (following GitHub HTTPS redirects) and classifies
+    /// transport/5xx errors as retryable vs client/security/protocol errors as fatal.
+    fn fetch_single_releases_page(
+        session: &OwnedWinHttpHandle,
+        page_url: &str,
+        is_initial_page: bool,
+    ) -> Result<ReleasePageResponse, ReleasePageFetchError> {
+        let mut current_url: String = page_url.to_string();
         let mut redirects: usize = 0;
 
-        let (_conn, request): (OwnedWinHttpHandle, OwnedWinHttpHandle) = loop {
-            let parsed: ParsedHttpsUrl = parse_https_url(&current_url)?;
+        let (_conn, request, final_parsed): (
+            OwnedWinHttpHandle,
+            OwnedWinHttpHandle,
+            ParsedHttpsUrl,
+        ) = loop {
+            let parsed: ParsedHttpsUrl =
+                parse_https_url(&current_url).map_err(ReleasePageFetchError::Fatal)?;
+            if !is_allowed_github_host(&parsed.host) {
+                return Err(ReleasePageFetchError::Fatal(format!(
+                    "許可されていない外部ホストへのリクエストは拒否されました: {}",
+                    parsed.host
+                )));
+            }
             let (conn, req, status): (OwnedWinHttpHandle, OwnedWinHttpHandle, u32) =
-                send_https_get(&session, &parsed, Some(GITHUB_API_EXTRA_HEADERS))?;
+                send_https_get(session, &parsed, Some(GITHUB_API_EXTRA_HEADERS))
+                    .map_err(ReleasePageFetchError::Retryable)?;
 
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
                 if redirects >= MAX_UPDATE_REDIRECTS {
-                    return Err("リダイレクト回数が上限を超えました。".to_string());
+                    return Err(ReleasePageFetchError::Fatal(
+                        "リダイレクト回数が上限を超えました。".to_string(),
+                    ));
                 }
                 let mut loc_idx: u32 = 0;
                 let Some(location): Option<String> =
                     query_header_string(&req, WINHTTP_QUERY_LOCATION, &mut loc_idx)
                 else {
-                    return Err(format!(
+                    return Err(ReleasePageFetchError::Fatal(format!(
                         "HTTP {status} 応答に Location ヘッダがありません。"
-                    ));
+                    )));
                 };
-                current_url = resolve_redirect_url(&parsed, &location)?;
+                current_url = resolve_redirect_url(&parsed, &location)
+                    .map_err(ReleasePageFetchError::Fatal)?;
                 redirects += 1;
                 drop(req);
                 drop(conn);
                 continue;
             }
 
-            // HTTP 404 means no official (non-prerelease) GitHub Release has been published yet.
-            if status == 404 {
-                return Ok(UpdateCheckResult {
-                    current_version: current_version.to_string(),
-                    update_available: false,
-                    update: None,
+            // HTTP 404 on the initial page means no GitHub Releases have been published yet.
+            if status == 404 && is_initial_page {
+                return Ok(ReleasePageResponse {
+                    json_body: "[]".to_string(),
+                    next_page_url: None,
                 });
             }
 
-            if status != 200 {
-                return Err(format!(
-                    "GitHub Release API からエラー応答を受信しました (HTTP {status})。"
-                ));
+            if matches!(status, 500 | 502 | 503 | 504) {
+                return Err(ReleasePageFetchError::Retryable(format!(
+                    "GitHub Release API から一時的なサーバーエラーを受信しました (HTTP {status})。"
+                )));
             }
 
-            break (conn, req);
+            if status != 200 {
+                return Err(ReleasePageFetchError::Fatal(format!(
+                    "GitHub Release API からエラー応答を受信しました (HTTP {status})。"
+                )));
+            }
+
+            break (conn, req, parsed);
         };
 
-        let mut body: Vec<u8> = Vec::with_capacity(8_192);
+        let next_page_url: Option<String> = query_next_link_from_response(&request, &final_parsed)
+            .map_err(ReleasePageFetchError::Fatal)?;
+
+        let mut body: Vec<u8> = Vec::with_capacity(16_384);
         let mut buf: [u8; 8_192] = [0u8; 8_192];
         loop {
             let mut bytes_read: u32 = 0;
@@ -494,7 +698,9 @@ mod win_impl {
                 )
             }
             .map_err(|err: windows_core::Error| {
-                format!("GitHub Release API 応答の読み込みに失敗しました: {err}")
+                ReleasePageFetchError::Retryable(format!(
+                    "GitHub Release API 応答の読み込みに失敗しました: {err}"
+                ))
             })?;
 
             if bytes_read == 0 {
@@ -502,18 +708,56 @@ mod win_impl {
             }
             let read_len: usize = usize::try_from(bytes_read).unwrap_or(0);
             if body.len().saturating_add(read_len) > MAX_RELEASE_JSON_BYTES {
-                return Err("GitHub Release API の応答サイズが上限を超えました。".to_string());
+                return Err(ReleasePageFetchError::Fatal(
+                    "GitHub Release API の応答サイズが上限を超えました。".to_string(),
+                ));
             }
             if let Some(chunk) = buf.get(..read_len) {
                 body.extend_from_slice(chunk);
             }
         }
 
-        let json_text: String =
+        let json_body: String =
             String::from_utf8(body).map_err(|_: std::string::FromUtf8Error| {
-                "GitHub Release API の応答が有効な UTF-8 ではありません。".to_string()
+                ReleasePageFetchError::Fatal(
+                    "GitHub Release API の応答が有効な UTF-8 ではありません。".to_string(),
+                )
             })?;
-        evaluate_github_release_json(&json_text, current_version, expected_asset_name)
+        Ok(ReleasePageResponse {
+            json_body,
+            next_page_url,
+        })
+    }
+
+    /// Queries GitHub's `/releases?per_page=15` endpoint (following up to 3 `rel="next"` page turns
+    /// when either official Release or Pre-Release is still missing, with transient per-page network
+    /// retries excluded from the page-turn cap).
+    pub fn check_available_releases(
+        current_version: &str,
+        expected_asset_name: &str,
+    ) -> Result<UpdateCheckResult, String> {
+        let session: OwnedWinHttpHandle = open_winhttp_session(WinHttpTimeouts {
+            resolve_ms: CHECK_RESOLVE_TIMEOUT_MS,
+            connect_ms: CHECK_CONNECT_TIMEOUT_MS,
+            send_ms: CHECK_SEND_TIMEOUT_MS,
+            receive_ms: CHECK_RECEIVE_TIMEOUT_MS,
+        })?;
+
+        collect_paginated_github_releases(
+            GITHUB_RELEASES_LIST_URL,
+            current_version,
+            expected_asset_name,
+            MAX_RELEASE_PAGE_TURNS,
+            MAX_RELEASE_PAGE_NETWORK_RETRIES,
+            |url: &str, page_turns: usize| {
+                fetch_single_releases_page(&session, url, page_turns == 0)
+            },
+            |retry_attempt: usize| {
+                let multiplier: u64 = u64::try_from(retry_attempt).unwrap_or(1);
+                let delay_ms: u64 = RELEASE_PAGE_RETRY_BASE_DELAY_MS.saturating_mul(multiplier);
+                std::thread::sleep(Duration::from_millis(delay_ms));
+            },
+        )
     }
 
     /// Streams an HTTPS GitHub Release executable asset into `temp_path`, enforcing GitHub-only
@@ -710,11 +954,11 @@ mod win_impl {
 }
 
 #[cfg(windows)]
-pub use win_impl::{check_latest_official_release, download_asset_to_temp};
+pub use win_impl::{check_available_releases, download_asset_to_temp};
 
 /// Non-Windows stub returning an unsupported error.
 #[cfg(not(windows))]
-pub fn check_latest_official_release(
+pub fn check_available_releases(
     _current_version: &str,
     _expected_asset_name: &str,
 ) -> Result<UpdateCheckResult, String> {

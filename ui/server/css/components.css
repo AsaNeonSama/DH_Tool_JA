@@ -1,0 +1,294 @@
+/* トグルスイッチ・汎用ボタン・多角形プライマリ CTA ボタン */
+.input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.input-row .nb-input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ネオブルータリズム トグルスイッチ */
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 2.5px solid var(--ink);
+  background: var(--paper);
+}
+
+.toggle-title {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.nb-switch {
+  position: relative;
+  display: inline-block;
+  width: 54px;
+  height: 28px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.nb-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.nb-switch-track {
+  position: absolute;
+  inset: 0;
+  background: #d8d6cc;
+  border: 3px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: background-color 0.14s ease;
+}
+
+.nb-switch-track::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  background: var(--ink);
+  transition: transform 0.14s ease;
+}
+
+.nb-switch input:checked + .nb-switch-track {
+  background: var(--green);
+}
+
+.nb-switch input:checked + .nb-switch-track::after {
+  transform: translateX(24px);
+}
+
+/* ネオブルータリズム汎用ボタン */
+.nb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 15px;
+  border: 3px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 var(--ink);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.12s ease;
+  white-space: nowrap;
+}
+
+.nb-btn:hover:not(:disabled) {
+  transform: translate(-1.5px, -1.5px);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.nb-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.nb-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.nb-btn.btn-xs {
+  min-height: 27px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  border-width: 2.5px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.nb-btn.btn-yellow { background: var(--yellow); color: var(--ink); }
+.nb-btn.btn-cyan { background: var(--cyan); color: var(--ink); }
+.nb-btn.btn-red { background: var(--red); color: #ffffff; }
+.nb-btn.btn-dark { background: var(--ink); color: var(--yellow); }
+
+/* 角切り多角形ネオブルータリズム プライマリ CTA ボタン */
+.nb-cta-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+  filter: drop-shadow(4px 4px 0 var(--ink));
+  transition: transform 0.1s ease, filter 0.1s ease, opacity 0.12s ease;
+}
+
+.nb-cta-wrap.is-full {
+  display: flex;
+  width: 100%;
+}
+
+.nb-cta-wrap:hover:not(:has(button:disabled)) {
+  transform: translate(-1.5px, -1.5px);
+  filter: drop-shadow(6px 6px 0 var(--ink));
+}
+
+.nb-cta-wrap:active:not(:has(button:disabled)) {
+  transform: translate(2px, 2px);
+  filter: drop-shadow(2px 2px 0 var(--ink));
+}
+
+.nb-cta-wrap:has(button:disabled:not(.is-sending)) {
+  opacity: 0.45;
+  filter: drop-shadow(2px 2px 0 var(--ink));
+}
+
+.nb-cta-wrap:has(button.is-sending) {
+  filter: drop-shadow(3px 3px 0 var(--ink));
+}
+
+.nb-cta-btn {
+  display: inline-flex;
+  align-items: stretch;
+  justify-content: stretch;
+  width: 100%;
+  height: 40px;
+  padding: 3px;
+  border: 0;
+  background: var(--ink);
+  cursor: pointer;
+  outline: none;
+  clip-path: polygon(
+    14px 0,
+    100% 0,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    0 100%,
+    0 14px
+  );
+}
+
+.nb-cta-btn:disabled {
+  cursor: not-allowed;
+}
+
+.nb-cta-btn.is-sending {
+  cursor: progress;
+}
+
+.nb-cta-btn.cta-lg {
+  height: 42px;
+}
+
+.nb-cta-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 22px;
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  clip-path: polygon(
+    12px 0,
+    100% 0,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0 100%,
+    0 12px
+  );
+  transition: background-color 0.12s ease, color 0.12s ease, text-shadow 0.12s ease;
+}
+
+.nb-cta-btn .cta-dots {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+}
+
+.nb-cta-btn.is-sending .cta-label {
+  display: none;
+}
+
+.nb-cta-btn.is-sending .cta-dots {
+  display: inline-flex;
+}
+
+.nb-cta-btn .cta-dots span {
+  width: 8px;
+  height: 8px;
+  background: #ffffff;
+  border: 1.5px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  animation: ctaDotBounce 0.68s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+}
+
+.nb-cta-btn .cta-dots span:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.nb-cta-btn .cta-dots span:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+@keyframes ctaDotBounce {
+  0%, 80%, 100% {
+    transform: translateY(0) scale(0.9);
+    opacity: 0.65;
+    background: #ffffff;
+  }
+  40% {
+    transform: translateY(-5px) scale(1.15);
+    opacity: 1;
+    background: var(--yellow);
+  }
+}
+
+.nb-cta-btn.cta-lg .nb-cta-face {
+  font-family: var(--font-ui);
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.nb-cta-btn.cta-pink .nb-cta-face {
+  background: var(--pink);
+  color: #ffffff;
+  text-shadow: 2px 2px 0 var(--ink);
+}
+
+.nb-cta-btn.cta-pink:hover:not(:disabled) .nb-cta-face {
+  background: var(--yellow);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.nb-cta-btn.cta-green .nb-cta-face {
+  background: var(--green);
+  color: var(--ink);
+}
+
+.nb-cta-btn.cta-green:hover:not(:disabled) .nb-cta-face {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.nb-cta-btn.cta-blue .nb-cta-face {
+  background: var(--blue);
+  color: #ffffff;
+}
+
+.nb-cta-btn.cta-blue:hover:not(:disabled) .nb-cta-face {
+  background: var(--cyan);
+  color: var(--ink);
+}

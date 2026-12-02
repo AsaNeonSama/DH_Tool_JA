@@ -1,0 +1,96 @@
+/* リアルタイムログボックス・補足コールアウト */
+.log-box {
+  background: var(--ink);
+  color: #f4f6ff;
+  border: 3px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--cyan);
+  padding: 8px 11px;
+  overflow-x: auto;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.log-box::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.log-box::-webkit-scrollbar-track {
+  background: #161a2b;
+}
+
+.log-box::-webkit-scrollbar-thumb {
+  background: var(--cyan);
+  border: 1.5px solid var(--ink);
+}
+
+.log-box::-webkit-scrollbar-thumb:hover {
+  background: var(--yellow);
+}
+
+.log-box::-webkit-scrollbar-corner {
+  background: #161a2b;
+}
+
+.log-box.log-fill {
+  flex: 1;
+  min-height: 0;
+}
+
+.log-empty {
+  color: #8f96b3;
+  font-style: italic;
+  padding: 8px 4px;
+}
+
+.log-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 8px;
+  width: max-content;
+  min-width: 100%;
+  padding: 3px 6px 3px 2px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+
+.log-time {
+  color: #8f96b3;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.log-tag {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  background: #272b3f;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.log-tag.tone-success { background: var(--green); color: var(--ink); }
+.log-tag.tone-warn { background: var(--yellow); color: var(--ink); }
+.log-tag.tone-error { background: var(--red); color: #ffffff; }
+.log-tag.tone-purple { background: var(--magenta); color: #ffffff; }
+.log-tag.tone-info { background: var(--cyan); color: var(--ink); }
+.log-tag.tone-blue { background: var(--blue); color: #ffffff; }
+
+.log-msg {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 補足コールアウトボックス */
+.info-callout {
+  padding: 10px 13px;
+  border: 2.5px solid var(--ink);
+  background: #fffbe0;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+}

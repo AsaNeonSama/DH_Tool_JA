@@ -1,0 +1,38 @@
+/* 基本リセット・タイポグラフィ・背景スタイル */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-feature-settings: "palt" 1;
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(128deg, rgba(30, 107, 255, 0.08) 0, rgba(30, 107, 255, 0.08) 14%, transparent 14%),
+    linear-gradient(-32deg, rgba(255, 42, 133, 0.09) 0, rgba(255, 42, 133, 0.09) 13%, transparent 13%),
+    linear-gradient(to right, rgba(11, 11, 16, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(11, 11, 16, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 26px 26px, 26px 26px;
+  color: var(--ink);
+  font-weight: 700;
+  line-height: 1.5;
+  overflow: hidden;
+  user-select: none;
+}
+
+input,
+textarea,
+select,
+code,
+.selectable {
+  user-select: text;
+}

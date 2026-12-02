@@ -201,7 +201,7 @@ pub const CONSOLE_STORAGE_OPTIONS: [(&str, &str); 3] = [
     ("30", "バックパックの量の三倍"),
 ];
 
-/// Current crate version embedded at compile time from `Cargo.toml`.
-pub const GUI_APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Current launcher version embedded at compile time (supports `DH_BUILD_VERSION` override for pre-release builds, defaulting to `CARGO_PKG_VERSION`).
+pub const GUI_APP_VERSION: &str = env!("DH_APP_VERSION");
 /// Public GitHub URL of the repository license file.
 pub const APP_LICENSE_URL: &str = "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE";

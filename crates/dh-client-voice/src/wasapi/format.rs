@@ -1,10 +1,12 @@
 use std::collections::VecDeque;
+use std::f64::consts::{PI, SQRT_2};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[cfg(windows)]
 use windows::Win32::Media::Audio::{WAVEFORMATEX, WAVEFORMATEXTENSIBLE};
 
-use crate::consts::dsp::DSP_FRAME_SAMPLES_10MS;
+use crate::consts::dsp::{DSP_FRAME_SAMPLES_10MS, PCM_S16_SCALE};
+use crate::consts::wasapi::WASAPI_LPF_NYQUIST_RATIO;
 #[cfg(windows)]
 use crate::consts::wasapi::{
     SUBTYPE_IEEE_FLOAT_DATA1, SUBTYPE_PCM_DATA1, WASAPI_MAX_CHANNELS, WASAPI_MAX_SAMPLE_RATE_HZ,
@@ -17,17 +19,92 @@ use crate::structs::wasapi::{
     LinearResampler, RenderReferenceRing, WasapiSampleFormat, WasapiStreamFormat,
 };
 
+/// Computes 2nd-order Butterworth low-pass biquad coefficients (`b0, b1, b2`, `a1, a2`)
+/// for cutoff frequency `cutoff_hz` at sample rate `sample_rate_hz`.
+fn design_butterworth_lpf(sample_rate_hz: f64, cutoff_hz: f64) -> ([f64; 3], [f64; 2]) {
+    let clamped_fc: f64 = cutoff_hz.clamp(100.0, sample_rate_hz * 0.48);
+    let omega: f64 = 2.0 * PI * clamped_fc / sample_rate_hz;
+    let cos_w: f64 = omega.cos();
+    let alpha: f64 = omega.sin() / SQRT_2;
+    let a0: f64 = 1.0 + alpha;
+    let inv_a0: f64 = 1.0 / a0;
+    let one_minus_cos: f64 = 1.0 - cos_w;
+    let b0: f64 = (one_minus_cos * 0.5) * inv_a0;
+    let b1: f64 = one_minus_cos * inv_a0;
+    let b2: f64 = b0;
+    let a1: f64 = (-2.0 * cos_w) * inv_a0;
+    let a2: f64 = (1.0 - alpha) * inv_a0;
+    ([b0, b1, b2], [a1, a2])
+}
+
+/// Evaluates 4-point Catmull-Rom cubic Hermite interpolation at `t in [0.0, 1.0)` between `s1` and `s2`.
+fn catmull_rom_sample(h: [f32; 4], t: f32) -> f32 {
+    let s0: f32 = h[0];
+    let s1: f32 = h[1];
+    let s2: f32 = h[2];
+    let s3: f32 = h[3];
+    let c0: f32 = s1;
+    let c1: f32 = 0.5 * (s2 - s0);
+    let c2: f32 = s0 - 2.5 * s1 + 2.0 * s2 - 0.5 * s3;
+    let c3: f32 = 0.5 * (s3 - s0) + 1.5 * (s1 - s2);
+    let y: f32 = ((c3 * t + c2) * t + c1) * t + c0;
+    if y.is_finite() {
+        y.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 impl LinearResampler {
-    /// Creates a linear resampler converting mono `f32` samples from `src_rate` to `dst_rate`.
+    /// Creates a cubic Hermite resampler (with automatic Butterworth anti-aliasing low-pass filter
+    /// when downsampling) converting mono `f32` samples from `src_rate` to `dst_rate`.
     #[must_use]
     pub fn new(src_rate: u32, dst_rate: u32) -> Self {
+        let safe_src: u32 = src_rate.max(1);
+        let safe_dst: u32 = dst_rate.max(1);
+        let use_lpf: bool = safe_src > safe_dst;
+        let (lpf_b, lpf_a): ([f64; 3], [f64; 2]) = if use_lpf {
+            design_butterworth_lpf(
+                f64::from(safe_src),
+                f64::from(safe_dst) * WASAPI_LPF_NYQUIST_RATIO,
+            )
+        } else {
+            ([1.0, 0.0, 0.0], [0.0, 0.0])
+        };
         Self {
-            src_rate: src_rate.max(1),
-            dst_rate: dst_rate.max(1),
+            src_rate: safe_src,
+            dst_rate: safe_dst,
             frac_pos: 0.0,
-            prev_sample: 0.0,
+            history: [0.0; 4],
             has_prev: false,
+            use_lpf,
+            lpf_b,
+            lpf_a,
+            lpf_z: [0.0; 2],
         }
+    }
+
+    /// Filters one input sample through the optional downsampling Butterworth LPF.
+    fn filter_input_sample(&mut self, raw: f32) -> f32 {
+        let safe_in: f32 = if raw.is_finite() {
+            raw.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        if !self.use_lpf {
+            return safe_in;
+        }
+        let x: f64 = f64::from(safe_in);
+        let y: f64 = self.lpf_b[0] * x + self.lpf_z[0];
+        self.lpf_z[0] = self.lpf_b[1] * x - self.lpf_a[0] * y + self.lpf_z[1];
+        self.lpf_z[1] = self.lpf_b[2] * x - self.lpf_a[1] * y;
+        if !self.lpf_z[0].is_finite() || self.lpf_z[0].abs() < 1.0e-30 {
+            self.lpf_z[0] = 0.0;
+        }
+        if !self.lpf_z[1].is_finite() || self.lpf_z[1].abs() < 1.0e-30 {
+            self.lpf_z[1] = 0.0;
+        }
+        signed_unit_f64_to_f32(y)
     }
 
     /// Resamples `input` mono samples and appends the resulting `dst_rate` samples to `out`.
@@ -44,24 +121,38 @@ impl LinearResampler {
         if !step.is_finite() || step <= 0.0 {
             return;
         }
-        let mut prev: f32 = if self.has_prev {
-            self.prev_sample
-        } else {
-            self.has_prev = true;
-            input[0]
-        };
 
-        for &curr in input {
+        for &raw_curr in input {
+            let curr: f32 = self.filter_input_sample(raw_curr);
+            if self.has_prev {
+                self.history[0] = self.history[1];
+                self.history[1] = self.history[2];
+                self.history[2] = self.history[3];
+                self.history[3] = curr;
+            } else {
+                self.history = [curr, curr, curr, curr];
+                self.has_prev = true;
+            }
             while self.frac_pos < 1.0 {
                 let frac_f32: f32 = frac_f64_unit_to_f32(self.frac_pos);
-                let interp: f32 = prev + (curr - prev) * frac_f32;
-                out.push(if interp.is_finite() { interp } else { 0.0 });
+                out.push(catmull_rom_sample(self.history, frac_f32));
                 self.frac_pos += step;
             }
             self.frac_pos -= 1.0;
-            prev = curr;
         }
-        self.prev_sample = prev;
+    }
+}
+
+/// Converts a bounded signed `f64` in `[-1.0, 1.0]` to `f32` cleanly without truncation lints.
+fn signed_unit_f64_to_f32(val: f64) -> f32 {
+    if !val.is_finite() {
+        return 0.0;
+    }
+    let mag: f32 = frac_f64_unit_to_f32(val.abs());
+    if val < 0.0 {
+        -mag
+    } else {
+        mag
     }
 }
 
@@ -107,12 +198,37 @@ impl RenderReferenceRing {
         guard.push_back(frame);
     }
 
+    /// Pushes one `10 ms` silence reference frame ONLY when the ring is currently empty,
+    /// avoiding backlog accumulation or fake zero gaps during active game audio playback.
+    pub fn push_silence_if_empty(&self) {
+        let mut guard: MutexGuard<'_, VecDeque<[f32; DSP_FRAME_SAMPLES_10MS]>> =
+            self.frames.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.is_empty() {
+            guard.push_back([0.0; DSP_FRAME_SAMPLES_10MS]);
+        }
+    }
+
     /// Pops the oldest queued `10 ms` render reference frame for AEC3 analysis.
     #[must_use]
     pub fn pop_frame(&self) -> Option<[f32; DSP_FRAME_SAMPLES_10MS]> {
         let mut guard: MutexGuard<'_, VecDeque<[f32; DSP_FRAME_SAMPLES_10MS]>> =
             self.frames.lock().unwrap_or_else(PoisonError::into_inner);
         guard.pop_front()
+    }
+
+    /// Drains queued render reference frames in chronological order into `out`, discarding any
+    /// stale backlog beyond `max_frames` first so AEC3 reference delay never drifts.
+    pub fn drain_latest(&self, max_frames: usize, out: &mut Vec<[f32; DSP_FRAME_SAMPLES_10MS]>) {
+        out.clear();
+        let cap: usize = max_frames.max(1);
+        let mut guard: MutexGuard<'_, VecDeque<[f32; DSP_FRAME_SAMPLES_10MS]>> =
+            self.frames.lock().unwrap_or_else(PoisonError::into_inner);
+        while guard.len() > cap {
+            let _stale: Option<[f32; DSP_FRAME_SAMPLES_10MS]> = guard.pop_front();
+        }
+        while let Some(frame) = guard.pop_front() {
+            out.push(frame);
+        }
     }
 
     /// Clears all queued render reference frames.
@@ -209,7 +325,7 @@ fn decode_channel_sample(bytes: &[u8], sample_format: WasapiSampleFormat) -> f32
                 .get(0..2)
                 .and_then(|s: &[u8]| <[u8; 2]>::try_from(s).ok())
             {
-                f32::from(i16::from_le_bytes([b0, b1])) / 32_768.0_f32
+                f32::from(i16::from_le_bytes([b0, b1])) / PCM_S16_SCALE
             } else {
                 0.0
             }
@@ -224,7 +340,7 @@ fn decode_channel_sample(bytes: &[u8], sample_format: WasapiSampleFormat) -> f32
             };
             if let Some(b) = packed {
                 let shifted: i32 = i32::from_le_bytes(b) >> 8;
-                f32::from(i16::try_from(shifted >> 8).unwrap_or(0)) / 32_768.0_f32
+                signed_unit_f64_to_f32(f64::from(shifted) / 8_388_608.0_f64)
             } else {
                 0.0
             }
@@ -235,7 +351,7 @@ fn decode_channel_sample(bytes: &[u8], sample_format: WasapiSampleFormat) -> f32
                 .and_then(|s: &[u8]| <[u8; 4]>::try_from(s).ok())
             {
                 let s: i32 = i32::from_le_bytes([b0, b1, b2, b3]);
-                f32::from(i16::try_from(s >> 16).unwrap_or(0)) / 32_768.0_f32
+                signed_unit_f64_to_f32(f64::from(s) / 2_147_483_648.0_f64)
             } else {
                 0.0
             }

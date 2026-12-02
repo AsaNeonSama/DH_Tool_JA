@@ -1,27 +1,31 @@
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use dh_voice_proto::{decode_message, Dhv2Message, MAX_PACKET_SIZE};
+use dh_voice_proto::{Dhv3Message, MAX_PACKET_SIZE};
 
 #[cfg(windows)]
+use windows::core::PSTR;
+#[cfg(windows)]
 use windows::Win32::Networking::WinSock::{
-    sendto, WSAGetLastError, SOCKADDR, SOCKADDR_STORAGE, SOCKET,
+    getsockopt, sendto, setsockopt, WSAGetLastError, SOCKADDR, SOCKADDR_STORAGE, SOCKET,
+    SOL_SOCKET, SO_RCVBUF, SO_SNDBUF,
 };
 
 use crate::consts::engine::{
-    ENDPOINT_FNV_OFFSET_BASIS, ENDPOINT_FNV_PRIME, INVALID_RAW_SOCKET, MAX_LOGGED_SENDTO_ERRORS,
-    SOCKADDR_AF_INET, SOCKADDR_AF_INET6, SOCKADDR_INET6_LEN, SOCKADDR_INET_LEN,
-    SOCKADDR_STORAGE_SIZE,
+    CLIENT_UDP_RCVBUF_TARGETS, CLIENT_UDP_SNDBUF_TARGETS, ENDPOINT_FNV_OFFSET_BASIS,
+    ENDPOINT_FNV_PRIME, INVALID_RAW_SOCKET, MAX_LOGGED_SENDTO_ERRORS, SOCKADDR_AF_INET,
+    SOCKADDR_AF_INET6, SOCKADDR_INET6_LEN, SOCKADDR_INET_LEN, SOCKADDR_STORAGE_SIZE,
 };
 use crate::consts::ue4::OFFSET_FINTERNET_ADDR_BSD_STORAGE;
+use crate::engine::crypto::process_incoming_dhv3_packet;
 use crate::engine::{
     rx_state, ASSIGNED_PEER_SLOT, CACHED_ENDPOINT_SOCKET_PTR, MATCH_GAME_SOCKET_PTR,
 };
 use crate::hooks::ptr_guard::{checked_member_addr, is_plausible_user_addr};
 use crate::logger::{is_logging_enabled, log_line};
-use crate::structs::engine::{GameSocketEndpoint, VoiceRxState};
+use crate::structs::engine::{ClientCryptoRxOutcome, GameSocketEndpoint, VoiceRxState};
 
 /// Active UDP socket handle + destination `SOCKADDR_STORAGE` protected against concurrent `Close`.
 static GAME_ENDPOINT: Mutex<Option<GameSocketEndpoint>> = Mutex::new(None);
@@ -33,6 +37,70 @@ static LOGGED_SENDTO_ERRORS: AtomicU32 = AtomicU32::new(0);
 static LOGGED_FIRST_RX_VOICE: AtomicBool = AtomicBool::new(false);
 /// Last logged `PeerMap` entry count (`u32::MAX` = unlogged).
 static LAST_LOGGED_PEER_MAP_LEN: AtomicU32 = AtomicU32::new(u32::MAX);
+/// Raw Win32 UDP `SOCKET` handle whose `SO_RCVBUF`/`SO_SNDBUF` were already raised (`0` = none).
+static TUNED_UDP_RAW_SOCKET: AtomicUsize = AtomicUsize::new(0);
+
+/// Raises a `WinSock` integer socket buffer option (`SO_RCVBUF` or `SO_SNDBUF`) to the largest
+/// accepted size in `targets` (descending order), returning `(previous_bytes, applied_bytes)`.
+#[cfg(windows)]
+fn raise_socket_buffer_with_fallback(sock: SOCKET, optname: i32, targets: &[i32]) -> (i32, i32) {
+    let mut current_bytes: [u8; 4] = [0u8; 4];
+    let mut opt_len: i32 = 4;
+    // SAFETY: `current_bytes` is a 4-byte writable buffer matching `opt_len == 4` for `SOL_SOCKET`.
+    let get_rc: i32 = unsafe {
+        getsockopt(
+            sock,
+            SOL_SOCKET,
+            optname,
+            PSTR(current_bytes.as_mut_ptr()),
+            &raw mut opt_len,
+        )
+    };
+    let prev: i32 = if get_rc == 0 && opt_len == 4 {
+        i32::from_ne_bytes(current_bytes)
+    } else {
+        0
+    };
+    for &target_bytes in targets {
+        if prev >= target_bytes {
+            return (prev, prev);
+        }
+        let target_raw: [u8; 4] = target_bytes.to_ne_bytes();
+        // SAFETY: `sock` is a live UDP socket handle and `target_raw` is a valid 4-byte `i32` option.
+        let set_rc: i32 = unsafe { setsockopt(sock, SOL_SOCKET, optname, Some(&target_raw)) };
+        if set_rc == 0 {
+            return (prev, target_bytes);
+        }
+    }
+    (prev, prev)
+}
+
+/// Ensures the shared UE4 game UDP socket has generous OS receive (`2 MiB`) and send (`1 MiB`)
+/// buffers so 7 simultaneous incoming speakers + combat replication never overflow UE4's `32 KiB` default.
+#[cfg(windows)]
+fn ensure_udp_socket_buffers_tuned(raw_socket: usize) {
+    if raw_socket == 0 || raw_socket == INVALID_RAW_SOCKET {
+        return;
+    }
+    if TUNED_UDP_RAW_SOCKET.load(Ordering::Acquire) == raw_socket {
+        return;
+    }
+    let sock: SOCKET = SOCKET(raw_socket);
+    let (prev_rcv, new_rcv): (i32, i32) =
+        raise_socket_buffer_with_fallback(sock, SO_RCVBUF, &CLIENT_UDP_RCVBUF_TARGETS);
+    let (prev_snd, new_snd): (i32, i32) =
+        raise_socket_buffer_with_fallback(sock, SO_SNDBUF, &CLIENT_UDP_SNDBUF_TARGETS);
+    TUNED_UDP_RAW_SOCKET.store(raw_socket, Ordering::Release);
+    if is_logging_enabled() && (new_rcv != prev_rcv || new_snd != prev_snd) {
+        log_line(&format!(
+            "tuned game UDP socket buffers (raw_sock=0x{raw_socket:X}, rcv={prev_rcv}->{new_rcv}, snd={prev_snd}->{new_snd})"
+        ));
+    }
+}
+
+/// Non-Windows no-op stub for UDP socket buffer tuning.
+#[cfg(not(windows))]
+fn ensure_udp_socket_buffers_tuned(_raw_socket: usize) {}
 
 /// Computes a non-zero 64-bit FNV-1a fingerprint of `(socket_ptr, raw_socket, remote_addr_len, remote_addr)`.
 #[must_use]
@@ -177,6 +245,7 @@ pub fn on_socket_close_observed(socket_ptr: usize) {
             *guard = None;
             CACHED_ENDPOINT_SOCKET_PTR.store(0, Ordering::Release);
             CACHED_ENDPOINT_FINGERPRINT.store(0, Ordering::Release);
+            TUNED_UDP_RAW_SOCKET.store(0, Ordering::Release);
         }
     }
 }
@@ -195,6 +264,7 @@ fn store_game_endpoint(endpoint: GameSocketEndpoint) {
     *guard = Some(endpoint);
     CACHED_ENDPOINT_SOCKET_PTR.store(endpoint.socket_ptr, Ordering::Release);
     CACHED_ENDPOINT_FINGERPRINT.store(fp, Ordering::Release);
+    ensure_udp_socket_buffers_tuned(endpoint.raw_socket);
     if changed {
         log_line(&format!(
             "captured game UDP socket endpoint (fsocket=0x{:X}, raw_sock=0x{:X}, addr_len={})",
@@ -210,6 +280,7 @@ pub(crate) fn clear_game_endpoint() {
     *guard = None;
     CACHED_ENDPOINT_SOCKET_PTR.store(0, Ordering::Release);
     CACHED_ENDPOINT_FINGERPRINT.store(0, Ordering::Release);
+    TUNED_UDP_RAW_SOCKET.store(0, Ordering::Release);
     LOGGED_SENDTO_ERRORS.store(0, Ordering::Release);
     LOGGED_FIRST_RX_VOICE.store(false, Ordering::Release);
     LAST_LOGGED_PEER_MAP_LEN.store(u32::MAX, Ordering::Release);
@@ -274,7 +345,7 @@ pub fn send_raw_dhv2_packet(_bytes: &[u8]) -> bool {
     false
 }
 
-/// Processes a single verified `DHV2` datagram intercepted inside `FSocketBSD::RecvFrom`.
+/// Processes a single verified `DHV3` encrypted datagram intercepted inside `FSocketBSD::RecvFrom`.
 ///
 /// Safe to invoke from UE4's `FReceiveThreadRunnable` receive thread or game thread (touches
 /// zero UE4 `UObjects`).
@@ -287,14 +358,17 @@ pub unsafe fn on_dhv2_datagram_received(
     source_addr_bsd: *const c_void,
     packet: &[u8],
 ) {
-    let Ok(msg): Result<Dhv2Message, dh_voice_proto::ProtoError> = decode_message(packet) else {
+    let now: Instant = Instant::now();
+    let outcome: ClientCryptoRxOutcome = process_incoming_dhv3_packet(packet, now);
+    if matches!(outcome, ClientCryptoRxOutcome::Drop) {
         return;
-    };
+    }
 
-    // Any valid server-sent `DHV2` datagram confirms the game UDP endpoint; `HelloAck` also
-    // refreshes it in case NAT port rebinding occurred.
-    let refresh_endpoint: bool = matches!(msg, Dhv2Message::HelloAck { .. })
-        || CACHED_ENDPOINT_SOCKET_PTR.load(Ordering::Acquire) != socket_ptr;
+    // Any cryptographically authenticated server `DHV3` datagram confirms the game UDP endpoint;
+    // `HelloAck` also refreshes it in case NAT port rebinding occurred.
+    let refresh_endpoint: bool =
+        matches!(outcome, ClientCryptoRxOutcome::HandshakeCompleted { .. })
+            || CACHED_ENDPOINT_SOCKET_PTR.load(Ordering::Acquire) != socket_ptr;
     if refresh_endpoint && socket_ptr != 0 && raw_socket != 0 && raw_socket != INVALID_RAW_SOCKET {
         // SAFETY: `source_addr_bsd` was just populated by `FSocketBSD::RecvFrom`.
         let addr_opt: Option<([u8; SOCKADDR_STORAGE_SIZE], i32)> =
@@ -309,44 +383,60 @@ pub unsafe fn on_dhv2_datagram_received(
         }
     }
 
-    let now: Instant = Instant::now();
-    match msg {
-        Dhv2Message::HelloAck { peer_slot } => {
-            ASSIGNED_PEER_SLOT.store(peer_slot, Ordering::Release);
-        }
-        Dhv2Message::PeerMap { entries } => {
-            if is_logging_enabled() {
-                let count_u32: u32 = u32::try_from(entries.len()).unwrap_or(u32::MAX);
-                let prev: u32 = LAST_LOGGED_PEER_MAP_LEN.swap(count_u32, Ordering::AcqRel);
-                if prev != count_u32 {
-                    log_line(&format!("DHV2 PeerMap applied (entries={count_u32})"));
-                }
-            }
-            let mut rx: MutexGuard<'_, VoiceRxState> =
-                rx_state().lock().unwrap_or_else(PoisonError::into_inner);
-            rx.apply_peer_map(&entries);
-        }
-        Dhv2Message::VoiceFrame {
+    match outcome {
+        ClientCryptoRxOutcome::Drop => {}
+        ClientCryptoRxOutcome::HandshakeCompleted {
             peer_slot,
-            flags,
-            seq,
-            timestamp: _,
-            payload,
+            session_id,
+            rtt_ms,
+            confirm_keepalive,
         } => {
-            let my_slot: u16 = ASSIGNED_PEER_SLOT.load(Ordering::Acquire);
-            if my_slot != 0 && peer_slot == my_slot {
-                return;
-            }
-            if is_logging_enabled() && !LOGGED_FIRST_RX_VOICE.swap(true, Ordering::AcqRel) {
+            if is_logging_enabled() {
                 log_line(&format!(
-                    "first DHV2 VoiceFrame received (from_slot={peer_slot}, seq={seq}, opus_bytes={})",
-                    payload.len()
+                    "DHV3 handshake completed (peer_slot={peer_slot}, session_id=0x{session_id:08X}, rtt_ms={rtt_ms})"
                 ));
             }
-            let mut rx: MutexGuard<'_, VoiceRxState> =
-                rx_state().lock().unwrap_or_else(PoisonError::into_inner);
-            rx.push_voice_frame(peer_slot, flags, seq, payload, now);
+            if !confirm_keepalive.is_empty() {
+                let _sent: bool = send_raw_dhv2_packet(&confirm_keepalive);
+            }
         }
-        Dhv2Message::Hello { .. } | Dhv2Message::Bye { .. } => {}
+        ClientCryptoRxOutcome::Decrypted(msg) => match msg {
+            Dhv3Message::PeerMap { entries } => {
+                if is_logging_enabled() {
+                    let count_u32: u32 = u32::try_from(entries.len()).unwrap_or(u32::MAX);
+                    let prev: u32 = LAST_LOGGED_PEER_MAP_LEN.swap(count_u32, Ordering::AcqRel);
+                    if prev != count_u32 {
+                        log_line(&format!(
+                            "DHV3 encrypted PeerMap applied (entries={count_u32})"
+                        ));
+                    }
+                }
+                let mut rx: MutexGuard<'_, VoiceRxState> =
+                    rx_state().lock().unwrap_or_else(PoisonError::into_inner);
+                rx.apply_peer_map(&entries);
+            }
+            Dhv3Message::VoiceFrame {
+                peer_slot,
+                flags,
+                seq,
+                timestamp: _,
+                payload,
+            } => {
+                let my_slot: u16 = ASSIGNED_PEER_SLOT.load(Ordering::Acquire);
+                if my_slot != 0 && peer_slot == my_slot {
+                    return;
+                }
+                if is_logging_enabled() && !LOGGED_FIRST_RX_VOICE.swap(true, Ordering::AcqRel) {
+                    log_line(&format!(
+                        "first DHV3 encrypted VoiceFrame decrypted (from_slot={peer_slot}, seq={seq}, opus_bytes={})",
+                        payload.len()
+                    ));
+                }
+                let mut rx: MutexGuard<'_, VoiceRxState> =
+                    rx_state().lock().unwrap_or_else(PoisonError::into_inner);
+                rx.push_voice_frame(peer_slot, flags, seq, payload, now);
+            }
+            Dhv3Message::KeepaliveAck | Dhv3Message::Keepalive | Dhv3Message::Bye { .. } => {}
+        },
     }
 }

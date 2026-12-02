@@ -1,8 +1,9 @@
 use std::f32::consts::TAU;
 
 use dh_voice_client::consts::dsp::{
-    DSP_FRAME_SAMPLES_10MS, LIMITER_CEILING, LIMITER_KNEE_THRESHOLD, LOCAL_ENERGY_ATTACK_ALPHA,
-    LOCAL_ENERGY_RELEASE_ALPHA, VAD_HOLDOVER_FRAMES, VOICE_SAMPLE_RATE_HZ,
+    AGC_MAX_GAIN, DSP_FRAME_SAMPLES_10MS, LIMITER_CEILING, LIMITER_KNEE_THRESHOLD,
+    LOCAL_ENERGY_ATTACK_ALPHA, LOCAL_ENERGY_RELEASE_ALPHA, VAD_HOLDOVER_FRAMES,
+    VOICE_SAMPLE_RATE_HZ,
 };
 use dh_voice_client::consts::ue4::SPEAKER_ACTIVE_WINDOW_MS;
 use dh_voice_client::consts::wasapi::{
@@ -15,8 +16,8 @@ use dh_voice_client::{
     pcm_i16_rms_energy, preferred_capture_device_generation, rms_to_meter_energy,
     set_preferred_capture_device, smooth_meter_energy, snapshot_preferred_capture_device,
     soft_knee_limit, AgcLimiterState, BiquadHpfState, DspFrameResult, DspPipeline, LinearResampler,
-    PreferredCaptureDevice, RenderReferenceRing, VadGateState, WasapiSampleFormat,
-    WasapiStreamFormat,
+    NoiseFloorExpanderState, PreferredCaptureDevice, RenderReferenceRing, VadGateState,
+    VocalRescueState, WasapiSampleFormat, WasapiStreamFormat,
 };
 
 #[test]
@@ -46,7 +47,7 @@ fn soft_knee_limiter_preserves_linear_region_and_caps_peaks() {
 }
 
 #[test]
-fn butterworth_80hz_hpf_attenuates_dc_and_low_rumble_but_passes_1khz() {
+fn butterworth_85hz_4th_order_hpf_cuts_sub_85hz_tapers_85_to_100hz_and_passes_voice() {
     let mut hpf_dc: BiquadHpfState = BiquadHpfState::default();
     let mut last_dc: f32 = 1.0;
     for _idx in 0..4800 {
@@ -57,45 +58,141 @@ fn butterworth_80hz_hpf_attenuates_dc_and_low_rumble_but_passes_1khz() {
         "DC offset should settle near zero, got {last_dc}"
     );
 
-    // 20 Hz rumble should be attenuated > 20 dB (~ < 0.1 amplitude)
-    let mut hpf_low: BiquadHpfState = BiquadHpfState::default();
-    let mut rumble_peak: f32 = 0.0;
-    for idx in 0..9600 {
-        let t: f32 = f32::from(u16::try_from(idx).unwrap()) / 48_000.0;
-        let y: f32 = hpf_low.process_sample((TAU * 20.0 * t).sin());
-        if idx >= 4800 {
-            rumble_peak = rumble_peak.max(y.abs());
+    // 20 Hz sub-rumble crushed (~ -50 dB, < 0.01) and 50 Hz mains hum strongly cut (~ -18.5 dB, < 0.15)
+    for (freq, max_gain) in [(20.0_f32, 0.01_f32), (50.0_f32, 0.15_f32)] {
+        let mut hpf_low: BiquadHpfState = BiquadHpfState::default();
+        let mut peak: f32 = 0.0;
+        for idx in 0..14_400u16 {
+            let t: f32 = f32::from(idx) / 48_000.0;
+            let y: f32 = hpf_low.process_sample((TAU * freq * t).sin());
+            if idx >= 9_600 {
+                peak = peak.max(y.abs());
+            }
+        }
+        assert!(
+            peak < max_gain,
+            "{freq} Hz sub-85Hz noise not sufficiently cut: {peak}"
+        );
+    }
+
+    // 95 Hz sits gently tapered in the 85..100 Hz transition (~ -1.5 dB, 0.78..0.90)
+    let mut hpf_trans: BiquadHpfState = BiquadHpfState::default();
+    let mut peak_95: f32 = 0.0;
+    for idx in 0..14_400u16 {
+        let t: f32 = f32::from(idx) / 48_000.0;
+        let y: f32 = hpf_trans.process_sample((TAU * 95.0 * t).sin());
+        if idx >= 9_600 {
+            peak_95 = peak_95.max(y.abs());
         }
     }
     assert!(
-        rumble_peak < 0.12,
-        "20 Hz rumble not attenuated: {rumble_peak}"
+        (0.78..=0.90).contains(&peak_95),
+        "95 Hz should be gently tapered (-1.5 dB), got {peak_95}"
     );
 
-    // 1 kHz voice band should pass with nearly unity gain (> 0.98)
+    // 1 kHz voice band passes at unity gain (> 0.99)
     let mut hpf_mid: BiquadHpfState = BiquadHpfState::default();
     let mut passband_peak: f32 = 0.0;
-    for idx in 0..4800 {
-        let t: f32 = f32::from(u16::try_from(idx).unwrap()) / 48_000.0;
+    for idx in 0..4800u16 {
+        let t: f32 = f32::from(idx) / 48_000.0;
         let y: f32 = hpf_mid.process_sample((TAU * 1000.0 * t).sin());
         if idx >= 2400 {
             passband_peak = passband_peak.max(y.abs());
         }
     }
     assert!(
-        passband_peak > 0.98,
+        passband_peak > 0.99,
         "1 kHz voice band attenuated: {passband_peak}"
     );
 }
 
 #[test]
-fn vad_gate_holds_open_for_240ms_then_smoothly_closes() {
+fn vocal_rescue_preserves_sustained_high_pitched_scream_while_blocking_ambient_and_clicks() {
+    // 1. Unit-level VocalRescueState checks:
+    //    - Stationary ambient noise must NEVER engage dry blend.
+    //    - A single 10 ms keyboard click from silence must NOT engage dry blend.
+    //    - A sustained high-pitched vocal crushed by RNNoise MUST engage dry blend cleanly.
+    let mut rescue: VocalRescueState = VocalRescueState::default();
+    for _ in 0..80 {
+        let (_p, blend): (f32, f32) = rescue.update(0.02, 0.004, 0.0005, false);
+        assert_eq!(
+            blend, 0.0,
+            "ambient room noise must never trigger vocal rescue"
+        );
+    }
+    let (_p_click, click_blend): (f32, f32) = rescue.update(0.02, 0.12, 0.01, false);
+    assert_eq!(
+        click_blend, 0.0,
+        "isolated 10 ms click from silence must not trigger vocal rescue"
+    );
+    let (_p_click_end, after_click): (f32, f32) = rescue.update(0.02, 0.004, 0.0005, false);
+    assert_eq!(after_click, 0.0);
+
+    // Sustained scream (`dry = 0.12`, crushed by RNNoise to `wet = 0.005`) engages quickly:
+    let mut peak_blend: f32 = 0.0;
+    for _ in 0..6 {
+        let (_p, b): (f32, f32) = rescue.update(0.01, 0.12, 0.005, false);
+        peak_blend = peak_blend.max(b);
+    }
+    assert!(
+        peak_blend > 0.70,
+        "vocal rescue failed to protect crushed sustained high-pitched vocal: {peak_blend}"
+    );
+
+    // 2. End-to-end DspPipeline regression test matching the real-world 600 ms high-pitched scream
+    //    (720 Hz fundamental + 1440 Hz + 2160 Hz harmonics) that RNNoise otherwise kills by -74 dB.
+    let mut dsp: DspPipeline = DspPipeline::new();
+    let silent: [f32; DSP_FRAME_SAMPLES_10MS] = [0.0; DSP_FRAME_SAMPLES_10MS];
+    for _ in 0..20 {
+        dsp.warmup_aec_10ms(&silent, None);
+    }
+
+    let mut late_scream_rms_sum: f64 = 0.0;
+    let mut late_scream_active: usize = 0;
+    for frame in 0..60u32 {
+        let mut scream: [f32; DSP_FRAME_SAMPLES_10MS] = [0.0; DSP_FRAME_SAMPLES_10MS];
+        for (idx, dst) in scream.iter_mut().enumerate() {
+            let sample_idx: u32 = frame * 480 + u32::try_from(idx).unwrap();
+            let t: f32 = f32::from(u16::try_from(sample_idx % 48_000).unwrap()) / 48_000.0;
+            *dst = 0.08 * (TAU * 720.0 * t).sin()
+                + 0.14 * (TAU * 1_440.0 * t).sin()
+                + 0.05 * (TAU * 2_160.0 * t).sin();
+        }
+        let res: DspFrameResult = dsp.process_capture_10ms(&scream, None);
+        if frame >= 30 {
+            if res.speech_active {
+                late_scream_active += 1;
+            }
+            let sum_sq: f64 = res
+                .pcm_i16
+                .iter()
+                .map(|&s: &i16| {
+                    let v: f64 = f64::from(s) / 32_768.0;
+                    v * v
+                })
+                .sum();
+            late_scream_rms_sum += (sum_sq / 480.0).sqrt();
+        }
+    }
+    let avg_late_rms: f64 = late_scream_rms_sum / 30.0;
+    assert_eq!(
+        late_scream_active, 30,
+        "sustained high-pitched scream was muted mid-scream by RNNoise"
+    );
+    assert!(
+        avg_late_rms > 0.05,
+        "sustained high-pitched scream was over-attenuated (avg RMS {avg_late_rms:.4})"
+    );
+}
+
+#[test]
+fn vad_gate_holds_open_for_holdover_window_then_smoothly_closes() {
     let mut vad: VadGateState = VadGateState::default();
     let (_p0, g0, open0): (f32, f32, bool) = vad.update(0.85, 0.08);
     assert!(open0);
     assert!(g0 > 0.5);
 
-    // 23 silent frames must remain open inside the 240 ms holdover window
+    // Every silent frame inside the holdover window must remain open
     for frame in 0..(VAD_HOLDOVER_FRAMES - 1) {
         let (_p, _g, open): (f32, f32, bool) = vad.update(0.02, 0.0001);
         assert!(open, "VAD closed prematurely during holdover frame {frame}");
@@ -119,7 +216,11 @@ fn agc_boosts_quiet_speech_and_attenuates_loud_speech() {
     for _ in 0..40 {
         let _g: (f32, f32) = agc.update(0.02, true);
     }
-    assert!(agc.current_gain > 1.5, "AGC did not boost quiet speech");
+    assert!(
+        agc.current_gain > 1.25 && agc.current_gain <= AGC_MAX_GAIN,
+        "AGC did not gently boost quiet speech within cap: {}",
+        agc.current_gain
+    );
 
     let boosted: f32 = agc.current_gain;
     let (_p, unchanged): (f32, f32) = agc.update(0.0005, false);
@@ -129,8 +230,9 @@ fn agc_boosts_quiet_speech_and_attenuates_loud_speech() {
         let _g: (f32, f32) = agc.update(0.45, true);
     }
     assert!(
-        agc.current_gain < 0.8,
-        "AGC did not attenuate loud shouting"
+        agc.current_gain < 0.35,
+        "AGC did not attenuate loud shouting smoothly down toward -12 dB: {}",
+        agc.current_gain
     );
 }
 
@@ -217,14 +319,55 @@ fn wasapi_resampler_ring_and_pcm_decoders_work_accurately() {
     assert!(mono[0].abs() < 1.0e-5);
     assert!((mono[1] - 0.5).abs() < 1.0e-4);
 
-    // Bounded RenderReferenceRing drops oldest when full
-    let ring: RenderReferenceRing = RenderReferenceRing::new(2);
+    // Bounded RenderReferenceRing drops oldest when full, never injects fake silence over live
+    // audio, and supports bounded batch draining for capture-clock synchronization.
+    let ring: RenderReferenceRing = RenderReferenceRing::new(3);
+    ring.push_silence_if_empty();
+    ring.push_silence_if_empty();
+    let mut drained: Vec<[f32; DSP_FRAME_SAMPLES_10MS]> = Vec::new();
+    ring.drain_latest(4, &mut drained);
+    assert_eq!(drained.len(), 1);
+    assert_eq!(drained[0][0], 0.0);
+
     ring.push_frame([1.0; DSP_FRAME_SAMPLES_10MS]);
     ring.push_frame([2.0; DSP_FRAME_SAMPLES_10MS]);
     ring.push_frame([3.0; DSP_FRAME_SAMPLES_10MS]);
-    assert_eq!(ring.pop_frame().unwrap()[0], 2.0);
-    assert_eq!(ring.pop_frame().unwrap()[0], 3.0);
+    ring.push_frame([4.0; DSP_FRAME_SAMPLES_10MS]);
+    ring.drain_latest(4, &mut drained);
+    assert_eq!(drained.len(), 3);
+    assert_eq!(drained[0][0], 2.0);
+    assert_eq!(drained[1][0], 3.0);
+    assert_eq!(drained[2][0], 4.0);
     assert!(ring.pop_frame().is_none());
+
+    // 96 kHz -> 48 kHz downsampler engages anti-aliasing LPF (passes 1 kHz, attenuates 36 kHz).
+    let mut down_low: LinearResampler = LinearResampler::new(96_000, 48_000);
+    let tone_1k: Vec<f32> = (0..4800u16)
+        .map(|i: u16| (TAU * 1_000.0 * f32::from(i) / 96_000.0).sin())
+        .collect();
+    let mut out_1k: Vec<f32> = Vec::new();
+    down_low.process(&tone_1k, &mut out_1k);
+    let peak_1k: f32 = out_1k[out_1k.len() / 2..]
+        .iter()
+        .fold(0.0f32, |acc: f32, &x: &f32| acc.max(x.abs()));
+    assert!(
+        peak_1k > 0.90,
+        "1 kHz voice tone overly attenuated: {peak_1k}"
+    );
+
+    let mut down_alias: LinearResampler = LinearResampler::new(96_000, 48_000);
+    let tone_36k: Vec<f32> = (0..4800u16)
+        .map(|i: u16| (TAU * 36_000.0 * f32::from(i) / 96_000.0).sin())
+        .collect();
+    let mut out_36k: Vec<f32> = Vec::new();
+    down_alias.process(&tone_36k, &mut out_36k);
+    let peak_36k: f32 = out_36k[out_36k.len() / 2..]
+        .iter()
+        .fold(0.0f32, |acc: f32, &x: &f32| acc.max(x.abs()));
+    assert!(
+        peak_36k < 0.25,
+        "36 kHz out-of-band tone was not attenuated before decimation: {peak_36k}"
+    );
 
     // Recoverable WASAPI device error classification
     assert!(is_recoverable_device_error(
@@ -294,13 +437,13 @@ fn vad_gate_energy_bypass_opens_for_low_vad_speech_while_keeping_silence_closed(
     // Low RNNoise VAD probability (e.g. quiet/whispered/non-English speech) with audible denoised RMS
     // >= VAD_ENERGY_BYPASS_RMS_THRESHOLD must open immediately instead of dropping TX / zeroing HUD bar.
     let mut vad_bypass: VadGateState = VadGateState::default();
-    let (_p0, g0, open0): (f32, f32, bool) = vad_bypass.update(0.05, 0.008);
+    let (_p0, g0, open0): (f32, f32, bool) = vad_bypass.update(0.05, 0.010);
     assert!(open0, "energy bypass should open gate for audible speech");
     assert!(g0 > 0.5);
 
-    // Soft speech with moderate RNNoise probability (>= 0.25) and low RMS (>= 0.0012) opens cleanly.
+    // Soft speech with moderate RNNoise probability (>= 0.30) and low RMS (>= 0.0018) opens cleanly.
     let mut vad_soft: VadGateState = VadGateState::default();
-    let (_p1, g1, open1): (f32, f32, bool) = vad_soft.update(0.28, 0.0015);
+    let (_p1, g1, open1): (f32, f32, bool) = vad_soft.update(0.32, 0.0020);
     assert!(open1, "soft speech should open gate");
     assert!(g1 > 0.5);
 
@@ -313,6 +456,57 @@ fn vad_gate_energy_bypass_opens_for_low_vad_speech_while_keeping_silence_closed(
     let (_p3, g3, open3): (f32, f32, bool) = vad_quiet.update(f32::NAN, f32::INFINITY);
     assert!(!open3);
     assert_eq!(g3, 0.0);
+}
+
+#[test]
+fn adaptive_noise_floor_expander_suppresses_stationary_hiss_and_preserves_speech() {
+    // Simulate a noisy headset mic with continuous stationary floor around 0.005 (-46 dBFS)
+    // and low RNNoise VAD probability (0.04) -> tracker converges and keeps expander attenuated.
+    let mut expander: NoiseFloorExpanderState = NoiseFloorExpanderState::default();
+    for _ in 0..120 {
+        let (_prev, next): (f32, f32) = expander.update(0.04, 0.005);
+        assert!(next.is_finite());
+    }
+    assert!(
+        expander.noise_floor_rms > 0.0035,
+        "noise floor tracker failed to adapt to noisy mic: {}",
+        expander.noise_floor_rms
+    );
+    assert!(
+        expander.current_gain < 0.30,
+        "expander failed to attenuate stationary mic hiss: {}",
+        expander.current_gain
+    );
+
+    // Adaptive VAD gate must NOT falsely open on that stationary 0.005 hiss!
+    let mut vad: VadGateState = VadGateState::default();
+    let (_p_hiss, g_hiss, open_hiss): (f32, f32, bool) =
+        vad.update_with_noise_floor(0.04, 0.005, expander.noise_floor_rms);
+    assert!(!open_hiss, "stationary mic hiss falsely tripped VAD gate");
+    assert_eq!(g_hiss, 0.0);
+
+    // AGC must NOT boost gain on low-confidence noise even when speech_active is true (holdover).
+    let mut agc: AgcLimiterState = AgcLimiterState::default();
+    let start_gain: f32 = agc.current_gain;
+    for _ in 0..30 {
+        let (_p, g): (f32, f32) = agc.update_with_vad(0.02, 0.10, true);
+        assert!((g - start_gain).abs() < 1.0e-6);
+    }
+
+    // Active speech opens the expander rapidly to unity (~1.0) without inflating noise_floor_rms.
+    let floor_before_speech: f32 = expander.noise_floor_rms;
+    for _ in 0..8 {
+        let _g: (f32, f32) = expander.update(0.85, 0.10);
+    }
+    assert!(
+        expander.current_gain > 0.98,
+        "expander did not open cleanly for speech: {}",
+        expander.current_gain
+    );
+    assert!(
+        (expander.noise_floor_rms - floor_before_speech).abs() < 1.0e-5,
+        "speech erroneously inflated tracked noise floor"
+    );
 }
 
 #[test]

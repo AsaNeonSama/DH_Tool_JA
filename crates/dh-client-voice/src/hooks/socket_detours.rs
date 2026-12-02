@@ -2,6 +2,8 @@ use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 
 use dh_voice_proto::is_dhv2_packet;
+#[cfg(windows)]
+use windows::Win32::Networking::WinSock::{WSASetLastError, WSAEWOULDBLOCK};
 
 use crate::consts::engine::{
     FSOCKET_TYPE_DATAGRAM, MAX_DHV2_DRAIN_PER_RECV, SOCKET_RECV_FLAG_PEEK,
@@ -18,7 +20,7 @@ use crate::structs::ue4::{SocketCloseFn, SocketRecvFromFn, SocketSendToFn};
 
 /// Detour entry point for `FSocketBSD::RecvFrom(this, Data, BufSize, BytesRead, Source, Flags)`.
 ///
-/// Drains up to `128` `DHV2` voice datagrams on UDP sockets before returning control to UE4
+/// Drains up to `256` `DHV2` voice datagrams on UDP sockets before returning control to UE4
 /// `UNetConnection`, including consuming `MSG_PEEK` (`flags & 2`) datagrams so UE4 never loops.
 /// Wrapped in `catch_unwind` so Rust panics can never unwind across FFI into UE4.
 ///
@@ -147,13 +149,19 @@ unsafe fn detour_socket_recv_from_inner(
         }
     }
 
-    // Flood guard: emulate `WSAEWOULDBLOCK` (`*bytes_read = 0`, return `true`) so UE4 never sees
-    // leftover `DHV2` bytes in `data`.
+    // Flood guard: match UE4's genuine UDP `WSAEWOULDBLOCK` return contract (`*bytes_read = 0`,
+    // `WSASetLastError(WSAEWOULDBLOCK)`, return `false`/`0`) so `UIpNetDriver::TickDispatch`
+    // exits cleanly without miscounting leftover bytes or incrementing `BadPacketCounter`.
+    #[cfg(windows)]
+    // SAFETY: Sets thread-local WinSock error code to `WSAEWOULDBLOCK` matching native `recvfrom`.
+    unsafe {
+        WSASetLastError(WSAEWOULDBLOCK.0);
+    }
     // SAFETY: `bytes_read` is a verified aligned user-space output pointer.
     unsafe {
         *bytes_read = 0;
     }
-    1
+    0
 }
 
 /// Detour entry point for `FSocketBSD::SendTo(this, Data, Count, BytesSent, Dest)`.

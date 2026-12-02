@@ -7,8 +7,8 @@ use dh_voice_client::consts::engine::{
     SOCKADDR_STORAGE_SIZE,
 };
 use dh_voice_client::consts::jitter::{
-    JITTER_MAX_BUFFERED_FRAMES, JITTER_MAX_PLAYOUT_FRAMES_PER_TICK, JITTER_MAX_TARGET_FRAMES,
-    JITTER_MIN_TARGET_FRAMES,
+    JITTER_INITIAL_TARGET_FRAMES, JITTER_MAX_BUFFERED_FRAMES, JITTER_MAX_PLAYOUT_FRAMES_PER_TICK,
+    JITTER_MAX_PLC_FRAMES, JITTER_MAX_TARGET_FRAMES, JITTER_MIN_TARGET_FRAMES,
 };
 use dh_voice_client::consts::ue4::{
     OFFSET_FINTERNET_ADDR_BSD_STORAGE, SPEAKER_ACTIVE_WINDOW_MS, SPEAKER_UI_REFRESH_INTERVAL_MS,
@@ -17,11 +17,11 @@ use dh_voice_client::engine::{
     on_socket_close_observed, on_socket_send_to_observed, set_match_game_socket_ptr,
 };
 use dh_voice_client::{
-    advance_playout_accumulator, apply_plc_fade_in_place, cached_game_endpoint,
-    collect_speaker_ui_notifications, encode_uid_utf16_nul, endpoint_fingerprint,
-    parse_sockaddr_storage, plc_fade_gain, seq_diff, DecodedPlayoutFrame, GameSocketEndpoint,
-    OpusApiTable, OpusDecoder, OpusEncoder, PlayoutAction, SpeakerEntry, SpeakerJitterBuffer,
-    VoiceRxState,
+    advance_playout_accumulator, advance_playout_accumulator_us, apply_plc_fade_in_place,
+    cached_game_endpoint, collect_speaker_ui_notifications, encode_uid_utf16_nul,
+    endpoint_fingerprint, parse_sockaddr_storage, plc_fade_gain, seq_diff, DecodedPlayoutFrame,
+    GameSocketEndpoint, OpusApiTable, OpusDecoder, OpusEncoder, PlayoutAction, SpeakerEntry,
+    SpeakerJitterBuffer, VoiceRxState,
 };
 use dh_voice_proto::{PeerMapEntry, FLAG_END_OF_TALKSPURT, FLAG_HAS_FEC};
 
@@ -138,18 +138,43 @@ fn playout_accumulator_caps_burst_at_100ms() {
 }
 
 #[test]
+fn playout_accumulator_us_has_zero_clock_drift_at_60fps_and_144fps() {
+    // 144 FPS (`6_944 us` per tick) over 10 seconds (`1_440` ticks = `9_999_360 us`) must emit
+    // ~500 frames (`50 fps`), fixing the old `-13.6%` truncation bug (`as_millis()` -> 432 frames).
+    let mut accum_144: u64 = 0;
+    let mut frames_144: usize = 0;
+    for _ in 0..1_440 {
+        frames_144 += advance_playout_accumulator_us(&mut accum_144, 6_944);
+    }
+    assert!(
+        (499..=500).contains(&frames_144),
+        "unexpected 144 FPS playout frames over 10s: {frames_144}"
+    );
+
+    // 60 FPS (`16_667 us` per tick) over 10 seconds (`600` ticks = `10_000_200 us`) -> exact 500 frames.
+    let mut accum_60: u64 = 0;
+    let mut frames_60: usize = 0;
+    for _ in 0..600 {
+        frames_60 += advance_playout_accumulator_us(&mut accum_60, 16_667);
+    }
+    assert_eq!(frames_60, 500);
+}
+
+#[test]
 fn jitter_buffer_reorders_wraps_recovers_fec_and_bounds_plc() {
     let mut jb: SpeakerJitterBuffer = SpeakerJitterBuffer::new();
-    assert_eq!(jb.target_frames(), 3);
+    assert_eq!(jb.target_frames(), JITTER_INITIAL_TARGET_FRAMES);
 
-    // Push out-of-order across u16 wrap: 65535, 65534, 1 (skipping 0, with FEC on 1)
+    // Push out-of-order across u16 wrap: 65535, 65534, 1, 2 (skipping 0, with FEC on 1)
     jb.push_packet(65_535, FLAG_HAS_FEC, vec![1, 2, 3], 20);
     assert_eq!(jb.pop_playout_action(), PlayoutAction::Silence);
     jb.push_packet(65_534, FLAG_HAS_FEC, vec![4, 5, 6], 40);
     assert_eq!(jb.pop_playout_action(), PlayoutAction::Silence);
     jb.push_packet(1, FLAG_HAS_FEC, vec![7, 8, 9], 60);
+    assert_eq!(jb.pop_playout_action(), PlayoutAction::Silence);
+    jb.push_packet(2, FLAG_HAS_FEC, vec![10, 11, 12], 80);
 
-    // Now 3 packets buffered -> talkspurt starts at 65534
+    // Now 4 packets buffered -> talkspurt starts at 65534
     assert_eq!(
         jb.pop_playout_action(),
         PlayoutAction::DecodeFrame {
@@ -169,31 +194,75 @@ fn jitter_buffer_reorders_wraps_recovers_fec_and_bounds_plc() {
             next_payload: vec![7, 8, 9]
         }
     );
-    // Next pop plays packet 1 normally
+    // Next pops play packets 1 and 2 normally
     assert_eq!(
         jb.pop_playout_action(),
         PlayoutAction::DecodeFrame {
             payload: vec![7, 8, 9]
         }
     );
+    assert_eq!(
+        jb.pop_playout_action(),
+        PlayoutAction::DecodeFrame {
+            payload: vec![10, 11, 12]
+        }
+    );
 
-    // Missing packets 2, 3, 4 -> strictly bounded 3 PLC frames, then silence!
-    assert_eq!(
-        jb.pop_playout_action(),
-        PlayoutAction::Plc { loss_streak: 1 }
-    );
-    assert_eq!(
-        jb.pop_playout_action(),
-        PlayoutAction::Plc { loss_streak: 2 }
-    );
-    assert_eq!(
-        jb.pop_playout_action(),
-        PlayoutAction::Plc { loss_streak: 3 }
-    );
+    // Missing subsequent packets -> strictly bounded `JITTER_MAX_PLC_FRAMES` (5) PLC frames, then silence!
+    for streak in 1..=JITTER_MAX_PLC_FRAMES {
+        assert_eq!(
+            jb.pop_playout_action(),
+            PlayoutAction::Plc {
+                loss_streak: streak
+            }
+        );
+    }
     assert_eq!(jb.pop_playout_action(), PlayoutAction::Silence);
     assert!(!jb.is_in_talkspurt());
     assert!(jb.target_frames() <= JITTER_MAX_TARGET_FRAMES);
     assert!(jb.target_frames() >= JITTER_MIN_TARGET_FRAMES);
+}
+
+#[test]
+fn jitter_buffer_expand_plc_prevents_cascading_late_drops() {
+    let mut jb: SpeakerJitterBuffer = SpeakerJitterBuffer::new();
+    for seq in 0u16..4u16 {
+        jb.push_packet(
+            seq,
+            FLAG_HAS_FEC,
+            vec![u8::try_from(seq).unwrap()],
+            u64::from(seq) * 20,
+        );
+    }
+    for seq in 0u16..4u16 {
+        assert_eq!(
+            jb.pop_playout_action(),
+            PlayoutAction::DecodeFrame {
+                payload: vec![u8::try_from(seq).unwrap()]
+            }
+        );
+    }
+
+    // Queue runs dry before seq 4 arrives -> expand PLC widens target without advancing `next_seq`.
+    let target_before: usize = jb.target_frames();
+    assert_eq!(
+        jb.pop_playout_action(),
+        PlayoutAction::Plc { loss_streak: 1 }
+    );
+    assert_eq!(jb.target_frames(), target_before + 1);
+
+    // Seq 4 and 5 arrive slightly late -> seq 4 MUST play cleanly instead of being dropped as late!
+    jb.push_packet(4, FLAG_HAS_FEC, vec![4], 105);
+    jb.push_packet(5, FLAG_HAS_FEC, vec![5], 125);
+    assert_eq!(
+        jb.pop_playout_action(),
+        PlayoutAction::DecodeFrame { payload: vec![4] }
+    );
+    assert_eq!(
+        jb.pop_playout_action(),
+        PlayoutAction::DecodeFrame { payload: vec![5] }
+    );
+    assert_eq!(jb.stats().late_or_duplicate_drops, 0);
 }
 
 #[test]
@@ -293,34 +362,48 @@ fn voice_rx_state_and_mock_opus_deliver_decoded_fec_and_faded_plc() {
         enc_out[..4].to_vec(),
         t0 + Duration::from_millis(60),
     );
+    rx.push_voice_frame(
+        2,
+        FLAG_HAS_FEC,
+        4,
+        enc_out[..4].to_vec(),
+        t0 + Duration::from_millis(80),
+    );
 
     let mut out_frames: Vec<DecodedPlayoutFrame> = Vec::new();
-    // Initialize playout clock at t0, then step +100 ms (5 frames = normal, FEC, normal, normal, PLC#1)
+    // Initialize playout clock at t0.
     rx.drain_playout_frames(t0, &mut out_frames);
     assert!(out_frames.is_empty());
 
-    rx.drain_playout_frames(t0 + Duration::from_millis(100), &mut out_frames);
-    assert_eq!(out_frames.len(), 5);
+    // First +20 ms step starts talkspurt and primes 2 frames (40 ms cushion): seq 0 + FEC seq 1.
+    rx.drain_playout_frames(t0 + Duration::from_millis(20), &mut out_frames);
+    assert_eq!(out_frames.len(), 2);
     let expected_uid: Vec<u16> = encode_uid_utf16_nul("76561198000000001|0002abc");
     assert_eq!(out_frames[0].uid_utf16_nul, expected_uid);
     assert_eq!(out_frames[0].pcm_i16[0], 1234);
     assert_eq!(out_frames[1].pcm_i16[0], 4_321); // In-Band FEC recovery for lost seq 1
-    assert_eq!(out_frames[2].pcm_i16[0], 1234);
-    assert_eq!(out_frames[3].pcm_i16[0], 1234);
-    assert_eq!(out_frames[4].pcm_i16[0], 10_000); // PLC#1 gain = 1.0
 
-    // Next 40 ms -> PLC#2 (0.70 fade) and PLC#3 (0.35 fade)
+    // Next +80 ms (4 slots): seq 2, seq 3, seq 4, PLC#1 (gain = 1.0)
+    out_frames.clear();
+    rx.drain_playout_frames(t0 + Duration::from_millis(100), &mut out_frames);
+    assert_eq!(out_frames.len(), 4);
+    assert_eq!(out_frames[0].pcm_i16[0], 1234);
+    assert_eq!(out_frames[1].pcm_i16[0], 1234);
+    assert_eq!(out_frames[2].pcm_i16[0], 1234);
+    assert_eq!(out_frames[3].pcm_i16[0], 10_000); // PLC#1 gain = 1.0
+
+    // Next +40 ms -> PLC#2 (0.85 fade) and PLC#3 (0.65 fade)
     out_frames.clear();
     rx.drain_playout_frames(t0 + Duration::from_millis(140), &mut out_frames);
     assert_eq!(out_frames.len(), 2);
-    assert!((i32::from(out_frames[0].pcm_i16[0]) - 7_000).abs() <= 5);
-    assert!((i32::from(out_frames[1].pcm_i16[0]) - 3_500).abs() <= 5);
+    assert!((i32::from(out_frames[0].pcm_i16[0]) - 8_500).abs() <= 5);
+    assert!((i32::from(out_frames[1].pcm_i16[0]) - 6_500).abs() <= 5);
 
     // Direct helper check
     let mut direct_plc: [i16; OPUS_FRAME_SAMPLES_20MS] = [10_000; OPUS_FRAME_SAMPLES_20MS];
     apply_plc_fade_in_place(&mut direct_plc, 3);
-    assert!((plc_fade_gain(3) - 0.35).abs() < 1.0e-5);
-    assert!((i32::from(direct_plc[0]) - 3_500).abs() <= 5);
+    assert!((plc_fade_gain(3) - 0.65).abs() < 1.0e-5);
+    assert!((i32::from(direct_plc[0]) - 6_500).abs() <= 5);
 
     // PeerMap pruning removes vanished slots
     rx.apply_peer_map(&[]);

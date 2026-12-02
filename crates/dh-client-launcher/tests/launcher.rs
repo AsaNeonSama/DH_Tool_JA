@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dh_client_launcher::consts::app::{
-    DREAD_HUNGER_STEAM_APP_ID, ENV_STEAM_APP_ID, ENV_STEAM_GAME_ID, MAX_BUFFERED_LOGS,
+    APP_VERSION, DREAD_HUNGER_STEAM_APP_ID, ENV_STEAM_APP_ID, ENV_STEAM_GAME_ID, MAX_BUFFERED_LOGS,
 };
 use dh_client_launcher::consts::events::{CATEGORY_DLL, CATEGORY_SYS, LEVEL_INFO, LEVEL_OK};
 use dh_client_launcher::launcher::{
@@ -284,4 +284,10 @@ fn launch_slot_guard_rolls_back_when_armed_and_skips_when_disarmed_or_stale() {
         assert_eq!(guard.generation, gen2);
         assert_eq!(guard.snapshot.status, ProcessLifecycle::Injecting);
     }
+}
+
+#[test]
+fn embedded_client_app_version_parses_for_release_and_prerelease_updater_checks() {
+    let parsed = dh_updater::parse_semver(APP_VERSION).expect("APP_VERSION must be valid SemVer");
+    assert_eq!(parsed.normalized_string(), APP_VERSION);
 }

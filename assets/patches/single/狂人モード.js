@@ -52,7 +52,6 @@ var ROLE_JAPANESE_NAMES = {
 };
 
 var TOTEM_SPELL_PATHS = {
-    spiritWalk: '/Game/Blueprints/Game/Totems/TS_SpiritWalk.TS_SpiritWalk_C',
     whiteout: '/Game/Blueprints/Game/Totems/TS_Whiteout.TS_Whiteout_C',
     hush: '/Game/Blueprints/Game/Totems/TS_Hush.TS_Hush_C',
     doppelganger: '/Game/Blueprints/Game/Totems/TS_Doppelganger.TS_Doppelganger_C',

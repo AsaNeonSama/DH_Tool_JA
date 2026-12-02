@@ -114,6 +114,28 @@ fn embeds_all_35_non_empty_unique_scripts_plus_voice_dll_and_22_menu_options() {
         "default cannibal climb script must reference ADH_CannibalCharacter (0xE9F130), SetWalkableFloorAngle (0x242E4E0), CharacterStuck (0xD4CA50), K2_SetActorRotation (0x22E1260), StopMovement (0x2D7A130), IsWalkable (0x241D1E0), K2_FindFloor (0x241D5A0), and LineTraceSingleByChannel (0x2400340)"
     );
     assert!(
+        cannibal_climb
+            .source
+            .contains("navWalkablePriorityMaxDistUU: 3000.0")
+            && cannibal_climb
+                .source
+                .contains("navWalkablePriorityReleaseDistUU: 3300.0")
+            && cannibal_climb.source.contains("0x2C8E320")
+            && cannibal_climb.source.contains("probeLateralDetour")
+            && cannibal_climb
+                .source
+                .contains("summonedCannibalMaxLifetimeSec: 180.0")
+            && cannibal_climb
+                .source
+                .contains("summonedCannibalLifetimeJitterMinSec: 3.0")
+            && cannibal_climb
+                .source
+                .contains("summonedCannibalLifetimeJitterMaxSec: 15.0")
+            && cannibal_climb.source.contains("0x2555870")
+            && cannibal_climb.source.contains("expireSummonedCannibal"),
+        "default cannibal climb script must prioritize <=30m walkable NavMesh with hysteresis (3000/3300 UU via 0x2C8E320), support low-obstacle lateral detour, and enforce 180s (+3-15s jitter) summoned cannibal max lifetime (0x2555870)"
+    );
+    assert!(
         !cannibal_climb.source.contains("0x241FA20"),
         "PackNetworkMovementMode (0x241FA20) swim disguise must stay removed from 食人鬼登攀補強.js"
     );
@@ -301,18 +323,38 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
     assert!(
         bomb_mice_script
             .source
-            .contains("bombMiceWalkableNavMaxDistUU: 4500.0")
+            .contains("bombMiceWalkableNavMaxDistUU: 3000.0")
+            && bomb_mice_script
+                .source
+                .contains("bombMiceWalkableNavHysteresisUU: 300.0")
             && bomb_mice_script.source.contains("0x2C8E320")
             && bomb_mice_script
                 .source
+                .contains("probeBombMouseLateralBypass")
+            && bomb_mice_script
+                .source
                 .contains("bombMiceClimbMaxZGainUU: 6500.0"),
-        "TS_BombMice must prioritize <=45m walkable NavMesh via GetPathLength (0x2C8E320) and support tall Expanse cliffs (6500 UU)"
+        "TS_BombMice must prioritize <=30m walkable NavMesh with hysteresis via GetPathLength (0x2C8E320), support low-obstacle lateral detour, and support tall Expanse cliffs (6500 UU)"
     );
     assert!(
         teleport_script.source.contains("0xE3A3A0")
             && teleport_script.source.contains("0x22EB150")
-            && teleport_script.source.contains("getLivingBrigPrisonerAndCell"),
-        "TS_Teleport must resolve living Brig prisoners via GetRealPrisonerPawn (0xE3A3A0) and fallback to AActor::TeleportTo (0x22EB150)"
+            && teleport_script.source.contains("0xE69380")
+            && teleport_script.source.contains("0xDD3E40")
+            && teleport_script.source.contains("0xDE3A30")
+            && teleport_script.source.contains("0xDE36B0")
+            && teleport_script.source.contains("0x2406C90")
+            && teleport_script.source.contains("0xD6BBF0")
+            && teleport_script.source.contains("getLivingBrigPrisonerAndCell")
+            && teleport_script.source.contains("freePrisonerKeepingDoorClosed")
+            && teleport_script
+                .source
+                .contains("deactivateBrigDoorUnlockComponents")
+            && teleport_script.source.contains("openBrigDoorNow")
+            && teleport_script.source.contains("pendingBrigDoorOpens")
+            && teleport_script.source.contains("brigDoorOpenDelaySec: 0.30")
+            && teleport_script.source.contains("handleTeleportOnDied"),
+        "TS_Teleport must resolve living Brig prisoners via GetRealPrisonerPawn (0xE3A3A0), keep Brig door closed during FreePrisoner (0xE69380 / 0x2406C90 / 0xD6BBF0), enter Spirit Walk immediately on T=0.00s, open Brig door after 0.30s delay (0xDD3E40 / 0xDE3A30 / 0xDE36B0), teleport with AActor::TeleportTo (0x22EB150) fallback, and fail-safe open door on death"
     );
     assert!(
         bomb_mice_script.source.contains("0xE84190")
@@ -333,8 +375,21 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
             .contains("defuseBombMouse(entry, 'died')")
             && bomb_mice_script
                 .source
-                .contains("defuseBombMouse(mEntry, 'not_alive')"),
-        "TS_BombMice must defuse without exploding when killed or dead"
+                .contains("defuseBombMouse(mEntry, 'not_alive')")
+            && bomb_mice_script
+                .source
+                .contains("bombMiceMaxLifetimeSec: 90.0")
+            && bomb_mice_script
+                .source
+                .contains("bombMiceLifetimeJitterMinSec: 3.0")
+            && bomb_mice_script
+                .source
+                .contains("bombMiceLifetimeJitterMaxSec: 15.0")
+            && bomb_mice_script.source.contains("0x2555870")
+            && bomb_mice_script
+                .source
+                .contains("expireBombMouse(mEntry, wt.world, 'lifetime_expired')"),
+        "TS_BombMice must defuse without exploding when killed/dead and auto-kill without exploding at 90s (+3-15s jitter) max lifetime (0x2555870)"
     );
 
     let temp_cache: PathBuf =

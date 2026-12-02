@@ -1,0 +1,310 @@
+/* カスタムドロップダウン (nbSelect) およびフローティングポータル */
+/* 値保持専用の視覚的非表示ネイティブ select（OS ポップアップ抑止） */
+.native-select-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+/* 角切りネオブルータリズム カスタムドロップダウントリガー */
+.nb-select {
+  position: relative;
+  width: 100%;
+  filter: drop-shadow(4px 4px 0 var(--ink));
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.nb-select:hover,
+.nb-select.is-open {
+  transform: translate(-1px, -1px);
+  filter: drop-shadow(6px 6px 0 var(--pink));
+}
+
+.nb-select-shell {
+  background: var(--ink);
+  padding: 3px;
+  clip-path: polygon(
+    0 0,
+    calc(100% - 13px) 0,
+    100% 13px,
+    100% 100%,
+    9px 100%,
+    0 calc(100% - 9px)
+  );
+}
+
+.nb-select-trigger {
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px 5px 11px;
+  border: 0;
+  background-color: #ffffff;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  outline: none;
+  clip-path: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    7px 100%,
+    0 calc(100% - 7px)
+  );
+  transition: background-color 0.12s ease;
+}
+
+.nb-select.is-open .nb-select-trigger,
+.nb-select-trigger:focus-visible {
+  background-color: #fffde2;
+}
+
+.nb-select-trigger:disabled {
+  background-color: #eceae0;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.nb-select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nb-select-chevron {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  background-color: var(--ink);
+  color: var(--yellow);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.nb-select.is-open .nb-select-chevron {
+  background-color: var(--pink);
+  color: #ffffff;
+}
+
+.nb-select-chevron svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  transition: transform 0.16s ease;
+}
+
+.nb-select.is-open .nb-select-chevron svg {
+  transform: rotate(180deg);
+}
+
+/* body 直下へマウントする有界カスタムドロップダウンポータル */
+.nb-portal-wrap {
+  position: fixed;
+  z-index: 2200;
+  display: none;
+  filter: drop-shadow(7px 7px 0 var(--ink)) drop-shadow(4px 4px 0 var(--cyan));
+}
+
+.nb-portal-wrap.is-open {
+  display: block;
+  animation: nbPortalSnap 0.13s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes nbPortalSnap {
+  0% { opacity: 0; transform: translateY(-5px) scaleY(0.96); }
+  100% { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+
+.nb-portal-border {
+  background: var(--ink);
+  padding: 3.5px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 15px),
+    calc(100% - 15px) 100%,
+    0 100%
+  );
+}
+
+.nb-portal-menu {
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0 100%
+  );
+}
+
+.nb-portal-search {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  background: var(--ink);
+  border-bottom: 3px solid var(--ink);
+}
+
+.nb-portal-search.is-visible {
+  display: flex;
+}
+
+.nb-portal-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 9px;
+  border: 2px solid var(--cyan);
+  border-radius: 0;
+  background: #ffffff;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 800;
+  outline: none;
+}
+
+.nb-portal-search-input:focus {
+  border-color: var(--yellow);
+  background: #fffde2;
+}
+
+.nb-portal-count {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 7px;
+  background: var(--cyan);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.nb-portal-clear {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: var(--pink);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+
+.nb-portal-clear.is-visible {
+  display: inline-flex;
+}
+
+.nb-portal-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: 142px;
+}
+
+.nb-portal-list::-webkit-scrollbar {
+  width: 10px;
+}
+
+.nb-portal-list::-webkit-scrollbar-track {
+  background: #eceae0;
+  border-left: 2px solid var(--ink);
+}
+
+.nb-portal-list::-webkit-scrollbar-thumb {
+  background: var(--ink);
+}
+
+.nb-portal-option {
+  padding: 8px 12px;
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  border: 2px solid transparent;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  transition: background-color 0.08s ease, transform 0.08s ease;
+}
+
+.nb-portal-option:last-child {
+  margin-bottom: 0;
+}
+
+.nb-portal-option:hover,
+.nb-portal-option.is-active {
+  background-color: var(--cyan);
+  border-color: var(--ink);
+  transform: translateX(3px);
+}
+
+.nb-portal-option.is-selected {
+  background-color: var(--yellow);
+  border-color: var(--ink);
+  font-weight: 900;
+}
+
+.nb-portal-option.is-selected:hover,
+.nb-portal-option.is-selected.is-active {
+  background-color: var(--lime);
+}
+
+.nb-opt-mark {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  background: transparent;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.nb-portal-option.is-selected .nb-opt-mark {
+  background: var(--ink);
+}
+
+.nb-portal-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+}

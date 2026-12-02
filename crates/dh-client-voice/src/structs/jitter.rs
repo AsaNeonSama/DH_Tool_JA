@@ -41,8 +41,8 @@ pub struct JitterStats {
     pub overflow_drops: u64,
 }
 
-/// Per-speaker adaptive jitter buffer (`40 ms..=120 ms`) with sequence-wrap handling,
-/// 1-packet Opus In-Band FEC lookahead, and bounded `<= 3`-frame PLC fade-out.
+/// Per-speaker adaptive jitter buffer (`60 ms..=160 ms`) with sequence-wrap handling,
+/// 1-packet Opus In-Band FEC lookahead, mid-talkspurt expand, and bounded `<= 5`-frame PLC fade-out.
 #[derive(Debug, Clone)]
 pub struct SpeakerJitterBuffer {
     /// Reorder queue sorted by ascending wrapping 16-bit sequence number.
@@ -51,10 +51,12 @@ pub struct SpeakerJitterBuffer {
     pub(crate) in_talkspurt: bool,
     /// Next expected 16-bit sequence number to emit during an active talkspurt.
     pub(crate) next_seq: u16,
-    /// Current adaptive pre-roll target depth in `20 ms` frames (`2..=6`).
+    /// Current adaptive pre-roll target depth in `20 ms` frames (`3..=8`).
     pub(crate) target_frames: usize,
     /// Consecutive missing frames handled by FEC/PLC within the current gap.
     pub(crate) consecutive_loss: u32,
+    /// Whether an empty-queue PLC frame already held `next_seq` once during this gap to widen the buffer.
+    pub(crate) expanded_this_gap: bool,
     /// Consecutive clean in-order hits accumulated toward shrinking `target_frames`.
     pub(crate) stable_hits: u32,
     /// Exponentially weighted moving average of transit-time jitter in milliseconds.

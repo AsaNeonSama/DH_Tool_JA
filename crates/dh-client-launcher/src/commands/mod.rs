@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use dh_updater::consts::CLIENT_LAUNCHER_ASSET_NAME;
 use dh_updater::{
-    check_latest_official_release, download_and_verify_update, replace_executable_and_spawn,
-    DownloadedUpdateAsset, UpdateAvailableInfo, UpdateCheckResult, UpdateProgressCallback,
-    UpdateProgressEvent, UpdateProgressStage,
+    check_available_releases, download_and_verify_update, replace_executable_and_spawn,
+    resolve_selected_update_candidate, DownloadedUpdateAsset, UpdateCandidateInfo, UpdateChannel,
+    UpdateCheckResult, UpdateProgressCallback, UpdateProgressEvent, UpdateProgressStage,
 };
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -503,31 +503,33 @@ pub async fn open_pak_mods_folder(state: State<'_, AppState>) -> Result<String, 
     Ok(opened.display().to_string())
 }
 
-/// Tauri command querying GitHub for the latest official stable release of `DH_ClientLauncher.exe`.
+/// Tauri command querying GitHub for the latest official Release and Pre-Release of `DH_ClientLauncher.exe`.
 #[tauri::command]
 pub async fn check_launcher_update(
     state: State<'_, AppState>,
 ) -> Result<UpdateCheckResult, String> {
     let result: UpdateCheckResult = tokio::task::spawn_blocking(|| {
-        check_latest_official_release(APP_VERSION, CLIENT_LAUNCHER_ASSET_NAME)
+        check_available_releases(APP_VERSION, CLIENT_LAUNCHER_ASSET_NAME)
     })
     .await
     .map_err(|err: tokio::task::JoinError| format!("更新確認タスクが中断されました: {err}"))??;
 
     {
-        let mut pending: std::sync::MutexGuard<'_, Option<UpdateAvailableInfo>> =
+        let mut pending: std::sync::MutexGuard<'_, Option<UpdateCheckResult>> =
             lock_mutex_recover(&state.inner().pending_update);
-        (*pending).clone_from(&result.update);
+        *pending = Some(result.clone());
     }
     Ok(result)
 }
 
 /// Tauri command downloading, verifying (SHA-256 + x64 PE), atomically replacing, and relaunching
-/// `DH_ClientLauncher.exe` from the previously checked official GitHub Release.
+/// `DH_ClientLauncher.exe` from the user-selected channel of the previously checked GitHub Releases.
 #[tauri::command]
 pub async fn apply_launcher_update(
     app: AppHandle,
     state: State<'_, AppState>,
+    channel: UpdateChannel,
+    target_tag: Option<String>,
 ) -> Result<(), String> {
     let inner: &AppState = state.inner();
     if lock_mutex_recover(&inner.tracked).launching {
@@ -540,9 +542,14 @@ pub async fn apply_launcher_update(
         );
     }
 
-    let update_info: UpdateAvailableInfo = lock_mutex_recover(&inner.pending_update)
-        .clone()
-        .ok_or_else(|| "更新情報が見つかりません。先に更新確認を実行してください。".to_string())?;
+    let update_info: UpdateCandidateInfo = {
+        let cached_guard: std::sync::MutexGuard<'_, Option<UpdateCheckResult>> =
+            lock_mutex_recover(&inner.pending_update);
+        let cached: &UpdateCheckResult = cached_guard.as_ref().ok_or_else(|| {
+            "更新情報が見つかりません。先に更新確認を実行してください。".to_string()
+        })?;
+        resolve_selected_update_candidate(cached, channel, target_tag.as_deref())?.clone()
+    };
 
     let cancel_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     {
@@ -567,7 +574,7 @@ pub async fn apply_launcher_update(
     });
 
     let dl_exe: PathBuf = current_exe.clone();
-    let dl_info: UpdateAvailableInfo = update_info.clone();
+    let dl_info: UpdateCandidateInfo = update_info.clone();
     let dl_cancel: Arc<AtomicBool> = Arc::clone(&cancel_flag);
     let dl_cb: UpdateProgressCallback = Arc::clone(&on_progress);
 
@@ -642,6 +649,11 @@ pub async fn apply_launcher_update(
         return Err(err);
     }
 
+    let channel_label: &str = match update_info.channel {
+        UpdateChannel::Release => "正式リリース",
+        UpdateChannel::Prerelease => "プレリリース",
+    };
+
     record_and_emit_log(
         &app,
         &inner.logs,
@@ -650,8 +662,8 @@ pub async fn apply_launcher_update(
             CATEGORY_SYS,
             "updater",
             format!(
-                "DH_ClientLauncher を v{} へ更新しました。再起動します...",
-                update_info.latest_version
+                "DH_ClientLauncher を {channel_label} ({}) へ更新しました。再起動します...",
+                update_info.tag_name
             ),
         ),
     );
@@ -664,8 +676,8 @@ pub async fn apply_launcher_update(
             percent: Some(100),
             speed_bps: 0,
             message: format!(
-                "v{} への更新が完了しました。ランチャーを再起動しています...",
-                update_info.latest_version
+                "{} ({channel_label}) への更新が完了しました。ランチャーを再起動しています...",
+                update_info.tag_name
             ),
         },
     );

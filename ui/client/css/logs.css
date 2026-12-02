@@ -1,0 +1,166 @@
+/* 実行ログパネル（ツールバー・フィルター・スクロールバー・ログ行） */
+
+/* 右カラムの全高ダーク実行ログパネル（左カードと上下端を厳密一致） */
+.log-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 3px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  background-color: var(--ink);
+  color: #f4f4f8;
+  overflow: hidden;
+}
+
+.log-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  background: var(--ink-soft);
+  border-bottom: 2px solid #2b2b3d;
+}
+
+.log-filters {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.filter-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border: 1.5px solid #44445a;
+  background: var(--ink);
+  color: #d6d6e6;
+  cursor: pointer;
+}
+
+.filter-chip.is-active {
+  background: var(--cyan);
+  color: var(--ink);
+  border-color: var(--cyan);
+}
+
+.log-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.autoscroll-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #e6e6f2;
+  cursor: pointer;
+  user-select: none;
+}
+
+.log-feed {
+  flex: 1;
+  min-height: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.log-feed::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.launcher-card-body::-webkit-scrollbar {
+  width: 9px;
+}
+
+.log-feed::-webkit-scrollbar-track {
+  background: #14141d;
+}
+
+.log-feed::-webkit-scrollbar-thumb {
+  background: var(--cyan);
+}
+
+.log-feed::-webkit-scrollbar-corner {
+  background: #14141d;
+}
+
+.launcher-card-body::-webkit-scrollbar-track {
+  background: #eceae0;
+  border-left: 2px solid var(--ink);
+}
+
+.launcher-card-body::-webkit-scrollbar-thumb {
+  background: var(--ink);
+}
+
+.log-empty {
+  color: #8f8fa8;
+  padding: 6px 2px;
+  white-space: nowrap;
+}
+
+.log-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  width: max-content;
+  min-width: 100%;
+}
+
+.log-time {
+  color: #8989a4;
+  flex-shrink: 0;
+}
+
+.log-tag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.log-tag-info { background: var(--cyan); }
+.log-tag-ok { background: var(--green); }
+.log-tag-warn { background: var(--yellow); }
+.log-tag-err { background: var(--red); color: #ffffff; }
+
+.log-cat {
+  color: var(--yellow);
+  flex-shrink: 0;
+}
+
+.log-src {
+  color: #93b4ff;
+  flex-shrink: 0;
+}
+
+.log-msg {
+  color: #f4f4f8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.log-line.level-err .log-msg {
+  color: #ff8aa0;
+}
+
+.log-line.level-ok .log-msg {
+  color: #8cffc6;
+}

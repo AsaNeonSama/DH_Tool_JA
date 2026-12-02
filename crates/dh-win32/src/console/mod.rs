@@ -6,8 +6,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleCP, SetConsoleMode, SetConsoleOutputCP,
-    SetConsoleTitleW, CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_INPUT_HANDLE,
-    STD_OUTPUT_HANDLE,
+    SetConsoleTitleW, CONSOLE_MODE, ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_OUTPUT_HANDLE,
 };
 
 pub use clipboard::{get_clipboard_text, set_clipboard_text};
@@ -57,34 +56,4 @@ pub fn enable_virtual_terminal_output() -> Result<()> {
     // SAFETY: `h_out` is a valid console handle and `next` contains valid `CONSOLE_MODE` flags.
     unsafe { SetConsoleMode(h_out, next) }
         .map_err(|e: windows::core::Error| from_windows_err("SetConsoleMode", &e))
-}
-
-/// Returns the current `STD_INPUT_HANDLE` console mode bits, or `None` if stdin is not a console.
-#[must_use]
-pub fn get_input_mode() -> Option<u32> {
-    // SAFETY: `GetStdHandle` queries `STD_INPUT_HANDLE` without transferring ownership.
-    let h_in: HANDLE = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.ok()?;
-    if h_in.is_invalid() {
-        return None;
-    }
-    let mut mode: CONSOLE_MODE = CONSOLE_MODE::default();
-    // SAFETY: `h_in` is non-invalid and `&raw mut mode` points to initialized writable storage.
-    unsafe { GetConsoleMode(h_in, &raw mut mode) }.ok()?;
-    Some(mode.0)
-}
-
-/// Restores a previously saved `STD_INPUT_HANDLE` console mode.
-#[must_use]
-pub fn set_input_mode(mode: u32) -> bool {
-    // SAFETY: `GetStdHandle` queries `STD_INPUT_HANDLE` without transferring ownership.
-    let Ok(h_in): std::result::Result<HANDLE, windows::core::Error> =
-        (unsafe { GetStdHandle(STD_INPUT_HANDLE) })
-    else {
-        return false;
-    };
-    if h_in.is_invalid() {
-        return false;
-    }
-    // SAFETY: `h_in` is non-invalid and `CONSOLE_MODE(mode)` passes caller-provided console flags.
-    unsafe { SetConsoleMode(h_in, CONSOLE_MODE(mode)) }.is_ok()
 }

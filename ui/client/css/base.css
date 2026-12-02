@@ -1,0 +1,80 @@
+/* 基本リセット・タイポグラフィ・アプリ外枠・トップネオンリボン */
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  font-family: var(--font-ui);
+  font-feature-settings: "palt" 1;
+  background-color: var(--ink);
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  user-select: none;
+}
+
+input,
+.log-feed {
+  user-select: text;
+}
+
+/* 画面端まで隙間なく配置するフレームレスデスクトップ外枠 (1100x720) */
+#wrapper {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 4px solid var(--ink);
+  background-color: var(--surface);
+}
+
+.neon-ribbon {
+  position: relative;
+  flex-shrink: 0;
+  height: 7px;
+  width: 100%;
+  overflow: hidden;
+  border-bottom: 3.5px solid var(--ink);
+}
+
+.neon-ribbon::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 400%;
+  height: 100%;
+  background: var(--neon-strip);
+  background-size: 50% 100%;
+  pointer-events: none;
+  animation: neonFlow 6s steps(288, end) infinite;
+}
+
+@keyframes neonFlow {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+/* ウィンドウ非アクティブまたは非表示時は無限アニメーションを停止して CPU 負荷を抑える */
+body.is-window-inactive .neon-ribbon::before,
+body.is-window-inactive .nb-cta-btn .cta-dots span,
+body.is-window-inactive .pak-loading-dots span,
+body.is-window-inactive .pak-progress-fill.is-indeterminate,
+body.is-window-inactive .pak-thumb-loader::before {
+  animation-play-state: paused;
+}

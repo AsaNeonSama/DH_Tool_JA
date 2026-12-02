@@ -1,0 +1,29 @@
+/* デザイントークン（フォント・カラー・ネオンストリップ） */
+
+:root {
+  --font-display: "Chakra Petch", "Dela Gothic One", "Zen Kaku Gothic New", "Hiragino Kaku Gothic StdN", "Yu Gothic", "Meiryo", sans-serif;
+  --font-ui: "Chakra Petch", "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+  --font-tech: "Chakra Petch", "JetBrains Mono", "Zen Kaku Gothic New", "Cascadia Mono", "Consolas", monospace;
+  --font-mono: "JetBrains Mono", "Chakra Petch", "Zen Kaku Gothic New", "Cascadia Mono", "Consolas", monospace;
+  --ink: #0b0b10;
+  --ink-soft: #1a1a24;
+  --paper: #f6f4ea;
+  --surface: #fffef8;
+  --blue: #1e6bff;
+  --cyan: #00e5ff;
+  --green: #00ff87;
+  --lime: #c8ff00;
+  --yellow: #ffe600;
+  --pink: #ff2a85;
+  --magenta: #ff00aa;
+  --red: #ff2a55;
+  --neon-strip: linear-gradient(
+    110deg,
+    #00e5ff 0%,
+    #1e6bff 20%,
+    #00ff87 40%,
+    #ffe600 60%,
+    #ff2a55 80%,
+    #ff00aa 100%
+  );
+}

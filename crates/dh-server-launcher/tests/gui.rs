@@ -365,3 +365,19 @@ fn bounds_oversized_japanese_server_and_console_log_entries_on_utf8_boundaries()
     );
     assert!(con_entry.detail.ends_with('…'));
 }
+
+#[test]
+fn embedded_server_app_version_and_pending_update_cache_support_release_and_prerelease() {
+    let version = dh_server_launcher::consts::gui::GUI_APP_VERSION;
+    let parsed = dh_updater::parse_semver(version).expect("GUI_APP_VERSION must be valid SemVer");
+    assert_eq!(parsed.normalized_string(), version);
+
+    let state = GuiAppState::initialize();
+    let snap = state.build_snapshot();
+    assert_eq!(snap.app_version, version);
+    assert!(state
+        .pending_update
+        .lock()
+        .expect("lock pending_update")
+        .is_none());
+}

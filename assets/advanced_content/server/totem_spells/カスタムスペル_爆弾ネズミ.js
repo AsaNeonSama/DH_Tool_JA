@@ -1,9 +1,10 @@
 /**
  * @file カスタムスペル「爆弾ネズミ（TS_BombMice_C）」実装パッチ。
  * バニラネズミ（BP_Prey_Rat）を召喚しつつ CDO を即座に野生ネズミ既定値へ復元し、
- * 純 JS 専用 AAIController による 4 段階 NavMesh 経路探索、45 m 以内の歩行可能 NavMesh 経路優先判定、
- * 78 度斜面踏破・2 段階垂直壁登攀（高崖対応）、3 層軍艦・舷梯登船防止ガード、
- * ゼロ CDO 改変の遅延爆発スポーン（Damage=7.5）、および接近 0.4 秒起爆（撃破・死亡時は非起爆解除）を行う。
+ * 純 JS 専用 AAIController による 4 段階 NavMesh 経路探索、30 m 以内の歩行可能 NavMesh 経路優先判定（ヒステリシス・1 秒キャッシュ・A* 予算制御付き）、
+ * 30 m（3000 UU）レンジ対応・2 リング低障害物左右迂回バイパス（足元基準レイ・ヒステリシス・3 秒失敗側記憶・予算繰延付き）、
+ * 78 度斜面踏破・実カプセル身長基準の段階的垂直登攀（<75 度傾角復帰・天面着地即終了・高崖加速対応）、3 層軍艦・舷梯登船防止ガード、
+ * ゼロ CDO 改変の遅延爆発スポーン（Damage=7.5）、接近 0.4 秒起爆（撃破・死亡時は非起爆解除）、および個体別 90 秒＋3〜15 秒ランダム揺らぎによる自然死亡処理を行う。
  * 前提: カスタムスペル_基盤.js（globalThis.__dhTotemSpells）が先に読み込まれていること。
  */
 (function () {
@@ -25,13 +26,24 @@
     var WALKABLE_RECOVER_COS_75 = Math.cos(75.0 * Math.PI / 180.0);
     var NAV_QUERY_RESULT_SUCCESS = 3;
     var MAX_GANGWAY_CACHE = 2048;
+    // ホットパスの配列再確保を避ける固定探査テーブル（足元基準比率）
+    var FORWARD_PROBE_HEIGHT_RATIOS = [0.30, 0.85];
 
-    // 爆弾ネズミ（TS_BombMice）パラメータ: 召喚ネズミ移動物理 + 純 JS 専用 NavMesh 経路探索 + 軍艦ガード
+    // 爆弾ネズミ（TS_BombMice）パラメータ: 召喚ネズミ移動物理 + 純 JS 専用 NavMesh 経路探索 + 30 m 左右迂回 + 段階的登攀 + 軍艦ガード
     var CONFIG = {
         bombMiceCooldownSec: 300.0,
         bombMiceDurationSec: 300.0,
+        // 召喚個体ごとの最大生存時間（UWorld::TimeSeconds 基準、90 秒＋個体別 3〜15 秒揺らぎで非起爆のまま自然死亡させる）
+        bombMiceMaxLifetimeSec: 90.0,
+        bombMiceLifetimeJitterMinSec: 3.0,
+        bombMiceLifetimeJitterMaxSec: 15.0,
+        bombMiceLifetimeKillDamage: 9999.0,
         bombMiceSummonRetrySec: 0.4,
         bombMiceCountByTier: { 2: 7, 3: 10, 4: 13 },
+        // 実測カプセル寸法フォールバック（BP_Prey_Rat: hh=24, H=48, R=15 / BP_HumanCharacter: hh=88）
+        bombMiceDefaultCapsuleHalfHeightUU: 24.0,
+        bombMiceDefaultCapsuleRadiusUU: 15.0,
+        bombMiceDefaultTargetHalfHeightUU: 88.0,
         bombMiceMaxHealth: 5.0,
         bombMiceSpeed: 650.0,
         bombMiceSwimSpeed: 700.0,
@@ -43,8 +55,9 @@
         bombMiceStuckSpeed: 100.0,
         bombMiceNativeStuckJumpSec: 1.2,
         bombMiceJumpZVelocity: 420.0,
-        bombMiceVaultVelZ: 510.0,
-        bombMiceVaultVelXY: 400.0,
+        // モデル身長（48 UU）基準の控えめな跳躍（頂点約 55 UU ≈ 1.15×H で過大な飛び上がりを抑止）
+        bombMiceVaultVelZ: 330.0,
+        bombMiceVaultVelXY: 360.0,
         bombMiceVaultCooldownSec: 1.1,
         bombMiceAcceptanceRadiusUU: 50.0,
         bombMiceRepathIntervalSec: 0.45,
@@ -60,32 +73,85 @@
         bombMiceStuckCheckIntervalSec: 0.65,
         bombMiceStuckMinProgressUU: 70.0,
         bombMiceWallClimbExemptDistUU: 160.0,
-        bombMiceWalkableNavMaxDistUU: 4500.0,
-        bombMiceElevatedDzUU: 95.0,
-        bombMiceElevatedMaxXyUU: 2200.0,
+        // 30 m（3000 UU）以内の完全歩行可能 NavMesh 経路優先（+300 UU ヒステリシス・1 秒キャッシュ・1 Tick 最大 1 回 A* 上限）
+        bombMiceWalkableNavMaxDistUU: 3000.0,
+        bombMiceWalkableNavHysteresisUU: 300.0,
+        bombMiceWalkableNavHysteresisTtlSec: 4.0,
+        bombMiceNavQueryFastRejectMarginUU: 600.0,
+        bombMiceMaxNavQueriesPerTick: 1,
+        bombMiceNavCacheTtlSec: 1.0,
+        bombMiceNavCacheInvalidateMoveUU: 250.0,
+        // 30 m（3000 UU）レンジ対応・2 リング低障害物左右迂回バイパス設定（Gold 6133 2C4G 向け厳格予算: 1 Tick 最大 12 レイ）
+        bombMiceLateralMaxRangeUU: 3000.0,
+        bombMiceMaxLateralTracesPerTick: 12,
+        bombMiceLateralMinBudgetToStart: 9,
+        bombMiceLateralMaxProbeTraces: 12,
+        bombMiceLateralMaxPawnRetriesPerProbe: 2,
+        bombMiceLateralBudgetDeferSec: 0.01,
+        bombMiceLateralMaxBudgetDefers: 14,
+        bombMiceLowSpeedThresholdUU: 115.0,
+        bombMiceLowSpeedTriggerSec: 0.30,
+        bombMiceLowSpeedCheckIntervalSec: 0.15,
+        bombMiceLateralForwardProbeDistUU: 140.0,
+        bombMiceLateralHighCheckDistUU: 160.0,
+        bombMiceLateralRing1OffsetUU: 95.0,
+        bombMiceLateralRing2OffsetUU: 215.0,
+        bombMiceLateralMinSideClearUU: 65.0,
+        bombMiceLateralShoulderFwdDistUU: 240.0,
+        bombMiceLateralMinShoulderClearUU: 125.0,
+        bombMiceLateralGroundDropMaxUU: 160.0,
+        bombMiceLateralHysteresisBonusUU: 130.0,
+        bombMiceLateralSideMemorySec: 3.5,
+        bombMiceLateralFailSideMemorySec: 3.0,
+        bombMiceLateralFailSidePenaltyUU: 220.0,
+        bombMiceLateralPhase1MaxSec: 0.65,
+        bombMiceLateralTtlSec: 1.25,
+        bombMiceLateralStallCheckSec: 0.40,
+        bombMiceLateralStallMinMoveUU: 35.0,
+        bombMiceLateralWpAcceptUU: 55.0,
+        bombMiceLateralCooldownSec: 0.55,
+        bombMiceLateralProbeCooldownSec: 0.55,
+        bombMiceLateralFailCooldownSec: 1.80,
+        bombMiceLateralMaxConsecutiveFails: 2,
+        bombMiceLateralTallCliffFootDzUU: 180.0,
+        // 足元基準高度差（footDz）閾値およびモデル身長基準の段階的登攀設定（Gold 6133 2C4G: 1 Tick 最大 4 検査）
+        bombMiceElevatedFootDzUU: 85.0,
+        bombMiceElevatedMaxXyUU: 3000.0,
         bombMiceCloseWallXyUU: 900.0,
         bombMiceMinCloseProgressUU: 90.0,
         bombMiceMinZProgressUU: 45.0,
+        bombMiceMaxClimbChecksPerTick: 4,
         bombMiceClimbFlySpeed: 900.0,
-        bombMiceClimbVelZ: 520.0,
-        bombMiceClimbVelXY: 230.0,
-        bombMiceClimbBackoffVelXY: 220.0,
-        bombMiceClimbBackoffVelZ: 280.0,
-        bombMiceClimbBackoffSec: 0.30,
+        bombMiceClimbSegHeightRatio: 0.85,
+        bombMiceClimbLipHalfSegRatio: 0.45,
+        bombMiceClimbTallSegRatio: 1.50,
+        bombMiceClimbVelZInitial: 220.0,
+        bombMiceClimbVelZCliff: 420.0,
+        bombMiceClimbVelXY: 210.0,
+        bombMiceClimbApproachVelXY: 260.0,
+        bombMiceClimbPreProbeElevatedMaxDistUU: 420.0,
+        bombMiceClimbRimAbortMarginMinUU: 95.0,
+        bombMiceClimbRimAbortMarginHeightMult: 1.25,
+        bombMiceClimbBackoffVelXY: 190.0,
+        bombMiceClimbBackoffVelZ: 210.0,
+        bombMiceClimbBackoffSec: 0.24,
         bombMiceClimbNoZMaxCount: 6,
-        bombMiceCrestVelXY: 520.0,
+        bombMiceClimbTallCheckIntervalSec: 0.22,
+        bombMiceCrestVelXY: 380.0,
         bombMiceCrestVelZ: -40.0,
-        bombMiceCrestDurationSec: 0.42,
-        bombMiceClimbTopMarginUU: 35.0,
-        bombMiceClimbMinClearanceUU: 150.0,
+        bombMiceCrestDurationSec: 0.32,
+        bombMiceCrestTouchdownDelaySec: 0.08,
+        bombMiceCrestTouchdownIntervalSec: 0.08,
+        bombMiceCrestTouchdownFloorDistUU: 18.0,
         bombMiceClimbMaxDurationSec: 18.0,
         bombMiceClimbMaxZGainUU: 6500.0,
         bombMiceClimbCooldownSec: 0.85,
-        bombMiceSlopeRecoverGraceSec: 0.30,
-        bombMiceSlopeRecoverMinZGainUU: 35.0,
-        bombMiceSlopeCheckIntervalSec: 0.12,
-        bombMiceSlopeRecoverMaxFloorDistUU: 38.0,
-        bombMiceSlopeRecoverHitsNeeded: 2,
+        // 密閉建物・塔外壁登攀抑止（汎用幾何＋NavMesh 判定: ターゲット頭上外壁・下向き天井・4.5 秒バックオフ）
+        bombMiceEnclosedWallAboveTargetZUU: 90.0,
+        bombMiceEnclosedCeilingCheckZUU: 320.0,
+        bombMiceEnclosedSameWallSlackUU: 220.0,
+        bombMiceEnclosedClimbBackoffSec: 4.5,
+        bombMiceClimbFlatObstacleMaxZUU: 150.0,
         shipBroadphaseRadiusUU: 3600.0,
         shipObbMinX: -2580.0,
         shipObbMaxX: 2060.0,
@@ -133,6 +199,7 @@
         FCollisionQueryParams_AddIgnoredActor: 0x23CA2D0,
         UWorld_LineTraceSingleByChannel: 0x2400340,
         IDH_AITarget_Execute_IsAITargetable: 0xE9AC00,
+        UGameplayStatics_ApplyDamage: 0x2555870,
         UGameplayStatics_BeginDeferredActorSpawnFromClass: 0x25570C0,
         UGameplayStatics_FinishSpawningActor: 0x255FCF0,
         UWorld_DestroyActor: 0x2616240
@@ -150,7 +217,10 @@
         UStaticMeshComponent_StaticMesh: 0x488,
 
         ACharacter_CharacterMovement: 0x288,
+        ACharacter_CapsuleComponent: 0x290,
         ACharacter_BasedMovement: 0x298,
+        UCapsuleComponent_CapsuleHalfHeight: 0x468,
+        UCapsuleComponent_CapsuleRadius: 0x46C,
         FHitResult_Distance: 0x0C,
         FHitResult_ImpactNormal: 0x34,
         FHitResult_Actor: 0x6C,
@@ -188,7 +258,6 @@
         ADH_Character_IdleSpeed: 0x6F0,
         ADH_Character_RunSpeed: 0x6F4,
         ADH_Character_MaximumHealth: 0x7E0,
-        ADH_Character_bShouldRun: 0x940,
         ADH_Character_CurrentHealth: 0x94C,
         ADH_Character_TeamID: 0x955,
         ADH_AnimalCharacter_StuckSpeed: 0x9B0,
@@ -218,7 +287,8 @@
         TS_CannibalAttack: '/Game/Blueprints/Game/Totems/TS_CannibalAttack.TS_CannibalAttack_C',
         BP_Prey_Rat: '/Game/Blueprints/AI/Prey/BP_Prey_Rat.BP_Prey_Rat_C',
         BP_Explosion_Gunpowder_OffShip: '/Game/Blueprints/Game/BP_Explosion_Gunpowder_OffShip.BP_Explosion_Gunpowder_OffShip_C',
-        DT_CannibalBite: '/Game/Blueprints/Game/DamageTypes/DT_CannibalBite.DT_CannibalBite_C'
+        DT_CannibalBite: '/Game/Blueprints/Game/DamageTypes/DT_CannibalBite.DT_CannibalBite_C',
+        NavQuery_NoClimb: '/Game/Blueprints/AI/NavQuery_NoClimb.NavQuery_NoClimb_C'
     };
 
     // ThrallSpells[5] 定義（クライアント BP_DreadGameInstance と一致）
@@ -262,6 +332,7 @@
     var FCollisionQueryParams_AddIgnoredActor = new NativeFunction(moduleBase.add(RVA.FCollisionQueryParams_AddIgnoredActor), 'void', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UWorld_LineTraceSingleByChannel = new NativeFunction(moduleBase.add(RVA.UWorld_LineTraceSingleByChannel), 'uint8', ['pointer', 'pointer', 'pointer', 'pointer', 'uint32', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var IDH_AITarget_Execute_IsAITargetable = new NativeFunction(moduleBase.add(RVA.IDH_AITarget_Execute_IsAITargetable), 'uint8', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
+    var UGameplayStatics_ApplyDamage = new NativeFunction(moduleBase.add(RVA.UGameplayStatics_ApplyDamage), 'float', ['pointer', 'float', 'pointer', 'pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UGameplayStatics_BeginDeferredActorSpawnFromClass = new NativeFunction(moduleBase.add(RVA.UGameplayStatics_BeginDeferredActorSpawnFromClass), 'pointer', ['pointer', 'pointer', 'pointer', 'uint8', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UGameplayStatics_FinishSpawningActor = new NativeFunction(moduleBase.add(RVA.UGameplayStatics_FinishSpawningActor), 'pointer', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UWorld_DestroyActor = new NativeFunction(moduleBase.add(RVA.UWorld_DestroyActor), 'uint8', ['pointer', 'pointer', 'uint8', 'uint8'], { abi: 'win64', exceptions: 'propagate' });
@@ -280,10 +351,7 @@
     var queryParamsBuf = Memory.alloc(0x80);
     var floorLocBuf = Memory.alloc(16);
     var floorResultBuf = Memory.alloc(0xA0);
-    var zeroHitBytes = new Array(0xA0);
-    for (var zhi = 0; zhi < 0xA0; zhi++) {
-        zeroHitBytes[zhi] = 0;
-    }
+    var zeroHitBytes = new Array(0xA0).fill(0);
 
     // UClass キャッシュ・爆弾ネズミ管理テーブル・軍艦キャッシュ
     var cachedClasses = {
@@ -291,7 +359,9 @@
         bpExplosion: ptr(0),
         dtCannibalBite: ptr(0),
         aiController: ptr(0),
-        warship: ptr(0)
+        warship: ptr(0),
+        navQueryNoClimb: ptr(0),
+        navQueryNoClimbTried: false
     };
 
     var activeBombMiceSpells = new Map();
@@ -304,6 +374,11 @@
     var pendingBombMouseDetonations = [];
     var pendingDestroyControllers = [];
     var gangwayCache = new Map();
+    // Gold 6133 2C4G サーバー向け: 1 Tick あたりの左右探査レイ・段階的登攀検査・NavMesh A* 予算とパック分散カウンタ
+    var tickLateralTracesRemaining = CONFIG.bombMiceMaxLateralTracesPerTick;
+    var tickClimbChecksRemaining = CONFIG.bombMiceMaxClimbChecksPerTick;
+    var tickNavQueriesRemaining = CONFIG.bombMiceMaxNavQueriesPerTick;
+    var ratSpawnCounter = 0;
     var shipCache = {
         warship: ptr(0),
         valid: false,
@@ -363,6 +438,33 @@
             cachedClasses.dtCannibalBite = core.loadVanillaClass(VANILLA_PATHS.DT_CannibalBite);
         }
         return cachedClasses.dtCannibalBite;
+    }
+
+    /**
+     * NavArea_Climb（氷壁・梯子用 NavLink_Climb）を除外する NavQuery_NoClimb_C を遅延取得してキャッシュする。
+     * 氷壁上の登攀リンクを「歩行可能な 30 m 以内経路」と誤認する不具合を防ぐ。
+     * @returns {NativePointer} UNavQuery_NoClimb_C ポインタ（取得不可時は NULL）。
+     */
+    function getNoClimbNavFilterClass() {
+        if (!cachedClasses.navQueryNoClimb.isNull()) {
+            if (!core.isPendingKill(cachedClasses.navQueryNoClimb)) {
+                return cachedClasses.navQueryNoClimb;
+            }
+            cachedClasses.navQueryNoClimb = ptr(0);
+            cachedClasses.navQueryNoClimbTried = false;
+        }
+        if (cachedClasses.navQueryNoClimbTried) {
+            return ptr(0);
+        }
+        cachedClasses.navQueryNoClimbTried = true;
+        try {
+            var cls = core.loadVanillaClass(VANILLA_PATHS.NavQuery_NoClimb);
+            if (cls && !cls.isNull() && !core.isPendingKill(cls)) {
+                cachedClasses.navQueryNoClimb = cls;
+                return cls;
+            }
+        } catch (e) {}
+        return ptr(0);
     }
 
     /**
@@ -638,7 +740,7 @@
     }
 
     /**
-     * ECC_Pawn チャンネルで単一レイキャストを実行し、衝突有無・軍艦判定・距離・法線 Z を返す。
+     * ECC_Pawn チャンネルで単一レイキャストを実行し、衝突有無・軍艦/ポーン判定・距離・法線を返す。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {NativePointer} ignoreA - 除外アクター 1。
      * @param {NativePointer} ignoreB - 除外アクター 2。
@@ -648,9 +750,11 @@
      * @param {number} ex - 終点 X。
      * @param {number} ey - 終点 Y。
      * @param {number} ez - 終点 Z。
-     * @returns {{hit: boolean, isShip: boolean, dist: number, normZ: number}} レイキャスト結果。
+     * @param {NativePointer} [ignoreC] - 追加除外アクター 3（省略可、TInlineAllocator<8> 範囲内）。
+     * @param {NativePointer} [ignoreD] - 追加除外アクター 4（省略可、TInlineAllocator<8> 範囲内）。
+     * @returns {{hit: boolean, startPenetrating: boolean, isShip: boolean, isPawn: boolean, hitActor: NativePointer, dist: number, normX: number, normY: number, normZ: number}} レイキャスト結果。
      */
-    function traceSinglePawnRay(worldPtr, ignoreA, ignoreB, sx, sy, sz, ex, ey, ez) {
+    function traceSinglePawnRay(worldPtr, ignoreA, ignoreB, sx, sy, sz, ex, ey, ez, ignoreC, ignoreD) {
         try {
             traceStartBuf.writeFloat(sx);
             traceStartBuf.add(4).writeFloat(sy);
@@ -664,6 +768,12 @@
             if (ignoreB && !ignoreB.isNull() && !core.isPendingKill(ignoreB)) {
                 FCollisionQueryParams_AddIgnoredActor(queryParamsBuf, ignoreB);
             }
+            if (ignoreC && !ignoreC.isNull() && !core.isPendingKill(ignoreC)) {
+                FCollisionQueryParams_AddIgnoredActor(queryParamsBuf, ignoreC);
+            }
+            if (ignoreD && !ignoreD.isNull() && !core.isPendingKill(ignoreD)) {
+                FCollisionQueryParams_AddIgnoredActor(queryParamsBuf, ignoreD);
+            }
             var ok = UWorld_LineTraceSingleByChannel(
                 worldPtr,
                 traceHitBuf,
@@ -673,59 +783,1085 @@
                 queryParamsBuf,
                 defaultResponseParamPtr
             );
-            if ((ok & 1) === 0 || (traceHitBuf.readU8() & 1) === 0) {
-                return { hit: false, isShip: false, dist: 99999.0, normZ: 1.0 };
+            var hitFlags = traceHitBuf.readU8();
+            if ((ok & 1) === 0 || (hitFlags & 0x01) === 0) {
+                return {
+                    hit: false,
+                    startPenetrating: false,
+                    isShip: false,
+                    isPawn: false,
+                    hitActor: ptr(0),
+                    dist: 99999.0,
+                    normX: 0.0,
+                    normY: 0.0,
+                    normZ: 1.0
+                };
             }
             var hitActor = core.resolveWeakObject(traceHitBuf.add(OFFSETS.FHitResult_Actor));
             var hitComp = core.resolveWeakObject(traceHitBuf.add(OFFSETS.FHitResult_Component));
             var dist = traceHitBuf.add(OFFSETS.FHitResult_Distance).readFloat();
+            var normX = traceHitBuf.add(OFFSETS.FHitResult_ImpactNormal).readFloat();
+            var normY = traceHitBuf.add(OFFSETS.FHitResult_ImpactNormal + 4).readFloat();
             var normZ = traceHitBuf.add(OFFSETS.FHitResult_ImpactNormal + 8).readFloat();
             return {
                 hit: true,
+                startPenetrating: (hitFlags & 0x02) !== 0,
                 isShip: isWarshipOrGangwayActor(hitActor, hitComp),
+                isPawn: !hitActor.isNull() && core.isA(hitActor, core.getPawnClass()),
+                hitActor: hitActor,
                 dist: Number.isFinite(dist) ? dist : 0.0,
+                normX: Number.isFinite(normX) ? normX : 0.0,
+                normY: Number.isFinite(normY) ? normY : 0.0,
                 normZ: Number.isFinite(normZ) ? normZ : 0.0
             };
         } catch (e) {
-            return { hit: false, isShip: false, dist: 99999.0, normZ: 1.0 };
+            return {
+                hit: false,
+                startPenetrating: false,
+                isShip: false,
+                isPawn: false,
+                hitActor: ptr(0),
+                dist: 99999.0,
+                normX: 0.0,
+                normY: 0.0,
+                normZ: 1.0
+            };
         }
     }
 
     /**
-     * 爆弾ネズミの前方 3 高度へレイを飛ばし、軍艦・舷梯または 78 度以上の急壁の有無を調査する。
+     * 群れで密集する味方ネズミポーンを最大 2 体まで透過除外しつつ地形・氷壁・船体へのレイキャストを実行する。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
-     * @param {NativePointer} ratPtr - 爆弾ネズミポインタ。
+     * @param {NativePointer} selfRat - 発射元ネズミポインタ。
+     * @param {NativePointer} targetPtr - ターゲットポインタ。
+     * @param {number} sx - 始点 X。
+     * @param {number} sy - 始点 Y。
+     * @param {number} sz - 始点 Z。
+     * @param {number} ex - 終点 X。
+     * @param {number} ey - 終点 Y。
+     * @param {number} ez - 終点 Z。
+     * @returns {{hit: boolean, startPenetrating: boolean, isShip: boolean, isPawn: boolean, hitActor: NativePointer, dist: number, normX: number, normY: number, normZ: number}} レイキャスト結果。
+     */
+    function traceWallRayIgnorePawns(worldPtr, selfRat, targetPtr, sx, sy, sz, ex, ey, ez) {
+        var r = traceSinglePawnRay(worldPtr, selfRat, targetPtr, sx, sy, sz, ex, ey, ez);
+        if (r.hit && r.isPawn && !r.hitActor.isNull()) {
+            var pawn1 = r.hitActor;
+            r = traceSinglePawnRay(worldPtr, selfRat, targetPtr, sx, sy, sz, ex, ey, ez, pawn1);
+            if (r.hit && r.isPawn && !r.hitActor.isNull() && !r.hitActor.equals(pawn1)) {
+                r = traceSinglePawnRay(worldPtr, selfRat, targetPtr, sx, sy, sz, ex, ey, ez, pawn1, r.hitActor);
+            }
+        }
+        return r;
+    }
+
+    /**
+     * ACharacter の CapsuleComponent（+0x290）から実スケールの半高・全高・半径を読み取る。
+     * 取得失敗時や異常値時は検証済みのフォールバック寸法を返す。
+     * @param {NativePointer} actorPtr - 対象 ACharacter ポインタ。
+     * @param {number} fallbackHalfHeight - 半高フォールバック値（UU）。
+     * @param {number} fallbackRadius - 半径フォールバック値（UU）。
+     * @returns {{halfHeight: number, fullHeight: number, radius: number}} 実カプセル寸法。
+     */
+    function readActorCapsuleMetrics(actorPtr, fallbackHalfHeight, fallbackRadius) {
+        var hh = fallbackHalfHeight;
+        var rad = fallbackRadius;
+        if (actorPtr && !actorPtr.isNull() && !core.isPendingKill(actorPtr)) {
+            try {
+                var capComp = actorPtr.add(OFFSETS.ACharacter_CapsuleComponent).readPointer();
+                if (capComp && !capComp.isNull() && !core.isPendingKill(capComp)) {
+                    var rawHH = capComp.add(OFFSETS.UCapsuleComponent_CapsuleHalfHeight).readFloat();
+                    var rawR = capComp.add(OFFSETS.UCapsuleComponent_CapsuleRadius).readFloat();
+                    var sx = Math.abs(capComp.add(OFFSETS.USceneComponent_ComponentToWorldScale).readFloat());
+                    var sy = Math.abs(capComp.add(OFFSETS.USceneComponent_ComponentToWorldScale + 4).readFloat());
+                    var sz = Math.abs(capComp.add(OFFSETS.USceneComponent_ComponentToWorldScale + 8).readFloat());
+                    var scaleZ = (Number.isFinite(sz) && sz >= 0.2 && sz <= 5.0) ? sz : 1.0;
+                    var scaleXY = (Number.isFinite(sx) && Number.isFinite(sy) && Math.max(sx, sy) >= 0.2 && Math.max(sx, sy) <= 5.0)
+                        ? Math.max(sx, sy)
+                        : 1.0;
+                    if (Number.isFinite(rawHH) && rawHH >= 8.0 && rawHH <= 250.0) {
+                        hh = rawHH * scaleZ;
+                    }
+                    if (Number.isFinite(rawR) && rawR >= 5.0 && rawR <= 150.0) {
+                        rad = rawR * scaleXY;
+                    }
+                }
+            } catch (e) {}
+        }
+        return {
+            halfHeight: hh,
+            fullHeight: hh * 2.0,
+            radius: rad
+        };
+    }
+
+    /**
+     * 爆弾ネズミの足元基準 2 高度（脛 0.30×H・頭部 0.85×H）および必要時の上部崖面へ前方レイを飛ばし、軍艦・急壁の有無を調査する。
+     * 密集する味方ネズミポーンを最大 2 体まで透過除外して地形・氷壁・船体を正確に判定する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {NativePointer} targetPtr - 除外ターゲットポインタ。
      * @param {{x: number, y: number, z: number}|null} fromLoc - 基準座標。
      * @param {number} ux - 前方単位ベクトル X。
      * @param {number} uy - 前方単位ベクトル Y。
-     * @param {number} maxDist - 探索距離（UU）。
-     * @returns {{hitAny: boolean, hitShip: boolean, hitSteepWall: boolean}} 前方探査結果。
+     * @param {number} [maxDistOverride] - 探索距離上書き（省略時はモデル寸法基準）。
+     * @param {boolean} [allowUpperCheck] - 脛・頭が雪の裾斜面・張り出し下で急壁を捉えない場合に上部崖面レイ 1 本を追加するか。
+     * @param {number} [maxUpperDz] - 上部崖面レイの最大相対高度（UU）。
+     * @returns {{hitShip: boolean, hitSteepWall: boolean, shinSteep: boolean, shinDist: number, headSteep: boolean, headDist: number, headAny: boolean, upperSteep: boolean, minWallDist: number}} 前方壁面探査結果。
      */
-    function probeBombMouseForwardWall(worldPtr, ratPtr, targetPtr, fromLoc, ux, uy, maxDist) {
-        var res = { hitAny: false, hitShip: false, hitSteepWall: false };
-        if (!worldPtr || worldPtr.isNull() || !fromLoc) {
+    function probeBombMouseSegmentWall(worldPtr, mEntry, targetPtr, fromLoc, ux, uy, maxDistOverride, allowUpperCheck, maxUpperDz) {
+        var res = {
+            hitShip: false,
+            hitSteepWall: false,
+            shinSteep: false,
+            shinDist: 99999.0,
+            headSteep: false,
+            headDist: 99999.0,
+            headAny: false,
+            upperSteep: false,
+            minWallDist: 99999.0
+        };
+        if (!worldPtr || worldPtr.isNull() || !mEntry || !fromLoc) {
             return res;
         }
-        var heights = [15.0, 55.0, 95.0];
-        for (var i = 0; i < heights.length; i++) {
-            var z = fromLoc.z + heights[i];
-            var r = traceSinglePawnRay(
-                worldPtr, ratPtr, targetPtr,
+        var hh = mEntry.capsuleHalfHeight || CONFIG.bombMiceDefaultCapsuleHalfHeightUU;
+        var fullH = mEntry.capsuleHeight || (hh * 2.0);
+        var rad = mEntry.capsuleRadius || CONFIG.bombMiceDefaultCapsuleRadiusUU;
+        var footZ = fromLoc.z - hh;
+        var maxDist = (typeof maxDistOverride === 'number' && Number.isFinite(maxDistOverride) && maxDistOverride > 0.0)
+            ? maxDistOverride
+            : (rad + Math.max(60.0, fullH * 0.90));
+
+        for (var i = 0; i < FORWARD_PROBE_HEIGHT_RATIOS.length; i++) {
+            var z = footZ + fullH * FORWARD_PROBE_HEIGHT_RATIOS[i];
+            var r = traceWallRayIgnorePawns(
+                worldPtr, mEntry.rat, targetPtr,
                 fromLoc.x, fromLoc.y, z,
                 fromLoc.x + ux * maxDist, fromLoc.y + uy * maxDist, z
             );
-            if (r.hit) {
-                res.hitAny = true;
+            if (r.hit && !r.isPawn) {
                 if (r.isShip) {
                     res.hitShip = true;
                 }
-                if (r.normZ < WALKABLE_SLOPE_COS_78) {
+                var isSteep = (r.normZ < WALKABLE_SLOPE_COS_78);
+                if (isSteep) {
                     res.hitSteepWall = true;
+                    res.minWallDist = Math.min(res.minWallDist, r.dist);
+                }
+                if (i === 0) {
+                    res.shinDist = r.dist;
+                    res.shinSteep = isSteep;
+                } else {
+                    res.headAny = true;
+                    res.headDist = r.dist;
+                    res.headSteep = isSteep;
+                }
+            }
+        }
+
+        // 雪の裾斜面（55〜77 度）や氷庇直下で脛・頭レイが急壁に届かない場合、上部崖面を 1 レイ確認
+        if (!res.hitShip && allowUpperCheck && !res.shinSteep && !res.headSteep) {
+            var upperCap = (typeof maxUpperDz === 'number' && Number.isFinite(maxUpperDz) && maxUpperDz > 0.0)
+                ? maxUpperDz
+                : Math.max(150.0, fullH * 2.8);
+            var upperOffset = Math.min(upperCap, Math.max(150.0, fullH * 2.8));
+            if (upperOffset > fullH * 0.85 + 20.0) {
+                var zUpper = footZ + upperOffset;
+                var rUpper = traceWallRayIgnorePawns(
+                    worldPtr, mEntry.rat, targetPtr,
+                    fromLoc.x, fromLoc.y, zUpper,
+                    fromLoc.x + ux * maxDist, fromLoc.y + uy * maxDist, zUpper
+                );
+                if (rUpper.hit && !rUpper.isPawn) {
+                    if (rUpper.isShip) {
+                        res.hitShip = true;
+                    } else if (rUpper.normZ < WALKABLE_SLOPE_COS_78) {
+                        res.hitSteepWall = true;
+                        res.upperSteep = true;
+                        res.minWallDist = Math.min(res.minWallDist, rUpper.dist);
+                    }
                 }
             }
         }
         return res;
+    }
+
+    /**
+     * 離陸前の氷壁・高崖検証を実行する。
+     * 高所ターゲット時は NavMesh 境界後退（150〜380 UU）・雪の裾斜面（55〜77 度）・氷庇に対応するため
+     * 最大 420 UU レンジで脛・頭・上部水平・斜め上向きレイを段階評価し、平地空地での誤飛行を抑止する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {NativePointer} targetPtr - 除外ターゲットポインタ。
+     * @param {{x: number, y: number, z: number}} ratLoc - 爆弾ネズミの座標。
+     * @param {number} ux - 目標方向単位ベクトル X。
+     * @param {number} uy - 目標方向単位ベクトル Y。
+     * @param {number} distXY - 目標までの水平距離（UU）。
+     * @param {number} footDz - 足元基準の高度差（targetFootZ - ratFootZ）。
+     * @returns {Object} 離陸前壁面検証結果。
+     */
+    function probeBombMouseWallForEntry(worldPtr, mEntry, targetPtr, ratLoc, ux, uy, distXY, footDz) {
+        var hh = mEntry.capsuleHalfHeight || CONFIG.bombMiceDefaultCapsuleHalfHeightUU;
+        var fullH = mEntry.capsuleHeight || (hh * 2.0);
+        var rad = mEntry.capsuleRadius || CONFIG.bombMiceDefaultCapsuleRadiusUU;
+        var elevatedThresh = Math.max(CONFIG.bombMiceElevatedFootDzUU, fullH * 1.75);
+        var isElevated = (footDz >= elevatedThresh);
+        var normalDist = rad + Math.max(60.0, fullH * 0.90);
+        var preProbeDist = isElevated
+            ? Math.min(distXY, Math.max(normalDist, CONFIG.bombMiceClimbPreProbeElevatedMaxDistUU))
+            : normalDist;
+        var wall = probeBombMouseSegmentWall(
+            worldPtr, mEntry, targetPtr, ratLoc, ux, uy,
+            preProbeDist,
+            isElevated,
+            isElevated ? Math.max(150.0, footDz * 0.65) : 0.0
+        );
+        if (wall.hitShip || wall.hitSteepWall || !isElevated || footDz < CONFIG.bombMiceLateralTallCliffFootDzUU) {
+            return wall;
+        }
+        // 大規模な雪の裾斜面奥の垂直氷壁を斜め上向きレイ 1 本で補完検知
+        var footZ = ratLoc.z - hh;
+        var diagStartZ = footZ + fullH * 0.85;
+        var diagEndZ = footZ + Math.min(footDz * 0.85, Math.max(260.0, fullH * 4.5));
+        var rDiag = traceWallRayIgnorePawns(
+            worldPtr, mEntry.rat, targetPtr,
+            ratLoc.x, ratLoc.y, diagStartZ,
+            ratLoc.x + ux * preProbeDist, ratLoc.y + uy * preProbeDist, diagEndZ
+        );
+        if (rDiag.hit && !rDiag.isPawn) {
+            if (rDiag.isShip) {
+                wall.hitShip = true;
+            } else if (rDiag.normZ < WALKABLE_SLOPE_COS_78) {
+                wall.hitSteepWall = true;
+                wall.upperSteep = true;
+                wall.minWallDist = Math.min(wall.minWallDist, rDiag.dist);
+            }
+        }
+        return wall;
+    }
+
+    /**
+     * RootComponent のクォータニオンからアクターの水平前方単位ベクトル（XY）を直接算出する。
+     * @param {NativePointer} actorPtr - 対象 AActor ポインタ。
+     * @returns {{x: number, y: number}|null} 正規化済みの前方 XY ベクトル（取得不可時は null）。
+     */
+    function readActorForwardXY(actorPtr) {
+        if (!actorPtr || actorPtr.isNull() || core.isPendingKill(actorPtr)) {
+            return null;
+        }
+        try {
+            var root = actorPtr.add(BASE_OFFSETS.AActor_RootComponent).readPointer();
+            if (root.isNull() || core.isPendingKill(root)) {
+                return null;
+            }
+            var qx = root.add(OFFSETS.USceneComponent_ComponentToWorldQuat).readFloat();
+            var qy = root.add(OFFSETS.USceneComponent_ComponentToWorldQuat + 4).readFloat();
+            var qz = root.add(OFFSETS.USceneComponent_ComponentToWorldQuat + 8).readFloat();
+            var qw = root.add(OFFSETS.USceneComponent_ComponentToWorldQuat + 12).readFloat();
+            if (!Number.isFinite(qx) || !Number.isFinite(qy) || !Number.isFinite(qz) || !Number.isFinite(qw)) {
+                return null;
+            }
+            var fx = 1.0 - 2.0 * (qy * qy + qz * qz);
+            var fy = 2.0 * (qx * qy + qw * qz);
+            var len = Math.sqrt(fx * fx + fy * fy);
+            if (!Number.isFinite(len) || len <= 0.05) {
+                return null;
+            }
+            return { x: fx / len, y: fy / len };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * 障害物探査に用いる前方単位ベクトル（XY）を決定する。
+     * NavMesh 経路に沿って曲がっている最中は個体向きを、通常追尾・部分経路時は目標方向を採用する。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {{x: number, y: number, z: number}} ratLoc - 爆弾ネズミの座標。
+     * @param {{x: number, y: number, z: number}} targetLoc - ターゲットの座標。
+     * @param {number} moveStatus - AAIController::GetMoveStatus 戻り値。
+     * @param {boolean} partialPath - 部分経路フラグ。
+     * @returns {{ux: number, uy: number, distXY: number}|null} 前方単位ベクトルと目標水平距離。
+     */
+    function computeLateralProbeHeading(mEntry, ratLoc, targetLoc, moveStatus, partialPath) {
+        var dx = targetLoc.x - ratLoc.x;
+        var dy = targetLoc.y - ratLoc.y;
+        var distXY = Math.sqrt(dx * dx + dy * dy);
+        if (!Number.isFinite(distXY) || distXY <= 1.0) {
+            return null;
+        }
+        var ux = dx / distXY;
+        var uy = dy / distXY;
+        if (moveStatus === 3 && !partialPath && mEntry.lastMoveTier === 1) {
+            var actorFwd = readActorForwardXY(mEntry.rat);
+            if (actorFwd && (actorFwd.x * ux + actorFwd.y * uy) < 0.60) {
+                ux = actorFwd.x;
+                uy = actorFwd.y;
+            }
+        }
+        return { ux: ux, uy: uy, distXY: distXY };
+    }
+
+    /**
+     * 指定側（-1: 左, +1: 右）の側方クリアランスと前方抜けを評価し、迂回候補（接地検証前）を返す。
+     * 歩行可能な上り斜面は壁扱いせず傾斜路として受理し、軍艦 OBB・舷梯は即座に除外する。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {{x: number, y: number, z: number}} ratLoc - 爆弾ネズミの座標。
+     * @param {number} footZ - 足元ワールド Z（ratLoc.z - hh）。
+     * @param {number} fullH - 実カプセル全高（UU）。
+     * @param {number} rad - 実カプセル半径（UU）。
+     * @param {number} ux - 前方単位ベクトル X。
+     * @param {number} uy - 前方単位ベクトル Y。
+     * @param {number} distXY - 目標水平距離（UU）。
+     * @param {number} side - 探査側符号（-1: 左, +1: 右）。
+     * @param {number} targetOffset - 目標横オフセット距離（UU）。
+     * @param {number} startOffset - 検証済み内側横距離（Ring 1 は 0.0、Ring 2 は Ring 1 オフセット）。
+     * @param {number|null} fwdObsDist - 前方障害物までの距離（コーナー引っ掛かり時は null）。
+     * @param {number} obsNormX - 前方障害物法線 X。
+     * @param {number} obsNormY - 前方障害物法線 Y。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @param {function(number, number, number, number, number, number, boolean): Object|null} runRay - 予算管理付きレイ実行関数。
+     * @returns {Object} 評価結果（valid / latOpen / hitShip / side / wp1 / wp2 / shoulderZ / score / failedRecently / clearDist）。
+     */
+    function evaluateBombMouseLateralSide(
+        mEntry, ratLoc, footZ, fullH, rad, ux, uy, distXY,
+        side, targetOffset, startOffset, fwdObsDist, obsNormX, obsNormY, nowTimeSec, runRay
+    ) {
+        var sx = side * (-uy);
+        var sy = side * ux;
+        var zSideBase = footZ + fullH * 0.50;
+
+        var latStartX = ratLoc.x + sx * startOffset;
+        var latStartY = ratLoc.y + sy * startOffset;
+        var latEndX = ratLoc.x + sx * targetOffset;
+        var latEndY = ratLoc.y + sy * targetOffset;
+
+        if (!mEntry.startedOnShip && isPointInShipOBB({ x: latEndX, y: latEndY, z: ratLoc.z }, 55.0, 20.0)) {
+            return { valid: false, latOpen: false, hitShip: true };
+        }
+
+        var rSide = runRay(latStartX, latStartY, zSideBase, latEndX, latEndY, zSideBase, true);
+        if (rSide === null) {
+            return { valid: false, latOpen: false, hitShip: false, budgetExhausted: true };
+        }
+        if (rSide.isShip) {
+            return { valid: false, latOpen: false, hitShip: true };
+        }
+        if (rSide.startPenetrating) {
+            return { valid: false, latOpen: false, hitShip: false };
+        }
+
+        var effOffset = targetOffset;
+        var shoulderZ = zSideBase;
+        var latOpen = (!rSide.hit || rSide.isPawn);
+        if (rSide.hit && !rSide.isPawn) {
+            if (rSide.normZ >= WALKABLE_SLOPE_COS_78) {
+                // 歩行可能な上り斜面は障害物ではなく傾斜路として一段高い位置から前方を探査する
+                var slopeClear = Math.min(targetOffset, Math.max(startOffset + rSide.dist + 35.0, CONFIG.bombMiceLateralMinSideClearUU));
+                effOffset = slopeClear;
+                shoulderZ = zSideBase + Math.min(fullH * 0.85, 42.0);
+                latOpen = true;
+            } else {
+                var totalSideClear = startOffset + rSide.dist;
+                if (totalSideClear < CONFIG.bombMiceLateralMinSideClearUU) {
+                    return { valid: false, latOpen: false, hitShip: false };
+                }
+                effOffset = totalSideClear - Math.max(24.0, rad * 1.60);
+                if (effOffset < CONFIG.bombMiceLateralMinSideClearUU - 15.0) {
+                    return { valid: false, latOpen: false, hitShip: false };
+                }
+                if (startOffset > 0.0 && effOffset <= startOffset + 25.0) {
+                    return { valid: false, latOpen: false, hitShip: false };
+                }
+            }
+        }
+
+        var wp1 = {
+            x: ratLoc.x + sx * effOffset,
+            y: ratLoc.y + sy * effOffset,
+            z: ratLoc.z
+        };
+        if (!mEntry.startedOnShip && isPointInShipOBB(wp1, 55.0, 20.0)) {
+            return { valid: false, latOpen: false, hitShip: true };
+        }
+
+        var fwdLen = Math.min(CONFIG.bombMiceLateralShoulderFwdDistUU, Math.max(140.0, distXY - 40.0));
+        var passX = wp1.x + ux * fwdLen;
+        var passY = wp1.y + uy * fwdLen;
+        if (!mEntry.startedOnShip && isPointInShipOBB({ x: passX, y: passY, z: ratLoc.z }, 55.0, 20.0)) {
+            return { valid: false, latOpen: latOpen, hitShip: true };
+        }
+
+        var rFwd = runRay(wp1.x, wp1.y, shoulderZ, passX, passY, shoulderZ, true);
+        if (rFwd === null) {
+            return { valid: false, latOpen: latOpen, hitShip: false, budgetExhausted: true };
+        }
+        if (rFwd.isShip) {
+            return { valid: false, latOpen: latOpen, hitShip: true };
+        }
+        if (rFwd.startPenetrating) {
+            return { valid: false, latOpen: latOpen, hitShip: false };
+        }
+
+        var minFwdNeed = (fwdObsDist !== null)
+            ? Math.min(Math.max(CONFIG.bombMiceLateralMinShoulderClearUU, fwdObsDist + 75.0), Math.max(100.0, distXY - 20.0))
+            : Math.min(145.0, Math.max(100.0, distXY - 20.0));
+
+        var fwdClear = fwdLen;
+        if (rFwd.hit && !rFwd.isPawn) {
+            if (rFwd.normZ >= WALKABLE_SLOPE_COS_78) {
+                // 歩行可能な上り斜面へのヒットは通過可能なランプとして受理する
+                fwdClear = Math.max(rFwd.dist + 95.0, fwdLen * 0.85);
+            } else {
+                fwdClear = rFwd.dist;
+            }
+        }
+        if (fwdClear < minFwdNeed) {
+            return { valid: false, latOpen: latOpen, hitShip: false };
+        }
+
+        var bypassFwd = Math.min(
+            210.0,
+            Math.max(115.0, (fwdObsDist !== null ? (fwdObsDist + 95.0) : 135.0)),
+            Math.max(105.0, distXY - 45.0),
+            Math.max(100.0, fwdClear - 25.0)
+        );
+        var wp2 = {
+            x: wp1.x + ux * bypassFwd,
+            y: wp1.y + uy * bypassFwd,
+            z: ratLoc.z
+        };
+        if (!mEntry.startedOnShip && isPointInShipOBB(wp2, 55.0, 20.0)) {
+            return { valid: false, latOpen: latOpen, hitShip: true };
+        }
+
+        var normalBias = (fwdObsDist !== null) ? (obsNormX * sx + obsNormY * sy) : 0.0;
+        if (normalBias > 1.0) {
+            normalBias = 1.0;
+        } else if (normalBias < -1.0) {
+            normalBias = -1.0;
+        }
+        var hysteresisBonus = (mEntry.lateralLastSide === side && nowTimeSec < (mEntry.lateralSideMemoryUntil || 0.0))
+            ? CONFIG.bombMiceLateralHysteresisBonusUU
+            : 0.0;
+        var failedRecently = (mEntry.lateralFailedSide === side && nowTimeSec < (mEntry.lateralFailedSideUntil || 0.0));
+        var failPenalty = failedRecently ? CONFIG.bombMiceLateralFailSidePenaltyUU : 0.0;
+        var packPreferredSide = ((mEntry.internalIndex & 1) === 0) ? 1 : -1;
+        var packBias = (side === packPreferredSide) ? 8.0 : 0.0;
+        var score = fwdClear * 1.4 + effOffset * 0.35 + normalBias * 60.0 + hysteresisBonus - failPenalty + packBias;
+
+        return {
+            valid: true,
+            latOpen: latOpen,
+            hitShip: false,
+            side: side,
+            wp1: wp1,
+            wp2: wp2,
+            shoulderZ: shoulderZ,
+            score: score,
+            failedRecently: failedRecently,
+            clearDist: Math.min(Math.max(95.0, (fwdObsDist !== null ? (fwdObsDist + 80.0) : 115.0)), Math.max(95.0, distXY - 35.0))
+        };
+    }
+
+    /**
+     * 側方迂回候補の足元安全性を下方レイ 1 本で検証し、実カプセル半高（groundHitZ + hh）の正確座標へ補正する。
+     * 緩やかな上り斜面（最大 +55 UU / +1.15×H）も安全に受理する。
+     * @param {Object} cand - 評価済み側方迂回候補。
+     * @param {number} footZ - 爆弾ネズミの現在足元 Z。
+     * @param {number} fullH - 実カプセル全高（UU）。
+     * @param {number} hh - 実カプセル半高（UU）。
+     * @param {function(number, number, number, number, number, number, boolean): Object|null} runRay - 予算管理付きレイ実行関数。
+     * @returns {{ok: boolean, budgetExhausted: boolean}} 接地検証結果。
+     */
+    function verifyLateralCandidateGround(cand, footZ, fullH, hh, runRay) {
+        if (!cand || !cand.valid) {
+            return { ok: false, budgetExhausted: false };
+        }
+        var gStartZ = Math.max(footZ + Math.max(90.0, fullH * 1.35), cand.shoulderZ + fullH * 0.85);
+        var gEndZ = footZ - Math.max(CONFIG.bombMiceLateralGroundDropMaxUU, fullH * 2.20);
+        var rGround = runRay(cand.wp1.x, cand.wp1.y, gStartZ, cand.wp1.x, cand.wp1.y, gEndZ, true);
+        if (rGround === null) {
+            return { ok: false, budgetExhausted: true };
+        }
+        if (!rGround.hit || rGround.startPenetrating || rGround.isShip || rGround.isPawn ||
+            rGround.normZ < WALKABLE_SLOPE_COS_78) {
+            return { ok: false, budgetExhausted: false };
+        }
+        var groundHitZ = gStartZ - rGround.dist;
+        var dzGround = groundHitZ - footZ;
+        var maxUpUU = Math.max(55.0, fullH * 1.15);
+        var maxDownUU = Math.max(140.0, fullH * 2.20);
+        if (!Number.isFinite(groundHitZ) || dzGround < -maxDownUU || dzGround > maxUpUU) {
+            return { ok: false, budgetExhausted: false };
+        }
+        var exactWpZ = groundHitZ + hh;
+        cand.wp1.z = exactWpZ;
+        cand.wp2.z = exactWpZ;
+        return { ok: true, budgetExhausted: false };
+    }
+
+    /**
+     * 足元基準レイ（0.35 / 0.75 / 2.20×H）と 2 リング（95 UU / 215 UU）探査で低・狭障害物の左右迂回計画を生成する。
+     * Gold 6133 2C4G 向けに 1 Tick 最大 12 レイを厳守し、予算不足時は null を返して次 Tick へ安全に繰延する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {NativePointer} targetPtr - ターゲットアクター。
+     * @param {{x: number, y: number, z: number}} ratLoc - 爆弾ネズミの座標。
+     * @param {number} ux - 前方単位ベクトル X。
+     * @param {number} uy - 前方単位ベクトル Y。
+     * @param {number} distXY - 目標までの水平距離（UU）。
+     * @param {number} footDz - 足元基準の高度差（targetFootZ - ratFootZ）。
+     * @param {boolean} requireForwardHit - 前方障害物ヒットを必須とする場合は true（低速監視・高所優先時）。
+     * @param {boolean} requireLowObstacle - 高所目標時に低障害物のみ迂回を許可する場合は true。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @returns {Object|null} 探査結果（Tick 予算不足時は null）。
+     */
+    function probeBombMouseLateralBypass(
+        worldPtr, mEntry, targetPtr, ratLoc, ux, uy, distXY, footDz,
+        requireForwardHit, requireLowObstacle, nowTimeSec
+    ) {
+        if (!worldPtr || worldPtr.isNull() || !ratLoc) {
+            return { flankable: false };
+        }
+        if (tickLateralTracesRemaining < CONFIG.bombMiceLateralMinBudgetToStart) {
+            return null;
+        }
+
+        var hh = mEntry.capsuleHalfHeight || CONFIG.bombMiceDefaultCapsuleHalfHeightUU;
+        var fullH = mEntry.capsuleHeight || (hh * 2.0);
+        var rad = mEntry.capsuleRadius || CONFIG.bombMiceDefaultCapsuleRadiusUU;
+        var footZ = ratLoc.z - hh;
+        var fwdProbeDist = Math.max(CONFIG.bombMiceLateralForwardProbeDistUU, rad + fullH * 2.50);
+        var probeTracesUsed = 0;
+        var pawnRetriesUsed = 0;
+
+        /**
+         * 1 プローブ・1 Tick の双方のレイ上限（最大 12 本）とポーン透過上限を守りつつ単一レイを実行する。
+         * @param {number} sx - 始点 X。
+         * @param {number} sy - 始点 Y。
+         * @param {number} sz - 始点 Z。
+         * @param {number} ex - 終点 X。
+         * @param {number} ey - 終点 Y。
+         * @param {number} ez - 終点 Z。
+         * @param {boolean} allowPawnRetry - 他ポーン命中時に 1 回のみ透過再試行するか。
+         * @returns {Object|null} レイ結果（予算超過時は null）。
+         */
+        function runRay(sx, sy, sz, ex, ey, ez, allowPawnRetry) {
+            if (probeTracesUsed >= CONFIG.bombMiceLateralMaxProbeTraces || tickLateralTracesRemaining <= 0) {
+                return null;
+            }
+            probeTracesUsed++;
+            tickLateralTracesRemaining--;
+            var res = traceSinglePawnRay(worldPtr, mEntry.rat, targetPtr, sx, sy, sz, ex, ey, ez);
+            if (allowPawnRetry && res.hit && res.isPawn && !res.hitActor.isNull() &&
+                pawnRetriesUsed < CONFIG.bombMiceLateralMaxPawnRetriesPerProbe &&
+                (probeTracesUsed + 1) < CONFIG.bombMiceLateralMaxProbeTraces &&
+                tickLateralTracesRemaining >= 3) {
+                pawnRetriesUsed++;
+                probeTracesUsed++;
+                tickLateralTracesRemaining--;
+                res = traceSinglePawnRay(worldPtr, mEntry.rat, targetPtr, sx, sy, sz, ex, ey, ez, res.hitActor);
+            }
+            return res;
+        }
+
+        // 1) 足元基準 0.35×H（約 17 UU）と 0.75×H（約 36 UU）で低い岩・段差・雪稜を確実に検出
+        var zLow = footZ + fullH * 0.35;
+        var rLow = runRay(ratLoc.x, ratLoc.y, zLow, ratLoc.x + ux * fwdProbeDist, ratLoc.y + uy * fwdProbeDist, zLow, true);
+        if (rLow === null) {
+            return null;
+        }
+        if (rLow.isShip) {
+            return { flankable: false };
+        }
+
+        var fwdHit = (rLow.hit && !rLow.isPawn && rLow.normZ < WALKABLE_SLOPE_COS_78) ? rLow : null;
+        if (!fwdHit) {
+            var zMid = footZ + fullH * 0.75;
+            var rMid = runRay(ratLoc.x, ratLoc.y, zMid, ratLoc.x + ux * fwdProbeDist, ratLoc.y + uy * fwdProbeDist, zMid, true);
+            if (rMid === null) {
+                return null;
+            }
+            if (rMid.isShip) {
+                return { flankable: false };
+            }
+            if (rMid.hit && !rMid.isPawn && rMid.normZ < WALKABLE_SLOPE_COS_78) {
+                fwdHit = rMid;
+            }
+        }
+        if (requireForwardHit && !fwdHit) {
+            return { flankable: false };
+        }
+
+        var obsDist = null;
+        var obsNormX = 0.0;
+        var obsNormY = 0.0;
+        var isLowObstacle = true;
+        if (fwdHit) {
+            obsDist = fwdHit.dist;
+            obsNormX = fwdHit.normX;
+            obsNormY = fwdHit.normY;
+            // 2) 足元基準 2.20×H（約 106 UU）の上部レイで低障害物か高崖かを分類（傾斜氷壁の誤低障害物判定を防止するため射程を延長）
+            var zHigh = footZ + fullH * 2.20;
+            var highDist = Math.max(CONFIG.bombMiceLateralHighCheckDistUU, fwdProbeDist + 110.0, obsDist + Math.max(65.0, fullH * 1.40) + 30.0);
+            var rHigh = runRay(ratLoc.x, ratLoc.y, zHigh, ratLoc.x + ux * highDist, ratLoc.y + uy * highDist, zHigh, false);
+            if (rHigh === null) {
+                return null;
+            }
+            if (rHigh.isShip) {
+                return { flankable: false };
+            }
+            isLowObstacle = (!rHigh.hit || rHigh.isPawn ||
+                rHigh.dist > obsDist + Math.max(65.0, fullH * 1.40) || rHigh.normZ >= WALKABLE_SLOPE_COS_78);
+        } else if (footDz >= CONFIG.bombMiceElevatedFootDzUU) {
+            return { flankable: false };
+        }
+
+        if ((footDz >= CONFIG.bombMiceLateralTallCliffFootDzUU && !isLowObstacle) ||
+            (requireLowObstacle && !isLowObstacle)) {
+            return { flankable: false };
+        }
+
+        // 3) Ring 1（95 UU: 狭い岩間・段差脇対応）を左右対称に評価
+        var candL = evaluateBombMouseLateralSide(
+            mEntry, ratLoc, footZ, fullH, rad, ux, uy, distXY,
+            -1, CONFIG.bombMiceLateralRing1OffsetUU, 0.0,
+            obsDist, obsNormX, obsNormY, nowTimeSec, runRay
+        );
+        if (candL.budgetExhausted) {
+            return null;
+        }
+        var candR = evaluateBombMouseLateralSide(
+            mEntry, ratLoc, footZ, fullH, rad, ux, uy, distXY,
+            1, CONFIG.bombMiceLateralRing1OffsetUU, 0.0,
+            obsDist, obsNormX, obsNormY, nowTimeSec, runRay
+        );
+        if (candR.budgetExhausted) {
+            return null;
+        }
+
+        var firstCand = null;
+        var secondCand = null;
+        if (candL.valid && candR.valid) {
+            if (candL.failedRecently && candR.failedRecently) {
+                // 両側とも 3 秒以内に失敗済みのため採択しない
+            } else if (candL.failedRecently) {
+                firstCand = candR;
+            } else if (candR.failedRecently) {
+                firstCand = candL;
+            } else if (Math.abs(candR.score - candL.score) < 10.0) {
+                if ((mEntry.internalIndex & 1) === 0) {
+                    firstCand = candR;
+                    secondCand = candL;
+                } else {
+                    firstCand = candL;
+                    secondCand = candR;
+                }
+            } else if (candR.score > candL.score) {
+                firstCand = candR;
+                secondCand = candL;
+            } else {
+                firstCand = candL;
+                secondCand = candR;
+            }
+        } else if (candL.valid && !candL.failedRecently) {
+            firstCand = candL;
+        } else if (candR.valid && !candR.failedRecently) {
+            firstCand = candR;
+        }
+
+        var chosenCand = null;
+        if (firstCand) {
+            var g1 = verifyLateralCandidateGround(firstCand, footZ, fullH, hh, runRay);
+            if (g1.budgetExhausted) {
+                return null;
+            }
+            if (g1.ok) {
+                chosenCand = firstCand;
+            } else if (secondCand && !secondCand.failedRecently) {
+                var g2 = verifyLateralCandidateGround(secondCand, footZ, fullH, hh, runRay);
+                if (g2.budgetExhausted) {
+                    return null;
+                }
+                if (g2.ok) {
+                    chosenCand = secondCand;
+                }
+            }
+        }
+
+        // 4) Ring 1 が岩幅に収まらなかった場合のみ Ring 2（215 UU）を側方開放側から探索（残予算 3 本以上時のみ）
+        if (!chosenCand && (isLowObstacle || obsDist === null)) {
+            var prefSide = ((mEntry.internalIndex & 1) === 0) ? 1 : -1;
+            if (nowTimeSec < (mEntry.lateralSideMemoryUntil || 0.0) && mEntry.lateralLastSide !== 0) {
+                prefSide = mEntry.lateralLastSide;
+            } else if (obsDist !== null) {
+                var rightDot = obsNormX * (-uy) + obsNormY * ux;
+                if (Math.abs(rightDot) >= 0.08) {
+                    prefSide = (rightDot > 0.0) ? 1 : -1;
+                }
+            }
+            for (var ri = 0; ri < 2; ri++) {
+                var rSideSign = (ri === 0) ? prefSide : -prefSide;
+                var innerCand = (rSideSign < 0) ? candL : candR;
+                if (!innerCand || !innerCand.latOpen || innerCand.hitShip) {
+                    continue;
+                }
+                if (nowTimeSec < (mEntry.lateralFailedSideUntil || 0.0) && rSideSign === mEntry.lateralFailedSide) {
+                    continue;
+                }
+                if (tickLateralTracesRemaining < 3 || (probeTracesUsed + 3) > CONFIG.bombMiceLateralMaxProbeTraces) {
+                    break;
+                }
+                var outerCand = evaluateBombMouseLateralSide(
+                    mEntry, ratLoc, footZ, fullH, rad, ux, uy, distXY,
+                    rSideSign, CONFIG.bombMiceLateralRing2OffsetUU, CONFIG.bombMiceLateralRing1OffsetUU,
+                    obsDist, obsNormX, obsNormY, nowTimeSec, runRay
+                );
+                if (outerCand.budgetExhausted) {
+                    return null;
+                }
+                if (outerCand.valid && !outerCand.failedRecently) {
+                    var gOut = verifyLateralCandidateGround(outerCand, footZ, fullH, hh, runRay);
+                    if (gOut.budgetExhausted) {
+                        return null;
+                    }
+                    if (gOut.ok) {
+                        chosenCand = outerCand;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!chosenCand) {
+            return { flankable: false };
+        }
+        return {
+            flankable: true,
+            side: chosenCand.side,
+            wp1: chosenCand.wp1,
+            wp2: chosenCand.wp2,
+            clearDist: chosenCand.clearDist
+        };
+    }
+
+    /**
+     * レイ検証済みの側方迂回ウェイポイントへ直接ステア移動を指示する。
+     * @param {NativePointer} ctrl - AAIController ポインタ。
+     * @param {{x: number, y: number, z: number}|null} wp - 目標ウェイポイント座標。
+     * @returns {boolean} 移動要求が受理された場合は true。
+     */
+    function issueLateralMoveToWaypoint(ctrl, wp) {
+        if (!ctrl || ctrl.isNull() || core.isPendingKill(ctrl) || !wp) {
+            return false;
+        }
+        try {
+            writeFVector(navPointBuf, wp);
+            var r = AAIController_MoveToLocation(
+                ctrl,
+                navPointBuf,
+                35.0, // ウェイポイント到達許容半径
+                0,    // 重なり停止無効
+                0,    // レイ検証済みの短距離クリア空間へ直接滑らかにステア（bUsePathfinding = false）
+                0,    // NavMesh 外の岩脇での投影戻りを防止（bProjectDestinationToNavigation = false）
+                0,    // 横歩き無効
+                ptr(0),
+                1     // 部分経路許容
+            );
+            return r !== 0;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * 低障害物左右迂回ステートを終了し、進捗実績に応じてクールダウン・3 秒失敗側記憶・次スタック検査を調整する。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @param {boolean} completedCleanly - ウェイポイント到達または障害物通過で正常終了した場合は true。
+     * @param {{x: number, y: number, z: number}|null} ratLoc - 終了時の爆弾ネズミ座標。
+     * @param {{x: number, y: number, z: number}|null} targetLoc - 終了時のターゲット座標。
+     */
+    function exitBombMouseLateralDetour(mEntry, nowTimeSec, completedCleanly, ratLoc, targetLoc) {
+        if (!mEntry || mEntry.lateralPhase === 0) {
+            return;
+        }
+        var finishedSide = mEntry.lateralSide;
+        var madeProgress = false;
+        if (ratLoc && mEntry.lateralStartLoc) {
+            var moved = core.distance3D(ratLoc, mEntry.lateralStartLoc);
+            var fwdProg = (ratLoc.x - mEntry.lateralStartLoc.x) * mEntry.lateralForwardX +
+                          (ratLoc.y - mEntry.lateralStartLoc.y) * mEntry.lateralForwardY;
+            var curTargetDist = targetLoc ? core.distance3D(ratLoc, targetLoc) : mEntry.lateralStartTargetDist;
+            var closed = mEntry.lateralStartTargetDist - curTargetDist;
+            if ((completedCleanly && (moved >= 95.0 || fwdProg >= 75.0 || closed >= 70.0)) ||
+                fwdProg >= 95.0 || closed >= 95.0) {
+                madeProgress = true;
+            }
+        }
+
+        mEntry.lateralPhase = 0;
+        mEntry.lateralSide = 0;
+        mEntry.lateralUntil = 0.0;
+        mEntry.lateralWp1 = null;
+        mEntry.lateralWp2 = null;
+        mEntry.lateralStallLoc = null;
+        mEntry.lowSpeedSince = 0.0;
+        mEntry.lateralBudgetDefers = 0;
+        mEntry.navCacheValid = false;
+        mEntry.navCacheCompletePath = false;
+        mEntry.nextRepathAt = nowTimeSec;
+        mEntry.nextIdleRetryAt = nowTimeSec;
+
+        if (madeProgress) {
+            mEntry.lateralFailStreak = 0;
+            mEntry.stuckCount = 0;
+            mEntry.lateralSideMemoryUntil = nowTimeSec + CONFIG.bombMiceLateralSideMemorySec;
+            mEntry.lateralCooldownUntil = nowTimeSec + CONFIG.bombMiceLateralCooldownSec;
+            if (ratLoc) {
+                mEntry.lastProgressLoc = { x: ratLoc.x, y: ratLoc.y, z: ratLoc.z };
+            }
+            mEntry.lastProgressDist = (ratLoc && targetLoc) ? core.distance3D(ratLoc, targetLoc) : null;
+            mEntry.nextStuckCheckAt = nowTimeSec + CONFIG.bombMiceStuckCheckIntervalSec;
+        } else {
+            mEntry.lateralLastSide = 0;
+            mEntry.lateralSideMemoryUntil = 0.0;
+            if (finishedSide !== 0) {
+                mEntry.lateralFailedSide = finishedSide;
+                mEntry.lateralFailedSideUntil = nowTimeSec + CONFIG.bombMiceLateralFailSideMemorySec;
+            }
+            mEntry.lateralFailStreak = (mEntry.lateralFailStreak || 0) + 1;
+            if (mEntry.lateralFailStreak >= CONFIG.bombMiceLateralMaxConsecutiveFails) {
+                // 両側失敗時は迂回を長めにバックオフし、直ちに跳躍・段階的登攀へ引き継ぐ
+                mEntry.lateralCooldownUntil = nowTimeSec + CONFIG.bombMiceLateralFailCooldownSec;
+                mEntry.nextStuckCheckAt = nowTimeSec + 0.15;
+            } else {
+                // 初回片側失敗時は反対側を即座に再試行できるようクールダウン満了直後にスタック検査を合わせる
+                mEntry.lateralCooldownUntil = nowTimeSec + 0.15;
+                mEntry.nextStuckCheckAt = nowTimeSec + 0.20;
+            }
+        }
+    }
+
+    /**
+     * スタック・停滞中の爆弾ネズミに対し 30 m（3000 UU）レンジ内の低障害物左右迂回を試行・開始する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {NativePointer} ctrl - AAIController ポインタ。
+     * @param {NativePointer} targetPtr - ターゲットアクター。
+     * @param {{x: number, y: number, z: number}} ratLoc - 爆弾ネズミの座標。
+     * @param {{x: number, y: number, z: number}} targetLoc - ターゲットの座標。
+     * @param {number} targetHalfHeight - ターゲットのカプセル半高（UU）。
+     * @param {number} moveStatus - 現在の移動ステータス。
+     * @param {boolean} partialPath - 部分経路フラグ。
+     * @param {boolean} requireForwardHit - 前方障害物ヒット必須の場合は true。
+     * @param {boolean} requireLowObstacle - 高所目標時に低障害物のみ迂回を許可する場合は true。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @returns {number} 1: 迂回開始, 0: 非適用/迂回不可, -1: Tick トレース予算満杯により 1 Tick 繰延。
+     */
+    function tryStartBombMouseLateralDetour(
+        worldPtr, mEntry, ctrl, targetPtr, ratLoc, targetLoc, targetHalfHeight,
+        moveStatus, partialPath, requireForwardHit, requireLowObstacle, nowTimeSec
+    ) {
+        if (!mEntry || !ratLoc || !targetLoc || mEntry.fusing || mEntry.climbPhase !== 0 || mEntry.lateralPhase !== 0) {
+            return 0;
+        }
+        if (nowTimeSec < (mEntry.lateralCooldownUntil || 0.0) || nowTimeSec < (mEntry.nextLateralProbeAt || 0.0)) {
+            return 0;
+        }
+        if ((mEntry.lateralFailStreak || 0) >= CONFIG.bombMiceLateralMaxConsecutiveFails) {
+            mEntry.lateralFailStreak = 0;
+        }
+        if (isBombMouseOnShip(mEntry.rat, ratLoc) || (!mEntry.startedOnShip && isPointInShipOBB(ratLoc, 50.0, 20.0))) {
+            return 0;
+        }
+        var moveComp = mEntry.rat.add(OFFSETS.ACharacter_CharacterMovement).readPointer();
+        if (moveComp.isNull() || core.isPendingKill(moveComp)) {
+            return 0;
+        }
+        // 通常歩行（MOVE_Walking=1）時のみ安全に側方迂回を開始する
+        if (moveComp.add(OFFSETS.UCharacterMovementComponent_MovementMode).readU8() !== 1) {
+            return 0;
+        }
+
+        var heading = computeLateralProbeHeading(mEntry, ratLoc, targetLoc, moveStatus, partialPath);
+        if (!heading) {
+            return 0;
+        }
+        // 左右迂回の計算レンジ上限: 30 m（3000 UU）以内を対象とする
+        if (heading.distXY > CONFIG.bombMiceLateralMaxRangeUU) {
+            return 0;
+        }
+        var ratHH = mEntry.capsuleHalfHeight || CONFIG.bombMiceDefaultCapsuleHalfHeightUU;
+        var tgtHH = (typeof targetHalfHeight === 'number' && Number.isFinite(targetHalfHeight))
+            ? targetHalfHeight
+            : CONFIG.bombMiceDefaultTargetHalfHeightUU;
+        var footDz = (targetLoc.z - tgtHH) - (ratLoc.z - ratHH);
+
+        var probe = probeBombMouseLateralBypass(
+            worldPtr, mEntry, targetPtr, ratLoc,
+            heading.ux, heading.uy, heading.distXY, footDz,
+            requireForwardHit, requireLowObstacle, nowTimeSec
+        );
+        if (probe === null) {
+            // Tick あたりのトレース予算上限到達時は即登攀へ落とさず 1 Tick 繰延する（上限超過時は通常進行へフォールバック）
+            mEntry.lateralBudgetDefers = (mEntry.lateralBudgetDefers || 0) + 1;
+            if (mEntry.lateralBudgetDefers <= CONFIG.bombMiceLateralMaxBudgetDefers) {
+                mEntry.nextLateralProbeAt = nowTimeSec + CONFIG.bombMiceLateralBudgetDeferSec;
+                return -1;
+            }
+            mEntry.lateralBudgetDefers = 0;
+            return 0;
+        }
+        mEntry.lateralBudgetDefers = 0;
+        if (!probe.flankable) {
+            mEntry.nextLateralProbeAt = nowTimeSec + CONFIG.bombMiceLateralProbeCooldownSec;
+            return 0;
+        }
+
+        if (!issueLateralMoveToWaypoint(ctrl, probe.wp1)) {
+            mEntry.nextLateralProbeAt = nowTimeSec + CONFIG.bombMiceLateralProbeCooldownSec;
+            return 0;
+        }
+
+        mEntry.lateralPhase = 1;
+        mEntry.lateralSide = probe.side;
+        mEntry.lateralLastSide = probe.side;
+        mEntry.lateralSideMemoryUntil = nowTimeSec + CONFIG.bombMiceLateralSideMemorySec;
+        mEntry.lateralPhaseStartAt = nowTimeSec;
+        mEntry.lateralUntil = nowTimeSec + CONFIG.bombMiceLateralTtlSec;
+        mEntry.lateralNextStallCheckAt = nowTimeSec + CONFIG.bombMiceLateralStallCheckSec;
+        mEntry.lateralStartLoc = { x: ratLoc.x, y: ratLoc.y, z: ratLoc.z };
+        mEntry.lateralStallLoc = { x: ratLoc.x, y: ratLoc.y, z: ratLoc.z };
+        mEntry.lateralStartTargetDist = core.distance3D(ratLoc, targetLoc);
+        mEntry.lateralWp1 = probe.wp1;
+        mEntry.lateralWp2 = probe.wp2;
+        mEntry.lateralForwardX = heading.ux;
+        mEntry.lateralForwardY = heading.uy;
+        mEntry.lateralClearDist = probe.clearDist;
+        mEntry.detourUntil = 0.0;
+        mEntry.lowSpeedSince = 0.0;
+        mEntry.lastMoveTier = 6;
+        mEntry.nextIdleRetryAt = nowTimeSec + 0.15;
+        return 1;
+    }
+
+    /**
+     * 低障害物左右迂回ステートマシン（Phase 1: 側方クリア点 -> Phase 2: 検証済みレーン前方抜け -> 通常追尾復帰）を更新する。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {NativePointer} ctrl - AAIController ポインタ。
+     * @param {{x: number, y: number, z: number}|null} ratLoc - 爆弾ネズミの座標。
+     * @param {{x: number, y: number, z: number}|null} targetLoc - ターゲットの座標。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @returns {boolean} 左右迂回を継続中は true、終了して通常追尾へ戻す場合は false。
+     */
+    function tickBombMouseLateralDetour(mEntry, ctrl, ratLoc, targetLoc, nowTimeSec) {
+        if (!mEntry || mEntry.lateralPhase === 0) {
+            return false;
+        }
+        if (!ratLoc || !targetLoc || !mEntry.lateralStartLoc || mEntry.climbPhase !== 0) {
+            exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+            return false;
+        }
+        // 引火中または起爆接近圏内へ入ったら即座に迂回を終えて本追尾・起爆へ移行する
+        if (mEntry.fusing || core.distance3D(ratLoc, targetLoc) <= CONFIG.bombMiceTriggerRadiusUU) {
+            exitBombMouseLateralDetour(mEntry, nowTimeSec, true, ratLoc, targetLoc);
+            return false;
+        }
+        // 軍艦・舷梯上（BasedMovement 含む）または船外個体が軍艦 OBB へ接近した場合は即時中止
+        if (isBombMouseOnShip(mEntry.rat, ratLoc) || (!mEntry.startedOnShip && isPointInShipOBB(ratLoc, 50.0, 20.0))) {
+            exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+            return false;
+        }
+        var moveComp = mEntry.rat.add(OFFSETS.ACharacter_CharacterMovement).readPointer();
+        if (moveComp.isNull() || core.isPendingKill(moveComp)) {
+            exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+            return false;
+        }
+        var moveMode = moveComp.add(OFFSETS.UCharacterMovementComponent_MovementMode).readU8();
+        if (moveMode === 0 || moveMode === 5) {
+            exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+            return false;
+        }
+        if (nowTimeSec >= mEntry.lateralUntil) {
+            exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+            return false;
+        }
+
+        // 途中スタック検知（0.40 秒あたり 35 UU 未満なら失敗側を記録して即座に中断・反対側または登攀へ切替）
+        if (nowTimeSec >= (mEntry.lateralNextStallCheckAt || 0.0)) {
+            mEntry.lateralNextStallCheckAt = nowTimeSec + CONFIG.bombMiceLateralStallCheckSec;
+            var stallMoved = mEntry.lateralStallLoc ? core.distance3D(ratLoc, mEntry.lateralStallLoc) : 999.0;
+            mEntry.lateralStallLoc = { x: ratLoc.x, y: ratLoc.y, z: ratLoc.z };
+            if (stallMoved < CONFIG.bombMiceLateralStallMinMoveUU) {
+                exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+                return false;
+            }
+        }
+
+        if (mEntry.lateralPhase === 1) {
+            if (!mEntry.lateralWp1) {
+                exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+                return false;
+            }
+            var d1x = mEntry.lateralWp1.x - ratLoc.x;
+            var d1y = mEntry.lateralWp1.y - ratLoc.y;
+            var distWp1 = Math.sqrt(d1x * d1x + d1y * d1y);
+            var sideX = mEntry.lateralSide * (-mEntry.lateralForwardY);
+            var sideY = mEntry.lateralSide * mEntry.lateralForwardX;
+            var sideProg = (ratLoc.x - mEntry.lateralStartLoc.x) * sideX +
+                           (ratLoc.y - mEntry.lateralStartLoc.y) * sideY;
+            var phase1Elapsed = nowTimeSec - mEntry.lateralPhaseStartAt;
+
+            if (distWp1 <= CONFIG.bombMiceLateralWpAcceptUU ||
+                (phase1Elapsed >= CONFIG.bombMiceLateralPhase1MaxSec && sideProg >= 50.0)) {
+                // Phase 1 で検証済みの側方レーン（wp1）を基準に Phase 2 へ移行し、岩角への内切れを防ぐ
+                var nextWp2 = mEntry.lateralWp2;
+                if (nextWp2 && !mEntry.startedOnShip && isPointInShipOBB(nextWp2, 55.0, 20.0)) {
+                    exitBombMouseLateralDetour(mEntry, nowTimeSec, sideProg >= 65.0, ratLoc, targetLoc);
+                    return false;
+                }
+                if (!nextWp2 || !issueLateralMoveToWaypoint(ctrl, nextWp2)) {
+                    exitBombMouseLateralDetour(mEntry, nowTimeSec, sideProg >= 65.0, ratLoc, targetLoc);
+                    return false;
+                }
+                mEntry.lateralPhase = 2;
+                mEntry.lateralPhaseStartAt = nowTimeSec;
+                mEntry.nextIdleRetryAt = nowTimeSec + 0.15;
+                return true;
+            }
+            if (phase1Elapsed >= CONFIG.bombMiceLateralPhase1MaxSec) {
+                exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+                return false;
+            }
+        } else {
+            if (!mEntry.lateralWp2) {
+                exitBombMouseLateralDetour(mEntry, nowTimeSec, true, ratLoc, targetLoc);
+                return false;
+            }
+            var fwdProg = (ratLoc.x - mEntry.lateralStartLoc.x) * mEntry.lateralForwardX +
+                          (ratLoc.y - mEntry.lateralStartLoc.y) * mEntry.lateralForwardY;
+            var d2x = mEntry.lateralWp2.x - ratLoc.x;
+            var d2y = mEntry.lateralWp2.y - ratLoc.y;
+            var distWp2 = Math.sqrt(d2x * d2x + d2y * d2y);
+            if (distWp2 <= CONFIG.bombMiceLateralWpAcceptUU || fwdProg >= mEntry.lateralClearDist) {
+                exitBombMouseLateralDetour(mEntry, nowTimeSec, true, ratLoc, targetLoc);
+                return false;
+            }
+        }
+
+        // 経路終了・瞬間停止時は現在フェーズの目標点へ再指示して滑走を維持
+        var curStatus = 0;
+        try { curStatus = AAIController_GetMoveStatus(ctrl); } catch (eLs) {}
+        if (curStatus !== 3 && nowTimeSec >= mEntry.nextIdleRetryAt) {
+            var activeWp = (mEntry.lateralPhase === 1) ? mEntry.lateralWp1 : mEntry.lateralWp2;
+            if (!issueLateralMoveToWaypoint(ctrl, activeWp)) {
+                exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, targetLoc);
+                return false;
+            }
+            mEntry.nextIdleRetryAt = nowTimeSec + 0.15;
+        }
+        return true;
     }
 
     /**
@@ -748,7 +1884,7 @@
         var dy = targetLoc.y - ratLoc.y;
         var horiz = Math.sqrt(dx * dx + dy * dy);
         if (Number.isFinite(horiz) && horiz > 1.0 && (isNearShipBroadphase(ratLoc) || isNearShipBroadphase(targetLoc))) {
-            var probe = probeBombMouseForwardWall(worldPtr, mEntry.rat, targetPtr, ratLoc, dx / horiz, dy / horiz, CONFIG.shipForwardTraceDistUU);
+            var probe = probeBombMouseSegmentWall(worldPtr, mEntry, targetPtr, ratLoc, dx / horiz, dy / horiz, CONFIG.shipForwardTraceDistUU);
             if (probe.hitShip) {
                 return true;
             }
@@ -834,7 +1970,7 @@
 
     /**
      * 爆弾ネズミの追跡対象となる生存探検家（実プレイヤーおよびコンソール召喚海兵含む）を重複なく収集する。
-     * @returns {Array<{human: NativePointer, key: string, loc: {x: number, y: number, z: number}, targetable: boolean}>} 候補一覧。
+     * @returns {Array<{human: NativePointer, key: string, loc: {x: number, y: number, z: number}, halfHeight: number, targetable: boolean}>} 候補一覧。
      */
     function collectLivingExplorerTargets() {
         var targets = [];
@@ -856,11 +1992,13 @@
             if (!loc) {
                 return;
             }
+            var metrics = readActorCapsuleMetrics(humanPtr, CONFIG.bombMiceDefaultTargetHalfHeightUU, 34.0);
             seen.add(hk);
             targets.push({
                 human: humanPtr,
                 key: hk,
                 loc: loc,
+                halfHeight: metrics.halfHeight,
                 targetable: isActorAITargetable(humanPtr)
             });
         }
@@ -1056,24 +2194,24 @@
     }
 
     /**
-     * 現在位置から目標位置まで指定距離以内の完全な歩行可能 NavMesh 経路が存在するか判定する。
+     * 現在位置から目標位置までの完全歩行可能 NavMesh 経路長（UU）を照会する。
      * UNavigationSystemV1::GetPathLength は完全経路のみ Success(3) を返し、部分経路は Fail(2) を返す。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {{x: number, y: number, z: number}|null} fromLoc - 始点ワールド座標。
      * @param {{x: number, y: number, z: number}|null} toLoc - 終点ワールド座標。
-     * @param {number} maxLengthUU - 許容する最大経路長（UU）。
-     * @returns {boolean} 完全な歩行可能 NavMesh 経路が maxLengthUU 以内に存在すれば true。
+     * @param {number} fastRejectDistUU - 直線距離による高速除外上限（UU）。
+     * @returns {number} 完全経路長（UU）。経路なし・上限超過・失敗時は -1.0。
      */
-    function hasWalkableNavPathWithinLimit(worldPtr, fromLoc, toLoc, maxLengthUU) {
+    function queryWalkableNavPathLength(worldPtr, fromLoc, toLoc, fastRejectDistUU) {
         if (!worldPtr || worldPtr.isNull() || core.isPendingKill(worldPtr) || !fromLoc || !toLoc) {
-            return false;
+            return -1.0;
         }
-        if (!Number.isFinite(maxLengthUU) || maxLengthUU <= 0.0) {
-            return false;
+        if (!Number.isFinite(fastRejectDistUU) || fastRejectDistUU <= 0.0) {
+            return -1.0;
         }
-        // 三角不等式により直線距離が上限を超える場合は Recast 照会を省略する
-        if (core.distance3D(fromLoc, toLoc) > maxLengthUU) {
-            return false;
+        // 端点投影誤差マージン込みの上限を超える場合は Recast 照会を省略する
+        if (core.distance3D(fromLoc, toLoc) > fastRejectDistUU) {
+            return -1.0;
         }
         try {
             writeFVector(navPathStartBuf, fromLoc);
@@ -1084,17 +2222,86 @@
                 navPathStartBuf,
                 navPathEndBuf,
                 navPathLenBuf,
-                ptr(0), // 既定 ANavigationData を自動解決
-                ptr(0)  // 既定クエリフィルタを使用
+                ptr(0),                  // 既定 ANavigationData を自動解決
+                getNoClimbNavFilterClass() // NavArea_Climb（氷壁登攀リンク）を除外し純粋な可歩行経路のみ照会
             );
             if (queryRes !== NAV_QUERY_RESULT_SUCCESS) {
-                return false;
+                return -1.0;
             }
             var pathLen = navPathLenBuf.readFloat();
-            return Number.isFinite(pathLen) && pathLen >= 0.0 && pathLen <= maxLengthUU;
+            return (Number.isFinite(pathLen) && pathLen >= 0.0) ? pathLen : -1.0;
         } catch (e) {
-            return false;
+            return -1.0;
         }
+    }
+
+    /**
+     * ヒステリシス・1 秒個体キャッシュ・Tick あたり A* 上限（1 回/Tick）付きで 30 m 以内の完全歩行可能 NavMesh 経路を判定・更新する。
+     * 未優先時は 3000 UU（30 m）以内、優先継続中（4 秒以内）は 3300 UU（33 m）以内を許容して境界振動を抑止する。
+     * @param {NativePointer} worldPtr - UWorld ポインタ。
+     * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
+     * @param {{x: number, y: number, z: number}|null} fromLoc - 始点ワールド座標。
+     * @param {{x: number, y: number, z: number}|null} toLoc - 終点ワールド座標。
+     * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @returns {number} 1: 優先範囲内の歩行可能経路あり, 0: なし, -1: Tick A* 予算上限により 1 Tick 繰延。
+     */
+    function evaluateWalkableNavPriority(worldPtr, mEntry, fromLoc, toLoc, nowTimeSec) {
+        if (!fromLoc || !toLoc) {
+            return 0;
+        }
+        // 1) 個体別 1 秒キャッシュ（移動 < 250 UU 以内）で重複 A* クエリを排除
+        if (mEntry && mEntry.navCacheValid && mEntry.navCacheFromLoc && mEntry.navCacheToLoc) {
+            var cacheAge = nowTimeSec - (mEntry.navCacheTime || 0.0);
+            if (cacheAge >= 0.0 && cacheAge <= CONFIG.bombMiceNavCacheTtlSec &&
+                core.distance3D(fromLoc, mEntry.navCacheFromLoc) <= CONFIG.bombMiceNavCacheInvalidateMoveUU &&
+                core.distance3D(toLoc, mEntry.navCacheToLoc) <= CONFIG.bombMiceNavCacheInvalidateMoveUU) {
+                return mEntry.navCacheResult ? 1 : 0;
+            }
+        }
+
+        var stampAge = mEntry ? (nowTimeSec - (mEntry.navPriorityStampAt || 0.0)) : -1.0;
+        var keepHysteresis = !!(mEntry && mEntry.navPriorityActive &&
+            stampAge >= 0.0 && stampAge <= CONFIG.bombMiceWalkableNavHysteresisTtlSec);
+        var effectiveLimit = keepHysteresis
+            ? (CONFIG.bombMiceWalkableNavMaxDistUU + CONFIG.bombMiceWalkableNavHysteresisUU)
+            : CONFIG.bombMiceWalkableNavMaxDistUU;
+        var fastReject = effectiveLimit + CONFIG.bombMiceNavQueryFastRejectMarginUU;
+
+        // 2) 高速直線距離除外は A* 予算を消費せずに即座に 0 を返す
+        if (core.distance3D(fromLoc, toLoc) > fastReject) {
+            if (mEntry) {
+                mEntry.navPriorityActive = false;
+                mEntry.navPriorityStampAt = 0.0;
+                mEntry.navCacheValid = true;
+                mEntry.navCacheTime = nowTimeSec;
+                mEntry.navCacheResult = false;
+                mEntry.navCacheCompletePath = false;
+                mEntry.navCacheFromLoc = { x: fromLoc.x, y: fromLoc.y, z: fromLoc.z };
+                mEntry.navCacheToLoc = { x: toLoc.x, y: toLoc.y, z: toLoc.z };
+            }
+            return 0;
+        }
+
+        // 3) Gold 6133 2C4G 保護: 1 Tick あたり最大 1 回に制限し、超過分は 1 Tick 繰延
+        if (tickNavQueriesRemaining <= 0) {
+            return -1;
+        }
+        tickNavQueriesRemaining--;
+
+        var pathLen = queryWalkableNavPathLength(worldPtr, fromLoc, toLoc, fastReject);
+        var hasCompletePath = (pathLen >= 0.0);
+        var withinLimit = (hasCompletePath && pathLen <= effectiveLimit);
+        if (mEntry) {
+            mEntry.navPriorityActive = withinLimit;
+            mEntry.navPriorityStampAt = withinLimit ? nowTimeSec : 0.0;
+            mEntry.navCacheValid = true;
+            mEntry.navCacheTime = nowTimeSec;
+            mEntry.navCacheResult = withinLimit;
+            mEntry.navCacheCompletePath = hasCompletePath;
+            mEntry.navCacheFromLoc = { x: fromLoc.x, y: fromLoc.y, z: fromLoc.z };
+            mEntry.navCacheToLoc = { x: toLoc.x, y: toLoc.y, z: toLoc.z };
+        }
+        return withinLimit ? 1 : 0;
     }
 
     /**
@@ -1216,27 +2423,107 @@
     }
 
     /**
-     * 爆弾ネズミを 2 段階垂直氷壁・岸壁登攀ステートマシンへ移行する（軍艦・舷梯は遮断）。
+     * 爆弾ネズミをモデル身長基準の段階的垂直登攀ステートマシンへ移行する（登攀前壁面検証・軍艦遮断付き）。
+     * 前方に 78 度以上の急壁が存在しない場合は空飛びを防止するため発動しない。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {NativePointer} ctrl - AAIController ポインタ。
      * @param {NativePointer} targetPtr - ターゲットアクター。
      * @param {{x: number, y: number, z: number}} ratLoc - 爆弾ネズミの座標。
      * @param {{x: number, y: number, z: number}} targetLoc - ターゲットの座標。
+     * @param {number} targetHalfHeight - ターゲットのカプセル半高（UU）。
      * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
-     * @returns {boolean} 登攀開始に成功した場合は true。
+     * @returns {number} 1: 登攀開始, 0: 非適用/壁面なし, -1: Tick 登攀検査予算満杯により 1 Tick 繰延。
      */
-    function enterBombMouseWallClimb(worldPtr, mEntry, ctrl, targetPtr, ratLoc, targetLoc, nowTimeSec) {
-        if (!mEntry || !mEntry.rat || mEntry.rat.isNull() || core.isPendingKill(mEntry.rat)) {
-            return false;
+    function enterBombMouseWallClimb(worldPtr, mEntry, ctrl, targetPtr, ratLoc, targetLoc, targetHalfHeight, nowTimeSec) {
+        if (!mEntry || !mEntry.rat || mEntry.rat.isNull() || core.isPendingKill(mEntry.rat) || !ratLoc || !targetLoc) {
+            return 0;
         }
         if (isBombMouseShipClimbBlocked(worldPtr, mEntry, targetPtr, ratLoc, targetLoc)) {
-            return false;
+            return 0;
         }
         var moveComp = mEntry.rat.add(OFFSETS.ACharacter_CharacterMovement).readPointer();
         if (moveComp.isNull() || core.isPendingKill(moveComp)) {
-            return false;
+            return 0;
         }
+
+        // 登攀前の必須急壁検証（前方 2 レイで 78 度以上の壁が確認できない場合は空中浮遊を禁止）
+        var hh = mEntry.capsuleHalfHeight || CONFIG.bombMiceDefaultCapsuleHalfHeightUU;
+        var fullH = mEntry.capsuleHeight || (hh * 2.0);
+        var rad = mEntry.capsuleRadius || CONFIG.bombMiceDefaultCapsuleRadiusUU;
+        var tgtHH = (typeof targetHalfHeight === 'number' && Number.isFinite(targetHalfHeight))
+            ? targetHalfHeight
+            : CONFIG.bombMiceDefaultTargetHalfHeightUU;
+        var ratFootZ = ratLoc.z - hh;
+        var footDz = (targetLoc.z - tgtHH) - ratFootZ;
+        var dx = targetLoc.x - ratLoc.x;
+        var dy = targetLoc.y - ratLoc.y;
+        var distXY = Math.sqrt(dx * dx + dy * dy);
+        if (!Number.isFinite(distXY) || distXY <= 1.0) {
+            return 0;
+        }
+        // Gold 6133 2C4G 保護: 登攀前壁面検証も 1 Tick あたり最大 4 回の登攀検査予算に含める
+        if (tickClimbChecksRemaining <= 0) {
+            return -1;
+        }
+        tickClimbChecksRemaining--;
+        var uxPre = dx / distXY;
+        var uyPre = dy / distXY;
+        var preWall = probeBombMouseWallForEntry(worldPtr, mEntry, targetPtr, ratLoc, uxPre, uyPre, distXY, footDz);
+        if (preWall.hitShip || !preWall.hitSteepWall) {
+            return 0;
+        }
+
+        // 登攀前の汎用密閉構造物・外壁貫通チェック（マップ名・建物名ハードコードなし）
+        // 目の前の同じ外壁面（preWall.minWallDist 付近）がターゲット床高 + max(90, H) でも塞いでおり、
+        // かつターゲット頭上に下向き法線（normZ < -0.5）の屋根・天井があるか完全歩行可能 NavMesh 経路（NavQuery_NoClimb）が存在する場合のみ外壁登攀を拒否する
+        var targetFootZ = targetLoc.z - tgtHH;
+        var aboveWallRayDist = Math.min(distXY, CONFIG.bombMiceLateralMaxRangeUU);
+        if (aboveWallRayDist > 70.0) {
+            var zAbove = Math.max(targetFootZ, ratFootZ) + Math.max(CONFIG.bombMiceEnclosedWallAboveTargetZUU, fullH);
+            var aboveRay = traceWallRayIgnorePawns(
+                worldPtr, mEntry.rat, targetPtr,
+                ratLoc.x, ratLoc.y, zAbove,
+                ratLoc.x + uxPre * aboveWallRayDist, ratLoc.y + uyPre * aboveWallRayDist, zAbove
+            );
+            if (aboveRay.isShip) {
+                return 0;
+            }
+            var sameExteriorWall = !(Number.isFinite(preWall.minWallDist) && preWall.minWallDist < 90000.0 &&
+                aboveRay.dist > (preWall.minWallDist + CONFIG.bombMiceEnclosedSameWallSlackUU));
+            if (aboveRay.hit && !aboveRay.isPawn &&
+                aboveRay.normZ < WALKABLE_SLOPE_COS_78 &&
+                aboveRay.dist < (aboveWallRayDist - 60.0) &&
+                sameExteriorWall) {
+                var hasAnyCompleteNav = !!(mEntry.navCacheValid && mEntry.navCacheCompletePath);
+                if (!mEntry.navCacheValid && ctrl && !ctrl.isNull() && !core.isPendingKill(ctrl)) {
+                    try {
+                        var ctrlStatus = AAIController_GetMoveStatus(ctrl);
+                        var ctrlPartial = (AAIController_HasPartialPath(ctrl) & 1) !== 0;
+                        if (ctrlStatus === 3 && !ctrlPartial && mEntry.lastMoveTier === 1) {
+                            hasAnyCompleteNav = true;
+                        }
+                    } catch (eNavEncl) {}
+                }
+                var hasOverheadCover = false;
+                if (!hasAnyCompleteNav) {
+                    var ceilStartZ = targetFootZ + Math.min(tgtHH, 80.0);
+                    var ceilRay = traceWallRayIgnorePawns(
+                        worldPtr, mEntry.rat, targetPtr,
+                        targetLoc.x, targetLoc.y, ceilStartZ,
+                        targetLoc.x, targetLoc.y, ceilStartZ + CONFIG.bombMiceEnclosedCeilingCheckZUU
+                    );
+                    if (ceilRay.hit && !ceilRay.isPawn && !ceilRay.startPenetrating && ceilRay.normZ < -0.5) {
+                        hasOverheadCover = true;
+                    }
+                }
+                if (hasOverheadCover || hasAnyCompleteNav) {
+                    mEntry.climbCooldownUntil = nowTimeSec + CONFIG.bombMiceEnclosedClimbBackoffSec;
+                    return 0;
+                }
+            }
+        }
+
         var mcKey = moveComp.toString();
         if (mcKey !== mEntry.moveCompKey) {
             cleanupBombMouseMoveComp(mEntry);
@@ -1264,21 +2551,48 @@
         mEntry.rat.add(OFFSETS.ADH_AnimalCharacter_StuckTimer).writeFloat(0.0);
         UCharacterMovementComponent_SetMovementMode(moveComp, 5, 0); // 飛行状態へ遷移（MOVE_Flying）
 
-        mEntry.climbPhase = 1; // フェーズ 1: 垂直上昇（CLIMB_UP）
+        var segStepZ = fullH * CONFIG.bombMiceClimbSegHeightRatio;
+        var elevatedThresh = Math.max(CONFIG.bombMiceElevatedFootDzUU, fullH * 1.75);
+        var normalProbeDist = rad + Math.max(60.0, fullH * 0.90);
+        var isElevatedCliff = (footDz >= elevatedThresh && (preWall.headSteep || preWall.upperSteep));
+        var firstSegZ = (preWall.shinSteep && !preWall.headSteep && !preWall.upperSteep)
+            ? Math.max(fullH * 0.55, segStepZ * 0.70)
+            : segStepZ;
+
+        mEntry.climbPhase = 1; // フェーズ 1: モデル身長基準の段階上昇（CLIMB_SEGMENT）
         mEntry.climbStartAt = nowTimeSec;
         mEntry.climbStartZ = ratLoc.z;
-        mEntry.climbMinGoalZ = Math.max(targetLoc.z + CONFIG.bombMiceClimbTopMarginUU, ratLoc.z + CONFIG.bombMiceClimbMinClearanceUU);
+        mEntry.climbStartFootZ = ratFootZ;
+        mEntry.climbSegmentIndex = 1;
+        mEntry.climbSegmentGoalZ = ratLoc.z + firstSegZ;
+        mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZInitial;
+        mEntry.climbCheckedAboveTarget = false;
+        mEntry.climbIsElevatedCliff = isElevatedCliff;
+        mEntry.climbLastWallDist = preWall.minWallDist;
+        mEntry.climbApproachProbeDist = isElevatedCliff
+            ? Math.min(CONFIG.bombMiceClimbPreProbeElevatedMaxDistUU, Math.max(normalProbeDist, preWall.minWallDist + 80.0))
+            : normalProbeDist;
+        mEntry.climbNextSegmentCheckAt = nowTimeSec + 0.08;
         mEntry.climbLastZCheckAt = nowTimeSec + 0.25;
         mEntry.climbLastCheckZ = ratLoc.z;
         mEntry.climbBackoffUntil = 0.0;
         mEntry.climbNoZCount = 0;
         mEntry.climbCrestUntil = 0.0;
-        mEntry.climbNextFloorCheckAt = nowTimeSec + CONFIG.bombMiceSlopeRecoverGraceSec;
+        mEntry.climbCrestNextFloorAt = 0.0;
         mEntry.climbNextShipTraceAt = nowTimeSec + CONFIG.shipMidClimbTraceIntervalSec;
-        mEntry.walkableSlopeHits = 0;
         mEntry.detourUntil = 0.0;
+        mEntry.lateralPhase = 0;
+        mEntry.lateralSide = 0;
+        mEntry.lateralUntil = 0.0;
+        mEntry.lateralWp1 = null;
+        mEntry.lateralWp2 = null;
+        mEntry.lateralStallLoc = null;
+        mEntry.lowSpeedSince = 0.0;
+        mEntry.navPriorityActive = false;
+        mEntry.navPriorityStampAt = 0.0;
+        mEntry.navCacheValid = false;
         mEntry.stuckCount = 0;
-        return true;
+        return 1;
     }
 
     /**
@@ -1286,15 +2600,26 @@
      * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {NativePointer} ctrl - AAIController ポインタ。
      * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
+     * @param {number} [cooldownOverrideSec] - 登攀クールダウン上書き秒数（外壁中断時は 4.5 秒）。
      */
-    function exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec) {
+    function exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec, cooldownOverrideSec) {
         if (!mEntry || mEntry.climbPhase === 0) {
             return;
         }
+        var cooldownSec = (typeof cooldownOverrideSec === 'number' && Number.isFinite(cooldownOverrideSec) && cooldownOverrideSec > 0.0)
+            ? cooldownOverrideSec
+            : CONFIG.bombMiceClimbCooldownSec;
         mEntry.climbPhase = 0;
-        mEntry.climbCooldownUntil = nowTimeSec + CONFIG.bombMiceClimbCooldownSec;
+        mEntry.climbCooldownUntil = nowTimeSec + cooldownSec;
+        mEntry.climbSegmentIndex = 0;
+        mEntry.climbCheckedAboveTarget = false;
+        mEntry.climbIsElevatedCliff = false;
+        mEntry.climbApproachProbeDist = 0.0;
+        mEntry.climbLastWallDist = 99999.0;
         mEntry.stuckCount = 0;
-        mEntry.walkableSlopeHits = 0;
+        mEntry.lateralFailStreak = 0;
+        mEntry.navCacheValid = false;
+        mEntry.navCacheCompletePath = false;
         mEntry.nextRepathAt = nowTimeSec;
         mEntry.nextIdleRetryAt = nowTimeSec;
         try {
@@ -1327,17 +2652,50 @@
     }
 
     /**
-     * 登攀中の爆弾ネズミのフレーム更新を行う（垂直上昇・78 度未満傾角復帰・天面踏み込み）。
+     * K2_FindFloor を実行し、現在位置直下の可歩行性・距離・法線・軍艦該当有無を返す。
+     * @param {NativePointer} moveComp - UCharacterMovementComponent ポインタ。
+     * @param {{x: number, y: number, z: number}} loc - 検査座標。
+     * @returns {{walkable: boolean, dist: number, normZ: number, isShip: boolean}} 床面検査結果。
+     */
+    function queryBombMouseFloorBelow(moveComp, loc) {
+        try {
+            floorLocBuf.writeFloat(loc.x);
+            floorLocBuf.add(4).writeFloat(loc.y);
+            floorLocBuf.add(8).writeFloat(loc.z);
+            floorResultBuf.writeByteArray(zeroHitBytes);
+            UCharacterMovementComponent_K2_FindFloor(moveComp, floorLocBuf, floorResultBuf);
+            var flFlags = floorResultBuf.readU8();
+            var bWalkable = (flFlags & 0x02) !== 0;
+            var flDist = floorResultBuf.add(OFFSETS.FFindFloorResult_FloorDist).readFloat();
+            var flNormZ = floorResultBuf.add(OFFSETS.FFindFloorResult_HitNormalZ).readFloat();
+            var flActor = core.resolveWeakObject(floorResultBuf.add(OFFSETS.FFindFloorResult_HitActor));
+            var flComp = core.resolveWeakObject(floorResultBuf.add(OFFSETS.FFindFloorResult_HitComponent));
+            return {
+                walkable: bWalkable,
+                dist: Number.isFinite(flDist) ? flDist : 99999.0,
+                normZ: Number.isFinite(flNormZ) ? flNormZ : 0.0,
+                isShip: isWarshipOrGangwayActor(flActor, flComp)
+            };
+        } catch (e) {
+            return { walkable: false, dist: 99999.0, normZ: 0.0, isShip: false };
+        }
+    }
+
+    /**
+     * 段階的登攀中の爆弾ネズミをフレーム更新する。
+     * 1 セグメント（0.85×H ≈ 41 UU）ごとに前方 2 レイ・天面下方レイ・<75 度傾角復帰・空飛び防止ガードを評価し、
+     * 低障害物は最小高度で即座に天面接地（CREST_STEP）または歩行復帰し、Seg >= 3 の高崖のみ 420 UU/s へ加速する。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {NativePointer} ctrl - AAIController ポインタ。
      * @param {NativePointer} targetPtr - ターゲットアクター。
      * @param {{x: number, y: number, z: number}} ratLoc - 爆弾ネズミの座標。
      * @param {{x: number, y: number, z: number}} targetLoc - ターゲットの座標。
+     * @param {number} targetHalfHeight - ターゲットのカプセル半高（UU）。
      * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
      * @returns {boolean} 登攀継続中は true、終了した場合は false。
      */
-    function tickBombMouseWallClimb(worldPtr, mEntry, ctrl, targetPtr, ratLoc, targetLoc, nowTimeSec) {
+    function tickBombMouseWallClimb(worldPtr, mEntry, ctrl, targetPtr, ratLoc, targetLoc, targetHalfHeight, nowTimeSec) {
         var moveComp = mEntry.rat.add(OFFSETS.ACharacter_CharacterMovement).readPointer();
         if (moveComp.isNull() || core.isPendingKill(moveComp) || !ratLoc || !targetLoc) {
             exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
@@ -1365,12 +2723,20 @@
 
         var ux = (Number.isFinite(distXY) && distXY > 1.0) ? (dx / distXY) : 0.0;
         var uy = (Number.isFinite(distXY) && distXY > 1.0) ? (dy / distXY) : 0.0;
+        var hh = mEntry.capsuleHalfHeight || CONFIG.bombMiceDefaultCapsuleHalfHeightUU;
+        var fullH = mEntry.capsuleHeight || (hh * 2.0);
+        var rad = mEntry.capsuleRadius || CONFIG.bombMiceDefaultCapsuleRadiusUU;
+        var tgtHH = (typeof targetHalfHeight === 'number' && Number.isFinite(targetHalfHeight))
+            ? targetHalfHeight
+            : CONFIG.bombMiceDefaultTargetHalfHeightUU;
+        var footZ = ratLoc.z - hh;
+        var targetFootZ = targetLoc.z - tgtHH;
 
-        // 登攀中は 0.15 秒ごとに船殻・舷梯レイを再検査する
+        // 登攀中は軍艦近傍のみ 0.15 秒ごとに船殻・舷梯レイを再検査する
         if (nowTimeSec >= mEntry.climbNextShipTraceAt) {
             mEntry.climbNextShipTraceAt = nowTimeSec + CONFIG.shipMidClimbTraceIntervalSec;
             if (isNearShipBroadphase(ratLoc) && distXY > 1.0) {
-                var shipProbe = probeBombMouseForwardWall(worldPtr, mEntry.rat, targetPtr, ratLoc, ux, uy, CONFIG.shipForwardTraceDistUU);
+                var shipProbe = probeBombMouseSegmentWall(worldPtr, mEntry, targetPtr, ratLoc, ux, uy, CONFIG.shipForwardTraceDistUU);
                 if (shipProbe.hitShip) {
                     exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
                     return false;
@@ -1393,65 +2759,191 @@
         setActorYawUpright(mEntry.rat, dx, dy);
 
         if (mEntry.climbPhase === 1) {
-            // 78 度未満の傾角復帰判定（MOVE_Flying 中は CurrentFloor が空のため K2_FindFloor + 前方レイで判定）
-            if (elapsed >= CONFIG.bombMiceSlopeRecoverGraceSec && zGained >= CONFIG.bombMiceSlopeRecoverMinZGainUU &&
-                nowTimeSec >= mEntry.climbNextFloorCheckAt) {
-                mEntry.climbNextFloorCheckAt = nowTimeSec + CONFIG.bombMiceSlopeCheckIntervalSec;
-                try {
-                    var wallAhead = (distXY > 1.0)
-                        ? probeBombMouseForwardWall(worldPtr, mEntry.rat, targetPtr, ratLoc, ux, uy, 130.0)
-                        : { hitAny: false, hitShip: false, hitSteepWall: false };
-                    if (wallAhead.hitShip) {
+            var atSegBoundary = (ratLoc.z >= mEntry.climbSegmentGoalZ && nowTimeSec >= mEntry.climbNextSegmentCheckAt);
+            var tallPeriodicCheck = (mEntry.climbSegmentIndex >= 3 && nowTimeSec >= mEntry.climbNextSegmentCheckAt);
+            var aboveTargetCeiling = (targetFootZ > mEntry.climbStartFootZ && footZ >= targetFootZ + fullH * 0.25);
+            if (!aboveTargetCeiling) {
+                mEntry.climbCheckedAboveTarget = false;
+            }
+            var needAboveTargetCheck = (aboveTargetCeiling && !mEntry.climbCheckedAboveTarget);
+            var aboveRimAbortCeiling = (targetFootZ > mEntry.climbStartFootZ &&
+                footZ >= targetFootZ + Math.max(CONFIG.bombMiceClimbRimAbortMarginMinUU, fullH * CONFIG.bombMiceClimbRimAbortMarginHeightMult));
+            var aboveFlatCeiling = (targetFootZ <= mEntry.climbStartFootZ &&
+                footZ >= mEntry.climbStartFootZ + Math.max(CONFIG.bombMiceClimbFlatObstacleMaxZUU, fullH * 3.0));
+            var holdForBudget = false;
+
+            if (atSegBoundary || tallPeriodicCheck || needAboveTargetCheck || aboveRimAbortCeiling || aboveFlatCeiling) {
+                if (tickClimbChecksRemaining <= 0) {
+                    // Gold 6133 2C4G 保護: 1 Tick 上限到達時は 1 Tick だけ垂直静止待機し過上昇を抑止する
+                    if (atSegBoundary || needAboveTargetCheck || aboveRimAbortCeiling || aboveFlatCeiling) {
+                        holdForBudget = true;
+                    }
+                } else {
+                    tickClimbChecksRemaining--;
+                    if (aboveTargetCeiling) {
+                        mEntry.climbCheckedAboveTarget = true;
+                    }
+                    var normalProbeDist = rad + Math.max(60.0, fullH * 0.90);
+                    var segProbeDist = (mEntry.climbIsElevatedCliff && (mEntry.climbApproachProbeDist || 0.0) > normalProbeDist)
+                        ? Math.min(distXY, mEntry.climbApproachProbeDist)
+                        : normalProbeDist;
+                    var allowUpperSeg = !!(mEntry.climbIsElevatedCliff && targetFootZ > footZ + fullH * 0.75);
+                    var wall = (distXY > 1.0)
+                        ? probeBombMouseSegmentWall(
+                            worldPtr, mEntry, targetPtr, ratLoc, ux, uy,
+                            segProbeDist, allowUpperSeg, Math.max(150.0, targetFootZ - footZ)
+                        )
+                        : { hitShip: false, hitSteepWall: false, shinSteep: false, shinDist: 99999.0, headSteep: false, headDist: 99999.0, headAny: false, upperSteep: false, minWallDist: 99999.0 };
+
+                    if (wall.hitShip) {
                         exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
                         return false;
                     }
-                    if (wallAhead.hitSteepWall) {
-                        mEntry.walkableSlopeHits = 0;
+                    if (wall.hitSteepWall) {
+                        mEntry.climbLastWallDist = wall.minWallDist;
+                        if (wall.minWallDist <= normalProbeDist) {
+                            mEntry.climbApproachProbeDist = normalProbeDist;
+                        }
+                    }
+
+                    if (wall.shinSteep) {
+                        // ターゲット外壁上限（+95 UU）または平地障害物上限を超えても依然として急壁が隔てている場合は
+                        // 建物・塔の外壁とみなして即座に登攀中断（4.5 秒バックオフ）し、通常 NavMesh で出入口へ迂回させる
+                        if (aboveRimAbortCeiling || aboveFlatCeiling) {
+                            exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec, CONFIG.bombMiceEnclosedClimbBackoffSec);
+                            return false;
+                        }
+                        // 足元前方に依然として急壁あり: 頭上・上部が開けていれば半段（リップ越え）で止め、壁が続く場合のみ次段へ
+                        if (!wall.headSteep && !wall.upperSteep) {
+                            mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZInitial;
+                            mEntry.climbSegmentGoalZ = ratLoc.z + fullH * CONFIG.bombMiceClimbLipHalfSegRatio;
+                            mEntry.climbNextSegmentCheckAt = nowTimeSec + 0.08;
+                        } else if (!wall.upperSteep && wall.headAny && wall.headDist > wall.shinDist + fullH * 0.60) {
+                            mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZInitial;
+                            mEntry.climbSegmentGoalZ = ratLoc.z + fullH * CONFIG.bombMiceClimbLipHalfSegRatio;
+                            mEntry.climbNextSegmentCheckAt = nowTimeSec + 0.08;
+                        } else {
+                            mEntry.climbSegmentIndex++;
+                            if (mEntry.climbSegmentIndex >= 3) {
+                                // Seg >= 3（確定高崖）のみ Expanse 級岸壁向けに 420 UU/s へ加速
+                                mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZCliff;
+                                mEntry.climbSegmentGoalZ = ratLoc.z + fullH * CONFIG.bombMiceClimbTallSegRatio;
+                                mEntry.climbNextSegmentCheckAt = nowTimeSec + CONFIG.bombMiceClimbTallCheckIntervalSec;
+                            } else {
+                                mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZInitial;
+                                mEntry.climbSegmentGoalZ = ratLoc.z + fullH * CONFIG.bombMiceClimbSegHeightRatio;
+                                mEntry.climbNextSegmentCheckAt = nowTimeSec + 0.10;
+                            }
+                        }
+                    } else if (wall.headSteep || wall.upperSteep) {
+                        // 脛高さは雪の裾斜面（55〜77 度）や氷庇下で抜けているが、すぐ上部・前方に垂直氷壁が立ち上がっている:
+                        // 雪の裾斜面を天面と誤認して早期着地せず、垂直氷壁へ滑らかに上昇接続する
+                        if (aboveRimAbortCeiling || aboveFlatCeiling) {
+                            exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec, CONFIG.bombMiceEnclosedClimbBackoffSec);
+                            return false;
+                        }
+                        mEntry.climbSegmentIndex++;
+                        if (mEntry.climbSegmentIndex >= 3) {
+                            mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZCliff;
+                            mEntry.climbSegmentGoalZ = ratLoc.z + fullH * CONFIG.bombMiceClimbTallSegRatio;
+                            mEntry.climbNextSegmentCheckAt = nowTimeSec + CONFIG.bombMiceClimbTallCheckIntervalSec;
+                        } else {
+                            mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZInitial;
+                            mEntry.climbSegmentGoalZ = ratLoc.z + fullH * CONFIG.bombMiceClimbSegHeightRatio;
+                            mEntry.climbNextSegmentCheckAt = nowTimeSec + 0.10;
+                        }
                     } else {
-                        floorLocBuf.writeFloat(ratLoc.x);
-                        floorLocBuf.add(4).writeFloat(ratLoc.y);
-                        floorLocBuf.add(8).writeFloat(ratLoc.z);
-                        floorResultBuf.writeByteArray(zeroHitBytes);
-                        UCharacterMovementComponent_K2_FindFloor(moveComp, floorLocBuf, floorResultBuf);
-                        var flFlags = floorResultBuf.readU8();
-                        var bWalkable = (flFlags & 0x02) !== 0;
-                        var flDist = floorResultBuf.add(OFFSETS.FFindFloorResult_FloorDist).readFloat();
-                        var flNormZ = floorResultBuf.add(OFFSETS.FFindFloorResult_HitNormalZ).readFloat();
-                        var flActor = core.resolveWeakObject(floorResultBuf.add(OFFSETS.FFindFloorResult_HitActor));
-                        var flComp = core.resolveWeakObject(floorResultBuf.add(OFFSETS.FFindFloorResult_HitComponent));
-                        if (bWalkable && Number.isFinite(flDist) && flDist <= CONFIG.bombMiceSlopeRecoverMaxFloorDistUU &&
-                            Number.isFinite(flNormZ) && flNormZ > WALKABLE_RECOVER_COS_75 &&
-                            !isWarshipOrGangwayActor(flActor, flComp)) {
-                            mEntry.walkableSlopeHits++;
-                            if (mEntry.walkableSlopeHits >= CONFIG.bombMiceSlopeRecoverHitsNeeded) {
+                        // 脛・頭・上部の全レイが開放または連続緩斜面へ復帰: 前方天面レイ + 足元床面検査で即座に踏み込みまたは歩行復帰
+                        var enteredMicroSeg = false;
+                        if (distXY > 1.0) {
+                            var ledgeFwdDist = rad + Math.max(38.0, fullH * 0.55);
+                            var ledgeX = ratLoc.x + ux * ledgeFwdDist;
+                            var ledgeY = ratLoc.y + uy * ledgeFwdDist;
+                            var ledgeStartZ = footZ + fullH * 0.85;
+                            var ledgeEndZ = footZ - fullH * 0.75;
+                            var ledgeRay = traceWallRayIgnorePawns(
+                                worldPtr, mEntry.rat, targetPtr,
+                                ledgeX, ledgeY, ledgeStartZ,
+                                ledgeX, ledgeY, ledgeEndZ
+                            );
+                            if (ledgeRay.isShip) {
                                 exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
                                 return false;
                             }
-                        } else {
-                            mEntry.walkableSlopeHits = 0;
+                            if (ledgeRay.hit && !ledgeRay.isPawn && !ledgeRay.startPenetrating &&
+                                ledgeRay.normZ >= WALKABLE_RECOVER_COS_75) {
+                                var ledgeTopZ = ledgeStartZ - ledgeRay.dist;
+                                if (Number.isFinite(ledgeTopZ)) {
+                                    // MOVE_Flying には StepUp が無いため、足元（footZ）が天面高さ（+3 UU 以内）まで確実に上がってから CREST_STEP へ移行する
+                                    if (ledgeTopZ <= footZ + 3.0) {
+                                        // 障害物天面をクリア: 即座に短い CREST_STEP へ移行して過上昇ゼロで着地する
+                                        mEntry.climbPhase = 2;
+                                        mEntry.climbCrestUntil = nowTimeSec + CONFIG.bombMiceCrestDurationSec;
+                                        mEntry.climbCrestNextFloorAt = nowTimeSec + CONFIG.bombMiceCrestTouchdownDelaySec;
+                                    } else {
+                                        // 既に 75 度未満の連続可歩行斜面上に到達していれば、前方斜面を追い掛けず即座に通常歩行へ復帰する
+                                        var slopeTolLedge = Math.max(28.0, fullH * 0.55);
+                                        var flLedge = queryBombMouseFloorBelow(moveComp, ratLoc);
+                                        if (flLedge.walkable && !flLedge.isShip && flLedge.dist <= slopeTolLedge && flLedge.normZ > WALKABLE_RECOVER_COS_75) {
+                                            exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
+                                            return false;
+                                        }
+                                        // リップ直下: 天面高さに合わせた極小マイクロセグメントのみ上昇
+                                        mEntry.climbVelZCurrent = CONFIG.bombMiceClimbVelZInitial;
+                                        mEntry.climbSegmentGoalZ = ledgeTopZ + hh + 8.0;
+                                        mEntry.climbNextSegmentCheckAt = nowTimeSec + 0.06;
+                                        enteredMicroSeg = true;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (mEntry.climbPhase === 1 && !enteredMicroSeg) {
+                            var fl = queryBombMouseFloorBelow(moveComp, ratLoc);
+                            var slopeTol = Math.max(28.0, fullH * 0.55);
+                            if (fl.walkable && !fl.isShip && fl.dist <= slopeTol && fl.normZ > WALKABLE_RECOVER_COS_75) {
+                                // <75 度の可歩行斜面へ復帰済み: 直ちに MOVE_Walking へ戻す
+                                exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
+                                return false;
+                            }
+                            if (aboveTargetCeiling) {
+                                // 足元基準でターゲット床高をクリア済みかつ前方急壁なし -> 天面踏み込みへ
+                                mEntry.climbPhase = 2;
+                                mEntry.climbCrestUntil = nowTimeSec + CONFIG.bombMiceCrestDurationSec;
+                                mEntry.climbCrestNextFloorAt = nowTimeSec + CONFIG.bombMiceCrestTouchdownDelaySec;
+                            } else if (aboveFlatCeiling) {
+                                exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec, CONFIG.bombMiceEnclosedClimbBackoffSec);
+                                return false;
+                            } else {
+                                // 空飛び防止ガード: 前方・上部・天面とも完全に開放空間であれば上昇継続せず自然着地へ戻す
+                                exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
+                                return false;
+                            }
                         }
                     }
-                } catch (eFl) {}
+                }
             }
 
-            // フェーズ 1: 垂直上昇（直立姿勢で垂直壁・氷壁に沿ってカプセルスイープ上昇 + オーバーハング回避）
-            var desiredZ = Math.max(targetLoc.z + CONFIG.bombMiceClimbTopMarginUU, mEntry.climbMinGoalZ);
-            if (ratLoc.z >= desiredZ) {
-                mEntry.climbPhase = 2;
-                mEntry.climbCrestUntil = nowTimeSec + CONFIG.bombMiceCrestDurationSec;
-            } else {
+            if (mEntry.climbPhase === 1) {
+                if (holdForBudget) {
+                    moveComp.add(OFFSETS.UMovementComponent_Velocity).writeFloat(0.0);
+                    moveComp.add(OFFSETS.UMovementComponent_Velocity + 4).writeFloat(0.0);
+                    moveComp.add(OFFSETS.UMovementComponent_Velocity + 8).writeFloat(0.0);
+                    return true;
+                }
                 if (nowTimeSec >= mEntry.climbLastZCheckAt) {
                     var dzStep = ratLoc.z - mEntry.climbLastCheckZ;
                     mEntry.climbLastCheckZ = ratLoc.z;
                     mEntry.climbLastZCheckAt = nowTimeSec + 0.25;
-                    if (nowTimeSec >= mEntry.climbBackoffUntil && dzStep < 20.0) {
+                    var minZStep = Math.max(12.0, fullH * 0.22);
+                    if (nowTimeSec >= mEntry.climbBackoffUntil && dzStep < minZStep) {
                         mEntry.climbNoZCount++;
                         if (mEntry.climbNoZCount >= CONFIG.bombMiceClimbNoZMaxCount) {
                             exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
                             return false;
                         }
                         mEntry.climbBackoffUntil = nowTimeSec + CONFIG.bombMiceClimbBackoffSec;
-                    } else if (dzStep >= 20.0) {
+                    } else if (dzStep >= minZStep) {
                         mEntry.climbNoZCount = 0;
                     }
                 }
@@ -1460,18 +2952,34 @@
                     moveComp.add(OFFSETS.UMovementComponent_Velocity + 4).writeFloat(-uy * CONFIG.bombMiceClimbBackoffVelXY);
                     moveComp.add(OFFSETS.UMovementComponent_Velocity + 8).writeFloat(CONFIG.bombMiceClimbBackoffVelZ);
                 } else {
-                    moveComp.add(OFFSETS.UMovementComponent_Velocity).writeFloat(ux * CONFIG.bombMiceClimbVelXY);
-                    moveComp.add(OFFSETS.UMovementComponent_Velocity + 4).writeFloat(uy * CONFIG.bombMiceClimbVelXY);
-                    moveComp.add(OFFSETS.UMovementComponent_Velocity + 8).writeFloat(CONFIG.bombMiceClimbVelZ);
+                    var activeVelXY = (mEntry.climbIsElevatedCliff && (mEntry.climbLastWallDist || 0.0) > rad + 75.0)
+                        ? CONFIG.bombMiceClimbApproachVelXY
+                        : CONFIG.bombMiceClimbVelXY;
+                    var curVelZ = (typeof mEntry.climbVelZCurrent === 'number' && mEntry.climbVelZCurrent > 0.0)
+                        ? mEntry.climbVelZCurrent
+                        : CONFIG.bombMiceClimbVelZInitial;
+                    moveComp.add(OFFSETS.UMovementComponent_Velocity).writeFloat(ux * activeVelXY);
+                    moveComp.add(OFFSETS.UMovementComponent_Velocity + 4).writeFloat(uy * activeVelXY);
+                    moveComp.add(OFFSETS.UMovementComponent_Velocity + 8).writeFloat(curVelZ);
                 }
                 return true;
             }
         }
 
-        // フェーズ 2: 天面踏み込み（崖天面へ水平に踏み込んで確実に乗せる）
-        if (nowTimeSec >= mEntry.climbCrestUntil || distXY <= 85.0) {
+        // フェーズ 2: 天面踏み込み（CREST_STEP: 短時間水平押し込み＋着地検知で即 MOVE_Walking 復帰）
+        if (nowTimeSec >= mEntry.climbCrestUntil || distXY <= 75.0) {
             exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
             return false;
+        }
+        if (nowTimeSec >= (mEntry.climbCrestNextFloorAt || 0.0)) {
+            mEntry.climbCrestNextFloorAt = nowTimeSec + CONFIG.bombMiceCrestTouchdownIntervalSec;
+            var crestFl = queryBombMouseFloorBelow(moveComp, ratLoc);
+            if (crestFl.walkable && !crestFl.isShip &&
+                crestFl.dist <= CONFIG.bombMiceCrestTouchdownFloorDistUU &&
+                crestFl.normZ > WALKABLE_RECOVER_COS_75) {
+                exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
+                return false;
+            }
         }
         moveComp.add(OFFSETS.UMovementComponent_Velocity).writeFloat(ux * CONFIG.bombMiceCrestVelXY);
         moveComp.add(OFFSETS.UMovementComponent_Velocity + 4).writeFloat(uy * CONFIG.bombMiceCrestVelXY);
@@ -1480,7 +2988,7 @@
     }
 
     /**
-     * 爆弾ネズミ 1 個体のターゲット選定・登攀制御・スタック回避・NavMesh 再探索を駆動する。
+     * 爆弾ネズミ 1 個体のターゲット選定・登攀制御・低障害物左右迂回・スタック回避・NavMesh 再探索を駆動する。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {{x: number, y: number, z: number}|null} ratLoc - 爆弾ネズミの座標。
@@ -1502,6 +3010,9 @@
             if (mEntry.climbPhase !== 0) {
                 exitBombMouseWallClimb(mEntry, ctrl, nowTimeSec);
             }
+            if (mEntry.lateralPhase !== 0) {
+                exitBombMouseLateralDetour(mEntry, nowTimeSec, false, ratLoc, null);
+            }
             if (mEntry.currentTarget && !mEntry.currentTarget.isNull()) {
                 mEntry.currentTarget = ptr(0);
                 try { ADH_AnimalCharacter_SetTargetCharacter(mEntry.rat, ptr(0)); } catch (e0) {}
@@ -1514,12 +3025,36 @@
         if (targetChanged) {
             mEntry.currentTarget = chosen.human;
             mEntry.detourUntil = 0.0;
+            mEntry.lateralPhase = 0;
+            mEntry.lateralSide = 0;
+            mEntry.lateralLastSide = 0;
+            mEntry.lateralSideMemoryUntil = 0.0;
+            mEntry.lateralFailedSide = 0;
+            mEntry.lateralFailedSideUntil = 0.0;
+            mEntry.lateralUntil = 0.0;
+            mEntry.lateralWp1 = null;
+            mEntry.lateralWp2 = null;
+            mEntry.lateralStallLoc = null;
+            mEntry.lateralFailStreak = 0;
+            mEntry.lateralBudgetDefers = 0;
+            mEntry.lowSpeedSince = 0.0;
+            mEntry.navPriorityActive = false;
+            mEntry.navPriorityStampAt = 0.0;
+            mEntry.navCacheValid = false;
+            mEntry.navCacheCompletePath = false;
             mEntry.lastProgressDist = null;
             try {
                 // ADH_AnimalCharacter::Tick のネイティブ段差スタック自動ジャンプを有効化・同期
                 ADH_AnimalCharacter_SetTargetCharacter(mEntry.rat, chosen.human);
             } catch (e1) {}
         }
+
+        var tgtHH = (typeof chosen.halfHeight === 'number' && Number.isFinite(chosen.halfHeight))
+            ? chosen.halfHeight
+            : CONFIG.bombMiceDefaultTargetHalfHeightUU;
+        var ratHH = mEntry.capsuleHalfHeight || CONFIG.bombMiceDefaultCapsuleHalfHeightUU;
+        var ratFullH = mEntry.capsuleHeight || (ratHH * 2.0);
+        var elevatedFootThresh = Math.max(CONFIG.bombMiceElevatedFootDzUU, ratFullH * 1.75);
 
         // 船内スポーン個体が一度船外地面へ降りたら以降は船外個体扱い（再登船を禁止）
         var mcCur = mEntry.rat.add(OFFSETS.ACharacter_CharacterMovement).readPointer();
@@ -1529,12 +3064,21 @@
             mEntry.startedOnShip = false;
         }
 
-        // 垂直氷壁・岸壁登攀中は 2 段階ステートマシンが移動を完全制御する
+        // 垂直氷壁・岸壁の段階的登攀中はステートマシンが移動を完全制御する
         if (mEntry.climbPhase !== 0) {
-            if (tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec)) {
+            if (tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH, nowTimeSec)) {
                 return;
             }
             // 登攀終了フレームは直ちに通常 NavMesh 追尾を再発行する
+            targetChanged = true;
+        }
+
+        // 低障害物の左右迂回中は 2 段階ラテラルバイパスステートマシンが移動を制御する
+        if (mEntry.lateralPhase !== 0) {
+            if (tickBombMouseLateralDetour(mEntry, ctrl, ratLoc, chosen.loc, nowTimeSec)) {
+                return;
+            }
+            // 迂回完了・終了フレームは即座に通常 NavMesh 追尾を再発行する
             targetChanged = true;
         }
 
@@ -1553,16 +3097,55 @@
 
         var distToTarget = ratLoc ? core.distance3D(ratLoc, chosen.loc) : 9999.0;
 
-        // 1) スマート登攀・アンチスタック監視（0.65 秒毎に接近進捗 + 高度差 + 実移動を検査）
+        // 0) 早期低速スタック監視（0.15 秒毎に水平速度のみ読み取り、0.30 秒以上停滞した時のみ 30 m 以内の低障害物左右迂回を探査）
+        if (ratLoc && distToTarget > CONFIG.bombMiceTriggerRadiusUU &&
+            mEntry.detourUntil <= nowTimeSec && nowTimeSec >= (mEntry.nextLowSpeedCheckAt || 0.0)) {
+            mEntry.nextLowSpeedCheckAt = nowTimeSec + CONFIG.bombMiceLowSpeedCheckIntervalSec;
+            if (!mcCur.isNull() && !core.isPendingKill(mcCur) &&
+                mcCur.add(OFFSETS.UCharacterMovementComponent_MovementMode).readU8() === 1) {
+                var vx = mcCur.add(OFFSETS.UMovementComponent_Velocity).readFloat();
+                var vy = mcCur.add(OFFSETS.UMovementComponent_Velocity + 4).readFloat();
+                var speedXySq = (Number.isFinite(vx) && Number.isFinite(vy)) ? (vx * vx + vy * vy) : 0.0;
+                if (speedXySq < CONFIG.bombMiceLowSpeedThresholdUU * CONFIG.bombMiceLowSpeedThresholdUU) {
+                    if (mEntry.lowSpeedSince <= 0.0) {
+                        mEntry.lowSpeedSince = nowTimeSec;
+                    } else if ((nowTimeSec - mEntry.lowSpeedSince) >= CONFIG.bombMiceLowSpeedTriggerSec) {
+                        var earlyFootDz = (chosen.loc.z - tgtHH) - (ratLoc.z - ratHH);
+                        // 高崖・氷壁下（footDz >= 180 UU）では早期左右迂回で予算を消費せず直後の登攀判定へ渡す
+                        if (earlyFootDz < CONFIG.bombMiceLateralTallCliffFootDzUU) {
+                            var requireLowEarly = (earlyFootDz >= elevatedFootThresh);
+                            var earlyDetourRes = tryStartBombMouseLateralDetour(
+                                worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH,
+                                moveStatus, partialPath, true, requireLowEarly, nowTimeSec
+                            );
+                            if (earlyDetourRes === 1) {
+                                return;
+                            }
+                            if (earlyDetourRes === -1) {
+                                mEntry.nextLowSpeedCheckAt = nowTimeSec + CONFIG.bombMiceLateralBudgetDeferSec;
+                                return;
+                            }
+                        }
+                    }
+                } else {
+                    mEntry.lowSpeedSince = 0.0;
+                }
+            } else {
+                mEntry.lowSpeedSince = 0.0;
+            }
+        }
+
+        // 1) スマート段階的登攀・アンチスタック監視（0.65 秒毎に接近進捗 + 足元基準高度差 footDz + 実移動を検査）
         var forceRepath = false;
         if (ratLoc && nowTimeSec >= mEntry.nextStuckCheckAt) {
             var prevLoc = mEntry.lastProgressLoc;
             var prevDist = mEntry.lastProgressDist;
+            var prevStuckCount = mEntry.stuckCount;
             mEntry.lastProgressLoc = { x: ratLoc.x, y: ratLoc.y, z: ratLoc.z };
             mEntry.lastProgressDist = distToTarget;
             mEntry.nextStuckCheckAt = nowTimeSec + CONFIG.bombMiceStuckCheckIntervalSec;
 
-            var dz = chosen.loc.z - ratLoc.z;
+            var footDz = (chosen.loc.z - tgtHH) - (ratLoc.z - ratHH);
             var dxT = chosen.loc.x - ratLoc.x;
             var dyT = chosen.loc.y - ratLoc.y;
             var distXY = Math.sqrt(dxT * dxT + dyT * dyT);
@@ -1577,71 +3160,137 @@
 
                 if (movedDist >= CONFIG.bombMiceStuckMinProgressUU) {
                     mEntry.stuckCount = 0;
+                    mEntry.lateralFailStreak = 0;
                 } else {
                     mEntry.stuckCount++;
                 }
 
-                // 登攀発動直前のみ 1 検査窓につき最大 1 回だけ 45 m 以内の歩行可能 NavMesh 経路を遅延照会する
+                // 登攀発動直前のみ 1 検査窓につき最大 1 回だけ 30 m 以内の歩行可能 NavMesh 経路（1 秒キャッシュ・A* 予算付き）を遅延照会する
                 var walkableNavChecked = false;
-                var hasWalkableNav = false;
+                var walkableNavState = 0;
                 var climbRejectedInTick = false;
 
                 /**
-                 * 現在のスタック検査窓内で最大 1 回だけ完全歩行可能 NavMesh 経路の有無を照会する。
-                 * @returns {boolean} 45 m 以内の完全歩行可能 NavMesh 経路が存在すれば true。
+                 * 現在のスタック検査窓内で最大 1 回だけ 30 m 優先範囲の完全歩行可能 NavMesh 経路を照会する。
+                 * @returns {number} 1: 経路あり, 0: 経路なし, -1: Tick A* 予算上限により繰延。
                  */
                 function checkWalkableNavOnce() {
                     if (!walkableNavChecked) {
                         walkableNavChecked = true;
-                        hasWalkableNav = hasWalkableNavPathWithinLimit(
+                        walkableNavState = evaluateWalkableNavPriority(
                             worldPtr,
+                            mEntry,
                             ratLoc,
                             chosen.loc,
-                            CONFIG.bombMiceWalkableNavMaxDistUU
+                            nowTimeSec
                         );
                     }
-                    return hasWalkableNav;
+                    return walkableNavState;
                 }
 
-                // 条件 A: ターゲットが高所（dz >= 95 UU）で崖下停滞・部分経路停止 -> 45 m 以内に完全歩行可能経路がなければ垂直登攀へ移行（船体は遮断）
-                var elevatedStalled = (dz >= CONFIG.bombMiceElevatedDzUU && distXY <= CONFIG.bombMiceElevatedMaxXyUU &&
+                /**
+                 * Tick 予算超過時にスタック検査状態を巻き戻し、1 Tick 後へ安全に繰延する。
+                 */
+                function deferStuckCheckOneTick() {
+                    mEntry.lastProgressLoc = prevLoc;
+                    mEntry.lastProgressDist = prevDist;
+                    mEntry.stuckCount = prevStuckCount;
+                    mEntry.nextStuckCheckAt = nowTimeSec + CONFIG.bombMiceLateralBudgetDeferSec;
+                }
+
+                // 条件 A: ターゲットが高所（足元基準 footDz >= 85 UU, 30 m 以内）で停滞・部分経路停止
+                // 30 m 以内の完全歩行可能 NavMesh 経路がある場合は通常 NavMesh 追尾へ復帰させる
+                var elevatedStalled = (footDz >= elevatedFootThresh && distXY <= CONFIG.bombMiceElevatedMaxXyUU &&
                     ((closedDist < CONFIG.bombMiceMinCloseProgressUU && zGainWin < CONFIG.bombMiceMinZProgressUU) ||
                      (distXY <= CONFIG.bombMiceCloseWallXyUU && (moveStatus !== 3 || partialPath))));
                 if (canClimbNow && elevatedStalled) {
-                    if (mEntry.stuckCount >= 2 || !checkWalkableNavOnce()) {
-                        if (enterBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec)) {
-                            tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec);
+                    // 高崖・氷壁（footDz >= 180 UU）では 13 体密集時の迂回予算消費・繰延飢餓を避けて直接登攀判定へ進む
+                    if (footDz < CONFIG.bombMiceLateralTallCliffFootDzUU &&
+                        distToTarget > CONFIG.bombMiceTriggerRadiusUU && distXY <= CONFIG.bombMiceLateralMaxRangeUU) {
+                        var elevDetourRes = tryStartBombMouseLateralDetour(
+                            worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH,
+                            moveStatus, partialPath, true, true, nowTimeSec
+                        );
+                        if (elevDetourRes === 1) {
+                            return;
+                        }
+                        if (elevDetourRes === -1) {
+                            deferStuckCheckOneTick();
+                            return;
+                        }
+                    }
+                    var elevNavRes = checkWalkableNavOnce();
+                    if (elevNavRes === -1) {
+                        deferStuckCheckOneTick();
+                        return;
+                    }
+                    if (elevNavRes === 0) {
+                        var elevClimbRes = enterBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH, nowTimeSec);
+                        if (elevClimbRes === 1) {
+                            tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH, nowTimeSec);
+                            return;
+                        }
+                        if (elevClimbRes === -1) {
+                            deferStuckCheckOneTick();
                             return;
                         }
                         climbRejectedInTick = true;
-                    } else if (partialPath || moveStatus !== 3) {
-                        // 45 m 以内の完全歩行可能 NavMesh 経路が存在するため登攀を抑止し、通常追尾へ復帰させる
+                    } else {
+                        // 30 m 以内の完全歩行可能 NavMesh 経路が存在するため飛行登攀を禁止し、通常 NavMesh 追尾へ復帰させる
                         forceRepath = true;
                     }
                 }
 
-                // 条件 B: 壁・岩に引っかかり実移動 < 70 UU（船体・舷梯は跳躍・登攀ともに遮断）
+                // 条件 B: 障害物・壁に引っかかり実移動 < 70 UU（低障害物は左右迂回を最優先、完全歩行可能経路あり時は通常追尾優先）
                 if (movedDist < CONFIG.bombMiceStuckMinProgressUU) {
+                    if ((footDz < CONFIG.bombMiceLateralTallCliffFootDzUU || distXY > 450.0) &&
+                        distToTarget > CONFIG.bombMiceTriggerRadiusUU && distXY <= CONFIG.bombMiceLateralMaxRangeUU) {
+                        var stuckDetourRes = tryStartBombMouseLateralDetour(
+                            worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH,
+                            moveStatus, partialPath, false, footDz >= elevatedFootThresh, nowTimeSec
+                        );
+                        if (stuckDetourRes === 1) {
+                            return;
+                        }
+                        if (stuckDetourRes === -1) {
+                            deferStuckCheckOneTick();
+                            return;
+                        }
+                    }
                     var shouldClimbStuck = false;
                     if (canClimbNow && !climbRejectedInTick) {
-                        if (mEntry.stuckCount >= 2) {
-                            // 2 回連続の物理スタック時は歩行可能経路の有無に関わらず登攀へフォールバックする
-                            shouldClimbStuck = true;
-                        } else if (dz >= CONFIG.bombMiceElevatedDzUU) {
-                            if (!checkWalkableNavOnce()) {
-                                shouldClimbStuck = true;
-                            } else {
+                        // 物理スタック時（stuckCount >= 2 / 入口混雑含む）も必ず NavMesh 到達性を確認し、
+                        // 30 m 以内の完全歩行可能経路が存在する場合は通常追尾を優先する
+                        var stuckNavRes = checkWalkableNavOnce();
+                        if (stuckNavRes === -1) {
+                            deferStuckCheckOneTick();
+                            return;
+                        }
+                        if (stuckNavRes === 1) {
+                            // 完全歩行可能経路あり: 平地小段差の初回のみ控えめ跳躍を許可し、通常追尾を再発行
+                            // ただし開放氷壁下で壊れた坂道 NavMesh により 3 回以上完全停止した場合は密閉建物検査付きで登攀へフォールバック
+                            if (footDz < elevatedFootThresh && mEntry.stuckCount === 1) {
                                 triggerBombMouseVault(worldPtr, mEntry, chosen.human, ratLoc, chosen.loc, nowTimeSec);
+                            } else if (mEntry.stuckCount >= 3 && footDz >= elevatedFootThresh && (moveStatus !== 3 || partialPath)) {
+                                shouldClimbStuck = true;
                             }
-                        } else if (!triggerBombMouseVault(worldPtr, mEntry, chosen.human, ratLoc, chosen.loc, nowTimeSec) &&
-                            !checkWalkableNavOnce()) {
+                            forceRepath = true;
+                        } else if (mEntry.stuckCount >= 2 || footDz >= elevatedFootThresh) {
+                            shouldClimbStuck = true;
+                        } else if (!triggerBombMouseVault(worldPtr, mEntry, chosen.human, ratLoc, chosen.loc, nowTimeSec)) {
                             shouldClimbStuck = true;
                         }
                     }
-                    if (shouldClimbStuck &&
-                        enterBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec)) {
-                        tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, nowTimeSec);
-                        return;
+                    if (shouldClimbStuck) {
+                        var stuckClimbRes = enterBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH, nowTimeSec);
+                        if (stuckClimbRes === 1) {
+                            tickBombMouseWallClimb(worldPtr, mEntry, ctrl, chosen.human, ratLoc, chosen.loc, tgtHH, nowTimeSec);
+                            return;
+                        }
+                        if (stuckClimbRes === -1) {
+                            deferStuckCheckOneTick();
+                            return;
+                        }
                     }
                     if (mEntry.stuckCount >= 3) {
                         // 登攀クールダウン中・船体遮断中の連続スタック時は周辺 NavMesh へ一時迂回（自爆しない）
@@ -1920,11 +3569,25 @@
         var mcKey = (!mcPtr.isNull() && !core.isPendingKill(mcPtr)) ? mcPtr.toString() : '';
         var initLoc = core.getActorLocation(ratPtr);
         var startedOnShip = isBombMouseOnShip(ratPtr, initLoc);
+        var ratCapsule = readActorCapsuleMetrics(
+            ratPtr,
+            CONFIG.bombMiceDefaultCapsuleHalfHeightUU,
+            CONFIG.bombMiceDefaultCapsuleRadiusUU
+        );
+        // パック召喚時のスタック検査・低速監視を複数 Tick へ分散して 2C4G サーバーのスパイクを防ぐ
+        var packStaggerSec = (ratSpawnCounter % 6) * 0.05;
+        ratSpawnCounter = (ratSpawnCounter + 1) & 0x7FFFFFFF;
+        var validNowSec = Number.isFinite(nowTimeSec) ? nowTimeSec : 0.0;
+        var ratLifetimeJitterSec = CONFIG.bombMiceLifetimeJitterMinSec +
+            Math.random() * (CONFIG.bombMiceLifetimeJitterMaxSec - CONFIG.bombMiceLifetimeJitterMinSec);
         var entry = {
             rat: ratPtr,
             controller: ctrl,
             moveCompKey: mcKey,
             startedOnShip: startedOnShip,
+            capsuleHalfHeight: ratCapsule.halfHeight,
+            capsuleHeight: ratCapsule.fullHeight,
+            capsuleRadius: ratCapsule.radius,
             ptrKey: ident.ptrKey,
             internalIndex: ident.internalIndex,
             nameRaw: ident.nameRaw,
@@ -1932,26 +3595,65 @@
             spellKey: spellKey,
             instigatorHuman: instigatorHuman,
             preferredTarget: preferredTarget,
+            expiresAt: validNowSec + CONFIG.bombMiceMaxLifetimeSec + ratLifetimeJitterSec,
             currentTarget: ptr(0),
             lastTargetLoc: null,
             lastProgressLoc: initLoc ? { x: initLoc.x, y: initLoc.y, z: initLoc.z } : null,
             lastProgressDist: null,
-            nextStuckCheckAt: nowTimeSec + CONFIG.bombMiceStuckCheckIntervalSec,
+            nextStuckCheckAt: nowTimeSec + CONFIG.bombMiceStuckCheckIntervalSec + packStaggerSec,
             stuckCount: 0,
             nextVaultAt: 0.0,
+            navPriorityActive: false,
+            navPriorityStampAt: 0.0,
+            navCacheValid: false,
+            navCacheTime: 0.0,
+            navCacheResult: false,
+            navCacheCompletePath: false,
+            navCacheFromLoc: null,
+            navCacheToLoc: null,
+            lateralPhase: 0,
+            lateralSide: 0,
+            lateralLastSide: 0,
+            lateralSideMemoryUntil: 0.0,
+            lateralFailedSide: 0,
+            lateralFailedSideUntil: 0.0,
+            lateralPhaseStartAt: 0.0,
+            lateralUntil: 0.0,
+            lateralNextStallCheckAt: 0.0,
+            lateralStartLoc: null,
+            lateralStallLoc: null,
+            lateralStartTargetDist: 0.0,
+            lateralWp1: null,
+            lateralWp2: null,
+            lateralForwardX: 0.0,
+            lateralForwardY: 0.0,
+            lateralClearDist: 0.0,
+            lateralCooldownUntil: 0.0,
+            nextLateralProbeAt: nowTimeSec + 0.40 + packStaggerSec,
+            lateralFailStreak: 0,
+            lateralBudgetDefers: 0,
+            lowSpeedSince: 0.0,
+            nextLowSpeedCheckAt: nowTimeSec + 0.35 + packStaggerSec,
             climbPhase: 0,
             climbStartAt: 0.0,
             climbStartZ: 0.0,
-            climbMinGoalZ: 0.0,
+            climbStartFootZ: 0.0,
+            climbSegmentIndex: 0,
+            climbSegmentGoalZ: 0.0,
+            climbVelZCurrent: CONFIG.bombMiceClimbVelZInitial,
+            climbCheckedAboveTarget: false,
+            climbIsElevatedCliff: false,
+            climbApproachProbeDist: 0.0,
+            climbLastWallDist: 99999.0,
+            climbNextSegmentCheckAt: 0.0,
             climbLastZCheckAt: 0.0,
             climbLastCheckZ: 0.0,
             climbBackoffUntil: 0.0,
             climbNoZCount: 0,
             climbCrestUntil: 0.0,
+            climbCrestNextFloorAt: 0.0,
             climbCooldownUntil: 0.0,
-            climbNextFloorCheckAt: 0.0,
             climbNextShipTraceAt: 0.0,
-            walkableSlopeHits: 0,
             savedBrakingFly: 0.0,
             savedMaxFlySpeed: 600.0,
             detourUntil: 0.0,
@@ -2075,6 +3777,11 @@
         if (entry.climbPhase !== 0) {
             exitBombMouseWallClimb(entry, entry.controller, 0.0);
         }
+        entry.lateralPhase = 0;
+        entry.lateralSide = 0;
+        entry.lateralUntil = 0.0;
+        entry.lateralWp1 = null;
+        entry.lateralWp2 = null;
         entry.detonated = true;
         entry.fusing = false;
         finishedBombMouseIds.add(entry.identityKey);
@@ -2101,6 +3808,11 @@
         if (entry.climbPhase !== 0) {
             exitBombMouseWallClimb(entry, entry.controller, 0.0);
         }
+        entry.lateralPhase = 0;
+        entry.lateralSide = 0;
+        entry.lateralUntil = 0.0;
+        entry.lateralWp1 = null;
+        entry.lateralWp2 = null;
         entry.detonated = true;
         finishedBombMouseIds.add(entry.identityKey);
         cleanupBombMouseMoveComp(entry);
@@ -2197,10 +3909,39 @@
     }
 
     /**
-     * 爆弾ネズミ持続終了時の非起爆クリーンアップ（追跡解除・完了マーク・専用コントローラ遅延回収）を行う。
+     * 最大生存時間またはスペル持続終了に達した爆弾ネズミを起爆させずに自然死亡（失敗時は強制破棄）させる。
+     * @param {Object} entry - 期限切れとなった爆弾ネズミ追跡エントリ。
+     * @param {NativePointer} world - 現在の UWorld ポインタ。
+     * @param {string} reason - 終了理由ラベル（ログ用）。
+     */
+    function expireBombMouse(entry, world, reason) {
+        if (!entry || entry.detonated) {
+            return;
+        }
+        var ratPtr = entry.rat;
+        defuseBombMouse(entry, reason);
+        if (!ratPtr || ratPtr.isNull() || core.isPendingKill(ratPtr)) {
+            return;
+        }
+        if ((ADH_Character_IsAlive(ratPtr) & 1) !== 0) {
+            try {
+                UGameplayStatics_ApplyDamage(ratPtr, CONFIG.bombMiceLifetimeKillDamage, ptr(0), ptr(0), ptr(0));
+            } catch (eDmg) {}
+        }
+        if (!core.isPendingKill(ratPtr) && (ADH_Character_IsAlive(ratPtr) & 1) !== 0 &&
+            world && !world.isNull()) {
+            try {
+                UWorld_DestroyActor(world, ratPtr, 0, 1);
+            } catch (eDestroy) {}
+        }
+    }
+
+    /**
+     * 爆弾ネズミ持続終了時の非起爆クリーンアップ（自然死亡・追跡解除・完了マーク・専用コントローラ遅延回収）を行う。
      * @param {NativePointer} spellPtr - 期限切れとなった TS_BombMice_C インスタンスポインタ。
      */
     function handleBombMiceOnExpired(spellPtr) {
+        var wt = core.getWorldAndTime();
         var expSpellKey = spellPtr.toString();
         activeBombMiceSpells.delete(expSpellKey);
         var toDefuse = [];
@@ -2210,7 +3951,7 @@
             }
         });
         for (var i = 0; i < toDefuse.length; i++) {
-            defuseBombMouse(toDefuse[i], 'expired');
+            expireBombMouse(toDefuse[i], wt.world, 'expired');
         }
     }
 
@@ -2241,8 +3982,16 @@
         pendingBombMouseDetonations.length = 0;
         pendingDestroyControllers.length = 0;
         gangwayCache.clear();
+        tickLateralTracesRemaining = CONFIG.bombMiceMaxLateralTracesPerTick;
+        tickClimbChecksRemaining = CONFIG.bombMiceMaxClimbChecksPerTick;
+        tickNavQueriesRemaining = CONFIG.bombMiceMaxNavQueriesPerTick;
+        ratSpawnCounter = 0;
         shipCache.valid = false;
         shipCache.warship = ptr(0);
+        if (cachedClasses.navQueryNoClimb.isNull() || core.isPendingKill(cachedClasses.navQueryNoClimb)) {
+            cachedClasses.navQueryNoClimb = ptr(0);
+            cachedClasses.navQueryNoClimbTried = false;
+        }
         if (ratCdoSwapDepth === 0) {
             restoreWildRatCdoDefaults();
         }
@@ -2254,6 +4003,9 @@
      * @param {NativePointer} gameStatePtr - 現在の ADH_GameState ポインタ。
      */
     function onBombMiceTick(wt, gameStatePtr) {
+        tickLateralTracesRemaining = CONFIG.bombMiceMaxLateralTracesPerTick;
+        tickClimbChecksRemaining = CONFIG.bombMiceMaxClimbChecksPerTick;
+        tickNavQueriesRemaining = CONFIG.bombMiceMaxNavQueriesPerTick;
         updateWarshipCache(gameStatePtr);
 
         // 防御的整合チェック: SpawnAI 外で BP_Prey_Rat CDO が変更されたままにならないよう復元
@@ -2332,6 +4084,10 @@
             }
             if ((ADH_Character_IsAlive(mEntry.rat) & 1) === 0) {
                 defuseBombMouse(mEntry, 'not_alive');
+                continue;
+            }
+            if (Number.isFinite(mEntry.expiresAt) && wt.timeSeconds >= mEntry.expiresAt) {
+                expireBombMouse(mEntry, wt.world, 'lifetime_expired');
                 continue;
             }
             var rLoc = core.getActorLocation(mEntry.rat);

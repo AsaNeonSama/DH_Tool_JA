@@ -64,18 +64,12 @@ pub const OPUS_SIGNAL_VOICE: i32 = 3001;
 pub const OPUS_VOICE_SAMPLE_RATE: i32 = 48_000;
 /// Voice Opus channel count (`1` = mono).
 pub const OPUS_VOICE_CHANNELS: i32 = 1;
-/// Voice Opus target bitrate (`32 kbps`).
-pub const OPUS_VOICE_BITRATE_BPS: i32 = 32_000;
-/// Voice Opus encoder computational complexity (`5`, balanced quality/CPU).
-pub const OPUS_VOICE_COMPLEXITY: i32 = 5;
-/// Expected packet loss percentage (`15%`) configured for Opus In-Band FEC tuning.
-pub const OPUS_VOICE_EXPECTED_LOSS_PERC: i32 = 15;
-
-/// Maximum encoded Opus packet byte length matching `dh-voice-proto` (`MAX_OPUS_PAYLOAD`).
-pub const OPUS_MAX_PAYLOAD_BYTES: usize = 512;
-
-/// Opus DTX comfort/silence frames are `<= 2` bytes; suppress TX on pure DTX silence frames.
-pub const OPUS_DTX_SILENCE_MAX_BYTES: usize = 2;
+/// Voice Opus target bitrate (`48 kbps` fullband hybrid — crisp speech with ample headroom for In-Band FEC).
+pub const OPUS_VOICE_BITRATE_BPS: i32 = 48_000;
+/// Voice Opus encoder computational complexity (`8`, high quality with low CPU overhead).
+pub const OPUS_VOICE_COMPLEXITY: i32 = 8;
+/// Expected packet loss percentage (`10%`) configured for Opus In-Band FEC tuning without starving primary speech.
+pub const OPUS_VOICE_EXPECTED_LOSS_PERC: i32 = 10;
 
 /// Sanity cap on `opus_{encoder,decoder}_get_size` (`256 KiB`).
 pub const OPUS_MAX_STATE_BYTES: usize = 262_144;

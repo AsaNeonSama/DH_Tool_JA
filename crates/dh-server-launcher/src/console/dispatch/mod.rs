@@ -7,7 +7,7 @@ pub use crate::structs::console::{
 };
 pub use format::{
     emit_console_log_event, format_console_command_preview, format_result_badge,
-    noop_console_log_sink, render_console_log_record,
+    render_console_log_record,
 };
 pub use handlers::{
     handle_add_item, handle_broadcast, handle_console_command, handle_kick_player,

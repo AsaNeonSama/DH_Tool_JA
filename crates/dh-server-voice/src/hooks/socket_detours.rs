@@ -2,18 +2,24 @@
 
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::MutexGuard;
 
 use dh_voice_proto::is_dhv2_packet;
-use windows::Win32::Networking::WinSock::{sendto, WSAGetLastError, SOCKADDR, SOCKET};
+use windows::core::PSTR;
+use windows::Win32::Networking::WinSock::{
+    getsockopt, sendto, setsockopt, WSAGetLastError, WSASetLastError, SOCKADDR, SOCKET, SOL_SOCKET,
+    SO_RCVBUF, SO_SNDBUF, WSAEWOULDBLOCK,
+};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
 use crate::consts::patch::{
     ESOCKET_RECEIVE_FLAG_PEEK, ESOCKET_TYPE_DATAGRAM, OFFSET_FINTERNET_ADDR_STORAGE,
     OFFSET_FSOCKET_RAW_SOCKET, SOCKADDR_STORAGE_LEN,
 };
-use crate::consts::relay::MAX_DHV2_DRAIN_PER_CALL;
+use crate::consts::relay::{
+    MAX_DHV2_DRAIN_PER_CALL, SERVER_UDP_RCVBUF_TARGETS, SERVER_UDP_SNDBUF_TARGETS,
+};
 use crate::hooks::{
     extract_peer_endpoint_checked, lock_relay_engine, read_raw_socket_checked,
     read_socket_type_checked, ORIG_CLOSE, ORIG_RECV_FROM,
@@ -33,6 +39,65 @@ static FIRST_UNAUTH_DROP_LOGGED: AtomicBool = AtomicBool::new(false);
 static FIRST_CONTROL_SENT_LOGGED: AtomicBool = AtomicBool::new(false);
 /// Ensures the first relayed DHV2 voice frame is logged at most once.
 static FIRST_VOICE_RELAY_LOGGED: AtomicBool = AtomicBool::new(false);
+/// Raw Win32 UDP `SOCKET` handle whose `SO_RCVBUF`/`SO_SNDBUF` were already raised (`0` = none).
+static TUNED_UDP_RAW_SOCKET: AtomicUsize = AtomicUsize::new(0);
+
+/// Raises a `WinSock` integer buffer option (`SO_RCVBUF` or `SO_SNDBUF`) to the largest accepted
+/// size in `targets` (descending order), returning `(previous_bytes, applied_bytes)`.
+fn raise_socket_buffer_with_fallback(sock: SOCKET, optname: i32, targets: &[i32]) -> (i32, i32) {
+    let mut current_bytes: [u8; 4] = [0u8; 4];
+    let mut opt_len: i32 = 4;
+    // SAFETY: `current_bytes` is a 4-byte writable buffer matching `opt_len == 4` for `SOL_SOCKET`.
+    let get_rc: i32 = unsafe {
+        getsockopt(
+            sock,
+            SOL_SOCKET,
+            optname,
+            PSTR(current_bytes.as_mut_ptr()),
+            &raw mut opt_len,
+        )
+    };
+    let prev: i32 = if get_rc == 0 && opt_len == 4 {
+        i32::from_ne_bytes(current_bytes)
+    } else {
+        0
+    };
+    for &target_bytes in targets {
+        if prev >= target_bytes {
+            return (prev, prev);
+        }
+        let target_raw: [u8; 4] = target_bytes.to_ne_bytes();
+        // SAFETY: `sock` is a live UDP socket handle and `target_raw` is a valid 4-byte `i32` option.
+        let set_rc: i32 = unsafe { setsockopt(sock, SOL_SOCKET, optname, Some(&target_raw)) };
+        if set_rc == 0 {
+            return (prev, target_bytes);
+        }
+    }
+    (prev, prev)
+}
+
+/// Ensures the shared dedicated-server UE4 game UDP socket has generous OS receive (`2 MiB`) and
+/// send (`4 MiB`) buffers with step-down fallback so 8-player 7x voice fan-out and 30 Hz combat
+/// ticks never overflow UE4's `128 KiB` default kernel buffer while staying 2C4G-friendly.
+fn ensure_udp_socket_buffers_tuned(raw_socket: usize) {
+    if raw_socket == 0 || raw_socket == usize::MAX {
+        return;
+    }
+    if TUNED_UDP_RAW_SOCKET.load(Ordering::Acquire) == raw_socket {
+        return;
+    }
+    let sock: SOCKET = SOCKET(raw_socket);
+    let (prev_rcv, new_rcv): (i32, i32) =
+        raise_socket_buffer_with_fallback(sock, SO_RCVBUF, &SERVER_UDP_RCVBUF_TARGETS);
+    let (prev_snd, new_snd): (i32, i32) =
+        raise_socket_buffer_with_fallback(sock, SO_SNDBUF, &SERVER_UDP_SNDBUF_TARGETS);
+    TUNED_UDP_RAW_SOCKET.store(raw_socket, Ordering::Release);
+    if is_logging_enabled() && (new_rcv != prev_rcv || new_snd != prev_snd) {
+        log_line(&format!(
+            "tuned server UDP socket buffers: raw_socket={raw_socket} rcv={prev_rcv}->{new_rcv} snd={prev_snd}->{new_snd}"
+        ));
+    }
+}
 
 /// Transmits a raw UDP datagram over `raw_socket` to `target` via `WinSock` `sendto`.
 fn send_udp_packet(raw_socket: usize, target: PeerEndpoint, payload: &[u8]) {
@@ -74,7 +139,7 @@ pub(crate) unsafe extern "system" fn hooked_recv_from(
     outcome.unwrap_or(0)
 }
 
-/// Inner `FSocketBSD::RecvFrom` handler draining up to 128 DHV2 packets per UE4 receive call.
+/// Inner `FSocketBSD::RecvFrom` handler draining up to 256 DHV2 packets per UE4 receive call.
 unsafe fn hooked_recv_from_inner(
     socket_ptr: *mut c_void,
     data: *mut u8,
@@ -128,6 +193,8 @@ unsafe fn hooked_recv_from_inner(
         // SAFETY: Invalid socket handle delegates directly to UE4.
         return unsafe { orig_fn(socket_ptr, data, buffer_size, bytes_read, source, flags) };
     }
+
+    ensure_udp_socket_buffers_tuned(raw_socket);
 
     if is_logging_enabled() && !FIRST_RECV_LOGGED.swap(true, Ordering::AcqRel) {
         log_line(&format!(
@@ -235,19 +302,19 @@ unsafe fn hooked_recv_from_inner(
                     }
                 }
                 RelayDispatch::RelayVoice {
-                    recipients,
+                    voice_packets,
                     control_packets,
                 } => {
                     if is_logging_enabled()
                         && !FIRST_VOICE_RELAY_LOGGED.swap(true, Ordering::AcqRel)
                     {
                         log_line(&format!(
-                            "first DHV2 VoiceFrame relayed (bytes={read_len}, recipients={}, raw_socket={raw_socket})",
-                            recipients.len()
+                            "first DHV3 encrypted VoiceFrame relayed (in_bytes={read_len}, recipients={}, raw_socket={raw_socket})",
+                            voice_packets.len()
                         ));
                     }
-                    for recipient in recipients {
-                        send_udp_packet(raw_socket, recipient, packet_mut);
+                    for pkt in voice_packets {
+                        send_control_packet(raw_socket, &pkt);
                     }
                     for pkt in control_packets {
                         send_control_packet(raw_socket, &pkt);
@@ -257,13 +324,19 @@ unsafe fn hooked_recv_from_inner(
         }
     }
 
-    // All `MAX_DHV2_DRAIN_PER_CALL` slots were DHV2 packets: tell UE4 "no game packet ready"
-    // (`*BytesRead = 0`, return `true`) so UE4 never sees DHV2 bytes.
+    // All `MAX_DHV2_DRAIN_PER_CALL` slots were DHV2 packets: match UE4's genuine UDP
+    // `WSAEWOULDBLOCK` return contract (`*BytesRead = 0`, `WSASetLastError(WSAEWOULDBLOCK)`,
+    // return `false`/`0`) so `UIpNetDriver::TickDispatch` exits cleanly without miscounting
+    // leftover bytes or incrementing `FDDoSDetection::BadPacketCounter`.
+    // SAFETY: Sets thread-local WinSock error code to `WSAEWOULDBLOCK` matching native `recvfrom`.
+    unsafe {
+        WSASetLastError(WSAEWOULDBLOCK.0);
+    }
     // SAFETY: `bytes_read` is verified 4-byte-aligned in user space.
     unsafe {
         *bytes_read = 0;
     }
-    1
+    0
 }
 
 /// Detour for `FSocketBSD::Close` (Win64 ABI), strictly wrapped in `catch_unwind`.
@@ -279,6 +352,12 @@ pub(crate) unsafe extern "system" fn hooked_close(socket_ptr: *mut c_void) -> u8
             // SAFETY: Read `FSocketBSD::Socket` BEFORE `orig_close` resets it to `INVALID_SOCKET`.
             if let Some(raw_socket) = unsafe { read_raw_socket_checked(socket_ptr) } {
                 if raw_socket != usize::MAX {
+                    let _cleared: Result<usize, usize> = TUNED_UDP_RAW_SOCKET.compare_exchange(
+                        raw_socket,
+                        0,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    );
                     let mut guard: MutexGuard<'static, RelayEngine> = lock_relay_engine();
                     guard.on_socket_closed(raw_socket);
                 }

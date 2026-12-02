@@ -4,9 +4,9 @@ use std::sync::{Arc, MutexGuard};
 
 use dh_updater::consts::SERVER_LAUNCHER_ASSET_NAME;
 use dh_updater::{
-    check_latest_official_release, download_and_verify_update, replace_executable_and_spawn,
-    DownloadedUpdateAsset, UpdateAvailableInfo, UpdateCheckResult, UpdateProgressCallback,
-    UpdateProgressEvent, UpdateProgressStage,
+    check_available_releases, download_and_verify_update, replace_executable_and_spawn,
+    resolve_selected_update_candidate, DownloadedUpdateAsset, UpdateCandidateInfo, UpdateChannel,
+    UpdateCheckResult, UpdateProgressCallback, UpdateProgressEvent, UpdateProgressStage,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -188,8 +188,9 @@ pub async fn execute_admin_console_action(
 /// Opens the current working directory containing runtime patch logs in the OS file explorer.
 #[tauri::command]
 pub async fn open_logs_folder(app: AppHandle) -> Result<(), String> {
-    let cwd: PathBuf = std::env::current_dir()
-        .map_err(|_| languages::gui_text(GuiMsgCode::LogDirResolveFailed).to_string())?;
+    let cwd: PathBuf = std::env::current_dir().map_err(|_: std::io::Error| {
+        languages::gui_text(GuiMsgCode::LogDirResolveFailed).to_string()
+    })?;
     let cwd_str: String = cwd.to_string_lossy().to_string();
     app.opener()
         .open_path(cwd_str, None::<&str>)
@@ -320,7 +321,9 @@ pub async fn update_next_round_plan(
     active
         .cmd_tx
         .send(ServerControlCommand::UpdateNextPlan(plan))
-        .map_err(|_| languages::gui_text(GuiMsgCode::ServerNotRunning).to_string())?;
+        .map_err(|_: mpsc::error::SendError<ServerControlCommand>| {
+            languages::gui_text(GuiMsgCode::ServerNotRunning).to_string()
+        })?;
     Ok(languages::gui_text(GuiMsgCode::NextRoundPlanUpdated).to_string())
 }
 
@@ -335,7 +338,9 @@ pub async fn restart_server_now(state: State<'_, GuiAppState>) -> Result<(), Str
     active
         .cmd_tx
         .send(ServerControlCommand::RestartNow)
-        .map_err(|_| languages::gui_text(GuiMsgCode::ServerNotRunning).to_string())
+        .map_err(|_: mpsc::error::SendError<ServerControlCommand>| {
+            languages::gui_text(GuiMsgCode::ServerNotRunning).to_string()
+        })
 }
 
 /// Cancels the post-match auto-restart countdown so the user can edit setup options.
@@ -349,7 +354,9 @@ pub async fn cancel_countdown_for_reconfigure(state: State<'_, GuiAppState>) -> 
     active
         .cmd_tx
         .send(ServerControlCommand::CancelCountdownForReconfigure)
-        .map_err(|_| languages::gui_text(GuiMsgCode::ServerNotRunning).to_string())
+        .map_err(|_: mpsc::error::SendError<ServerControlCommand>| {
+            languages::gui_text(GuiMsgCode::ServerNotRunning).to_string()
+        })
 }
 
 /// Stops the active server supervisor gracefully, aborting on timeout to prevent leaked tasks.
@@ -400,32 +407,35 @@ pub async fn get_license_text() -> Result<String, String> {
     Ok(EMBEDDED_LICENSE_TEXT.to_string())
 }
 
-/// Queries GitHub for the latest official stable release of `DH_ServerLauncher.exe`.
+/// Queries GitHub for the latest official Release and Pre-Release of `DH_ServerLauncher.exe`.
 #[tauri::command]
 pub async fn check_launcher_update(
     state: State<'_, GuiAppState>,
 ) -> Result<UpdateCheckResult, String> {
     let result: UpdateCheckResult = tokio::task::spawn_blocking(|| {
-        check_latest_official_release(GUI_APP_VERSION, SERVER_LAUNCHER_ASSET_NAME)
+        check_available_releases(GUI_APP_VERSION, SERVER_LAUNCHER_ASSET_NAME)
     })
     .await
     .map_err(|err: tokio::task::JoinError| format!("更新確認タスクが中断されました: {err}"))??;
 
     {
-        let mut pending: MutexGuard<'_, Option<UpdateAvailableInfo>> = state
+        let mut pending: MutexGuard<'_, Option<UpdateCheckResult>> = state
             .pending_update
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (*pending).clone_from(&result.update);
+        *pending = Some(result.clone());
     }
     Ok(result)
 }
 
-/// Downloads, verifies (SHA-256 + x64 PE), atomically replaces, and relaunches `DH_ServerLauncher.exe`.
+/// Downloads, verifies (SHA-256 + x64 PE), atomically replaces, and relaunches `DH_ServerLauncher.exe`
+/// from the user-selected channel of the previously checked GitHub Releases.
 #[tauri::command]
 pub async fn apply_launcher_update(
     app: AppHandle,
     state: State<'_, GuiAppState>,
+    channel: UpdateChannel,
+    target_tag: Option<String>,
 ) -> Result<(), String> {
     let server_busy: bool = {
         let mut sup_slot: AsyncMutexGuard<'_, Option<ActiveSupervisorHandle>> =
@@ -445,12 +455,16 @@ pub async fn apply_launcher_update(
         );
     }
 
-    let update_info: UpdateAvailableInfo = state
-        .pending_update
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
-        .ok_or_else(|| "更新情報が見つかりません。先に更新確認を実行してください。".to_string())?;
+    let update_info: UpdateCandidateInfo = {
+        let cached_guard: MutexGuard<'_, Option<UpdateCheckResult>> = state
+            .pending_update
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cached: &UpdateCheckResult = cached_guard.as_ref().ok_or_else(|| {
+            "更新情報が見つかりません。先に更新確認を実行してください。".to_string()
+        })?;
+        resolve_selected_update_candidate(cached, channel, target_tag.as_deref())?.clone()
+    };
 
     let cancel_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     {
@@ -477,7 +491,7 @@ pub async fn apply_launcher_update(
     });
 
     let dl_exe: PathBuf = current_exe.clone();
-    let dl_info: UpdateAvailableInfo = update_info.clone();
+    let dl_info: UpdateCandidateInfo = update_info.clone();
     let dl_cancel: Arc<AtomicBool> = Arc::clone(&cancel_flag);
     let dl_cb: UpdateProgressCallback = Arc::clone(&on_progress);
 
@@ -539,6 +553,11 @@ pub async fn apply_launcher_update(
         return Err(err);
     }
 
+    let channel_label: &str = match update_info.channel {
+        UpdateChannel::Release => "正式リリース",
+        UpdateChannel::Prerelease => "プレリリース",
+    };
+
     let _: Result<(), tauri::Error> = app.emit(
         EVENT_APP_UPDATE_PROGRESS,
         &UpdateProgressEvent {
@@ -548,8 +567,8 @@ pub async fn apply_launcher_update(
             percent: Some(100),
             speed_bps: 0,
             message: format!(
-                "v{} への更新が完了しました。ランチャーを再起動しています...",
-                update_info.latest_version
+                "{} ({channel_label}) への更新が完了しました。ランチャーを再起動しています...",
+                update_info.tag_name
             ),
         },
     );

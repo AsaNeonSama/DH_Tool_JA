@@ -16,6 +16,14 @@
       "pak_filename": "Old_Expanse_p.pak",
       "image_filename": "Old_Expanse_p.jpg",
       "sha512": "a9933304e428b5170b3e299219c8e2ad260741a25927e12c47b19e21ca06acfc4ec7a56c227aa944651c2585f1d5796f5cfc4fff0af5f637a4e0d931387f17b9"
+    },
+    {
+      "id": "quest_ja",
+      "name": "クエスト日本語化 (クエスト報酬対応)",
+      "description": "バニラで英語表記のままだった全14種クエスト（配布ポップアップ・完了通知・ESC進捗表示）を日本語化する PAK MOD。サーバー側の「クエスト報酬」MODと併用してください。",
+      "pak_filename": "DH_QuestJa_Client_p.pak",
+      "image_filename": "DH_QuestJa_Client_p.jpg",
+      "sha512": "d2893baeea50ed05f44682f40022e8a265a2c84327fad39354aba61841236ff5417a0e1f170611f15e484efe6cc4c4a02db5d74850a122ae5e8d2236fab9491e"
     }
   ]
 }

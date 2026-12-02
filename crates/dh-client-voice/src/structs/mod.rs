@@ -1,3 +1,5 @@
+//! Struct, enum, and FFI type definitions for `dh-client-voice`.
+
 pub mod dsp;
 pub mod engine;
 pub mod jitter;
@@ -8,10 +10,13 @@ pub mod state;
 pub mod ue4;
 pub mod wasapi;
 
-pub use dsp::{AgcLimiterState, BiquadHpfState, DspFrameResult, DspPipeline, VadGateState};
+pub use dsp::{
+    AgcLimiterState, BiquadHpfState, DspFrameResult, DspPipeline, NoiseFloorExpanderState,
+    VadGateState, VocalRescueState,
+};
 pub use engine::{
-    ClientVoiceSession, DecodedPlayoutFrame, GameSocketEndpoint, RemotePeerVoice,
-    TxCapturePipeline, VoiceRxState,
+    ClientCryptoRxOutcome, ClientCryptoState, ClientVoiceSession, DecodedPlayoutFrame,
+    GameSocketEndpoint, PendingClientHandshake, RemotePeerVoice, TxCapturePipeline, VoiceRxState,
 };
 pub use jitter::{BufferedVoicePacket, JitterStats, PlayoutAction, SpeakerJitterBuffer};
 pub use opus::{

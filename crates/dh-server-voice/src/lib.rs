@@ -1,4 +1,4 @@
-//! Dread Hunger Dedicated Server zero-extra-port DHV2 UDP voice relay DLL (`dh_voice_server.dll`).
+//! Dread Hunger Dedicated Server zero-extra-port `DHV3` encrypted UDP voice relay DLL (`dh_voice_server.dll`).
 
 pub mod consts;
 pub mod dll_main;
@@ -19,6 +19,6 @@ pub use patcher::{
 pub use relay::is_valid_server_uid;
 pub use structs::patch::{DetourError, HookInstallReport};
 pub use structs::relay::{
-    AlignedSockAddr, OutboundControlPacket, PeerEndpoint, PeerKey, RelayDispatch, RelayEngine,
-    SocketRelayState, TokenBucket, VoicePeerEntry,
+    AlignedSockAddr, OutboundControlPacket, PeerEndpoint, PeerKey, PendingVoiceSession,
+    RelayDispatch, RelayEngine, SocketRelayState, TokenBucket, VoicePeerEntry,
 };

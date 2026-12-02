@@ -1,0 +1,132 @@
+/* タブ 04: 基本設定パネル・チップ・コンパクトトグル */
+.nb-card.settings-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-right: 5px;
+  margin-bottom: 5px;
+}
+
+.settings-fields-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 4px 2px 2px;
+}
+
+.settings-fields-area .field-grid {
+  flex-shrink: 0;
+  gap: 7px 12px;
+}
+
+.settings-fields-area .field-group {
+  gap: 3px;
+}
+
+.settings-fields-area .nb-input {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+.settings-fields-area .nb-btn {
+  min-height: 32px;
+  padding: 4px 14px;
+}
+
+.settings-toggle-group {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding-bottom: 4px;
+}
+
+.settings-toggle-group .toggle-row.compact-toggle {
+  flex: 1 1 50px;
+  min-height: 37px;
+  max-height: 50px;
+  padding: 3px 16px;
+}
+
+.settings-fields-area .toggle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.settings-fields-area .nb-switch {
+  width: 52px;
+  height: 26px;
+}
+
+.settings-fields-area .nb-switch-track::after {
+  width: 16px;
+  height: 16px;
+  left: 3px;
+  top: 2px;
+}
+
+.settings-fields-area .nb-switch input:checked + .nb-switch-track::after {
+  transform: translateX(24px);
+}
+
+.settings-action-bar {
+  flex-shrink: 0;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 2px dashed rgba(10, 10, 15, 0.22);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.chip.ok { background: var(--green); color: var(--ink); }
+.chip.err { background: var(--red); color: #ffffff; }
+.chip.warn { background: var(--yellow); color: var(--ink); }
+.chip.info { background: var(--cyan); color: var(--ink); }
+.chip.purple { background: var(--purple); color: #ffffff; border-color: var(--purple-deep); }
+.chip.magenta { background: var(--magenta); color: #ffffff; border-color: var(--ink); }
+.chip.dark { background: var(--ink); color: #ffffff; }
+
+.toggle-row.compact-toggle {
+  padding: 6px 11px;
+}
+
+.toggle-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 900;
+}

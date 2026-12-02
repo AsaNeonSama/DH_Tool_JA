@@ -1,5 +1,8 @@
-/// WASAPI shared-mode buffer duration in 100-nanosecond `REFERENCE_TIME` units (`40 ms`).
-pub const WASAPI_BUFFER_DURATION_HNS: i64 = 400_000;
+/// WASAPI shared-mode buffer duration in 100-nanosecond `REFERENCE_TIME` units (`100 ms`).
+///
+/// In shared mode with `EVENTCALLBACK`, WASAPI still signals on the native `10 ms` device period;
+/// a `100 ms` buffer solely prevents capture overruns/discontinuities during OS scheduling spikes.
+pub const WASAPI_BUFFER_DURATION_HNS: i64 = 1_000_000;
 
 /// Event wait timeout in milliseconds on the WASAPI capture thread.
 pub const WASAPI_CAPTURE_WAIT_MS: u32 = 50;
@@ -9,6 +12,18 @@ pub const WASAPI_CAPTURE_POLL_MS: u32 = 10;
 
 /// Polling cadence in milliseconds on the WASAPI loopback render-reference thread (`10 ms`).
 pub const WASAPI_LOOPBACK_POLL_MS: u32 = 10;
+
+/// Number of consecutive empty loopback polls (`~30 ms` true output silence) required before
+/// feeding a silence frame into AEC3 (prevents injecting fake zero gaps between active packets).
+pub const WASAPI_LOOPBACK_IDLE_POLLS_BEFORE_SILENCE: u32 = 3;
+
+/// Maximum loopback render frames drained per `10 ms` capture frame so AEC3 reference delay
+/// stays tightly synchronized even across slight render/capture clock drift.
+pub const WASAPI_MAX_RENDER_DRAIN_PER_CAPTURE: usize = 4;
+
+/// Cutoff ratio (`fc / dst_rate = 0.45`) for the 2nd-order Butterworth anti-aliasing low-pass
+/// filter enabled automatically when downsampling (`src_rate > dst_rate`).
+pub const WASAPI_LPF_NYQUIST_RATIO: f64 = 0.45;
 
 /// Sleep duration in milliseconds before reopening a WASAPI endpoint after hot-plug invalidation.
 pub const WASAPI_RECONNECT_BACKOFF_MS: u32 = 250;

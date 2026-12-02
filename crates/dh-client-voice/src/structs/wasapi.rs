@@ -36,7 +36,9 @@ pub struct WasapiStreamFormat {
     pub sample_format: WasapiSampleFormat,
 }
 
-/// Linear sample-rate converter for non-48 kHz WASAPI endpoints (zero-copy bypass at 48 kHz).
+/// Sample-rate converter for non-48 kHz WASAPI endpoints (zero-copy bypass at 48 kHz;
+/// 4-point Catmull-Rom cubic interpolation with 2nd-order Butterworth anti-aliasing low-pass
+/// pre-filtering when downsampling).
 #[derive(Debug, Clone)]
 pub struct LinearResampler {
     /// Input stream sample rate in Hz.
@@ -45,10 +47,18 @@ pub struct LinearResampler {
     pub(crate) dst_rate: u32,
     /// Current fractional sample phase inside `[0.0, 1.0)`.
     pub(crate) frac_pos: f64,
-    /// Last input sample used for linear interpolation across chunk boundaries.
-    pub(crate) prev_sample: f32,
-    /// Whether `prev_sample` has been initialized from at least one input sample.
+    /// Four-point sliding history `[s0, s1, s2, s3]` for Catmull-Rom cubic interpolation (`s1..s2`).
+    pub(crate) history: [f32; 4],
+    /// Whether `history` has been primed from at least one input sample.
     pub(crate) has_prev: bool,
+    /// Whether the downsampling anti-aliasing Butterworth low-pass filter is active (`src_rate > dst_rate`).
+    pub(crate) use_lpf: bool,
+    /// Biquad low-pass feedforward coefficients `(b0, b1, b2)`.
+    pub(crate) lpf_b: [f64; 3],
+    /// Biquad low-pass feedback coefficients `(a1, a2)`.
+    pub(crate) lpf_a: [f64; 2],
+    /// Biquad low-pass Direct Form II Transposed delay registers `(z1, z2)`.
+    pub(crate) lpf_z: [f64; 2],
 }
 
 /// Bounded ring buffer transferring `10 ms` (`480`-sample @ `48 kHz` mono) render-reference
@@ -64,7 +74,7 @@ pub struct RenderReferenceRing {
 /// Per-frame mutable callback executing exclusively on the WASAPI capture thread (requires neither
 /// `Send` nor `Sync` so non-`Send` DSP objects like `EchoCanceller3` stay thread-local with zero locking).
 pub type CaptureFrameHandler =
-    Box<dyn FnMut(&[f32; DSP_FRAME_SAMPLES_10MS], Option<&[f32; DSP_FRAME_SAMPLES_10MS]>)>;
+    Box<dyn FnMut(&[f32; DSP_FRAME_SAMPLES_10MS], &[[f32; DSP_FRAME_SAMPLES_10MS]])>;
 
 /// `Send` factory moved once into the WASAPI capture thread to construct the thread-local
 /// [`CaptureFrameHandler`] (e.g., `DspPipeline` + `OpusEncoder`).

@@ -9,5 +9,5 @@ pub use bridge::{
 pub use dispatch::{
     emit_console_log_event, format_console_command_preview, format_result_badge, handle_add_item,
     handle_broadcast, handle_console_command, handle_kick_player, handle_send_thrall_msg,
-    handle_set_human, handle_set_storage, noop_console_log_sink, render_console_log_record,
+    handle_set_human, handle_set_storage, render_console_log_record,
 };

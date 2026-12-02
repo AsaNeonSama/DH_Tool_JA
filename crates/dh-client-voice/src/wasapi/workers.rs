@@ -12,9 +12,10 @@ use windows::Win32::Foundation::{
 #[cfg(windows)]
 use windows::Win32::Media::Audio::{
     eCapture, eCommunications, eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDevice,
-    IMMDeviceCollection, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
-    DEVICE_STATE_ACTIVE, WAVEFORMATEX,
+    IMMDeviceCollection, IMMDeviceEnumerator, MMDeviceEnumerator,
+    AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE,
+    WAVEFORMATEX,
 };
 #[cfg(windows)]
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
@@ -25,7 +26,8 @@ use windows::Win32::System::Com::{
 };
 #[cfg(windows)]
 use windows::Win32::System::Threading::{
-    CreateEventW, WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, GetCurrentThread, SetThreadPriority, WaitForMultipleObjects, WaitForSingleObject,
+    THREAD_PRIORITY_HIGHEST,
 };
 #[cfg(windows)]
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
@@ -37,7 +39,8 @@ use crate::consts::wasapi::{
     HRESULT_COM_S_FALSE, HRESULT_COM_S_OK, PKEY_DEVICE_FRIENDLY_NAME_D1,
     PKEY_DEVICE_FRIENDLY_NAME_D2, PKEY_DEVICE_FRIENDLY_NAME_D3, PKEY_DEVICE_FRIENDLY_NAME_D4,
     PKEY_DEVICE_FRIENDLY_NAME_PID, WASAPI_BUFFER_DURATION_HNS, WASAPI_CAPTURE_POLL_MS,
-    WASAPI_CAPTURE_WAIT_MS, WASAPI_LOOPBACK_POLL_MS, WASAPI_MAX_ACCUMULATOR_SAMPLES,
+    WASAPI_CAPTURE_WAIT_MS, WASAPI_LOOPBACK_IDLE_POLLS_BEFORE_SILENCE, WASAPI_LOOPBACK_POLL_MS,
+    WASAPI_MAX_ACCUMULATOR_SAMPLES, WASAPI_MAX_RENDER_DRAIN_PER_CAPTURE,
     WASAPI_RECONNECT_BACKOFF_MS,
 };
 #[cfg(windows)]
@@ -281,9 +284,10 @@ fn try_init_audio_client_once(
 }
 
 /// Initializes a WASAPI capture client with resilient fallbacks for strict USB/BT/Realtek drivers:
-/// 1. `EVENTCALLBACK` with `hnsBufferDuration = 0` (native driver-aligned shared-mode period).
-/// 2. `EVENTCALLBACK` with explicit `40 ms` buffer duration.
-/// 3. Shared-mode timer polling (`flags = 0`, `40 ms` buffer) when `EVENTCALLBACK` is rejected.
+/// 1. `EVENTCALLBACK` with explicit `100 ms` shared-mode buffer (still wakes at native `10 ms`
+///    device period while giving generous overrun headroom against OS scheduling spikes).
+/// 2. `EVENTCALLBACK` with `hnsBufferDuration = 0` (native driver-aligned shared-mode period).
+/// 3. Shared-mode timer polling (`flags = 0`, `100 ms` buffer) when `EVENTCALLBACK` is rejected.
 #[cfg(windows)]
 fn activate_and_init_capture(
     device: &IMMDevice,
@@ -292,25 +296,25 @@ fn activate_and_init_capture(
     match try_init_audio_client_once(
         device,
         AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-        0,
+        WASAPI_BUFFER_DURATION_HNS,
         Some(cap_event),
     ) {
-        Ok((client, fmt)) => Ok((client, fmt, CaptureInitMode::EventDrivenDefaultBuffer)),
+        Ok((client, fmt)) => Ok((client, fmt, CaptureInitMode::EventDrivenExplicitBuffer)),
         Err(first_err) => {
             log_line(&format!(
-                "wasapi capture: EVENTCALLBACK(dur=0) failed (0x{:08X}), trying explicit 40ms buffer",
+                "wasapi capture: EVENTCALLBACK(dur=100ms) failed (0x{:08X}), trying native period buffer",
                 first_err.code().0.cast_unsigned()
             ));
             match try_init_audio_client_once(
                 device,
                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-                WASAPI_BUFFER_DURATION_HNS,
+                0,
                 Some(cap_event),
             ) {
-                Ok((client, fmt)) => Ok((client, fmt, CaptureInitMode::EventDrivenExplicitBuffer)),
+                Ok((client, fmt)) => Ok((client, fmt, CaptureInitMode::EventDrivenDefaultBuffer)),
                 Err(second_err) => {
                     log_line(&format!(
-                        "wasapi capture: EVENTCALLBACK(dur=40ms) failed (0x{:08X}), falling back to shared-mode polling",
+                        "wasapi capture: EVENTCALLBACK(dur=0) failed (0x{:08X}), falling back to shared-mode polling",
                         second_err.code().0.cast_unsigned()
                     ));
                     let (client, fmt): (IAudioClient, WasapiStreamFormat) =
@@ -322,21 +326,30 @@ fn activate_and_init_capture(
     }
 }
 
-/// Initializes a WASAPI loopback render-reference client (trying native `dur=0` then `40 ms`).
+/// Initializes a WASAPI loopback render-reference client (trying `100 ms` buffer then native `dur=0`).
 #[cfg(windows)]
 fn activate_and_init_loopback(
     device: &IMMDevice,
 ) -> Result<(IAudioClient, WasapiStreamFormat), windows::core::Error> {
-    try_init_audio_client_once(device, AUDCLNT_STREAMFLAGS_LOOPBACK, 0, None).or_else(
-        |_: windows::core::Error| {
-            try_init_audio_client_once(
-                device,
-                AUDCLNT_STREAMFLAGS_LOOPBACK,
-                WASAPI_BUFFER_DURATION_HNS,
-                None,
-            )
-        },
+    try_init_audio_client_once(
+        device,
+        AUDCLNT_STREAMFLAGS_LOOPBACK,
+        WASAPI_BUFFER_DURATION_HNS,
+        None,
     )
+    .or_else(|_: windows::core::Error| {
+        try_init_audio_client_once(device, AUDCLNT_STREAMFLAGS_LOOPBACK, 0, None)
+    })
+}
+
+/// Elevates the current WASAPI audio worker thread priority so heavy game frame loads cannot
+/// preempt microphone capture or loopback collection and cause buffer discontinuities.
+#[cfg(windows)]
+fn boost_audio_worker_thread_priority() {
+    // SAFETY: `GetCurrentThread` returns a valid pseudo-handle for the calling worker thread,
+    // and `SetThreadPriority(THREAD_PRIORITY_HIGHEST)` is a benign Win32 scheduling hint.
+    let _boosted: Result<(), windows::core::Error> =
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
 }
 
 /// Panic-isolated entry point for the WASAPI loopback render-reference worker thread.
@@ -360,6 +373,7 @@ fn run_loopback_worker_inner(
     render_ring: &RenderReferenceRing,
 ) {
     let _com: ComInitGuard = ComInitGuard::init_mta();
+    boost_audio_worker_thread_priority();
     let stop_event: HANDLE = HANDLE(stop_event_raw as *mut c_void);
 
     while !stop_flag.load(Ordering::Acquire) {
@@ -383,6 +397,7 @@ fn run_loopback_worker_inner(
                 let mut mono_raw: Vec<f32> = Vec::with_capacity(2048);
                 let mut accum_48k: Vec<f32> = Vec::with_capacity(2048);
                 let mut drain_cursor: usize = 0;
+                let mut idle_polls: u32 = 0;
 
                 while !stop_flag.load(Ordering::Acquire) {
                     // SAFETY: Interruptible 10 ms timer poll (loopback endpoints do not fire events on silence).
@@ -441,6 +456,7 @@ fn run_loopback_worker_inner(
 
                         if !mono_raw.is_empty() {
                             got_audio = true;
+                            idle_polls = 0;
                             resampler.process(&mono_raw, &mut accum_48k);
                             while accum_48k.len().saturating_sub(drain_cursor)
                                 >= DSP_FRAME_SAMPLES_10MS
@@ -463,9 +479,14 @@ fn run_loopback_worker_inner(
                         }
                     }
 
-                    // Feed silence frame when game audio output is completely idle so AEC3 tracks silence cleanly.
+                    // Only feed a silence frame once output has been genuinely idle for >= 30 ms
+                    // AND the ring is empty — never inject fake zero cutouts mid-playback or pile
+                    // up stale delay in `render_ring`.
                     if !got_audio {
-                        render_ring.push_frame([0.0; DSP_FRAME_SAMPLES_10MS]);
+                        idle_polls = idle_polls.saturating_add(1);
+                        if idle_polls >= WASAPI_LOOPBACK_IDLE_POLLS_BEFORE_SILENCE {
+                            render_ring.push_silence_if_empty();
+                        }
                     }
                 }
 
@@ -521,8 +542,12 @@ fn run_capture_worker_inner(
     make_handler: CaptureFrameFactory,
 ) {
     let _com: ComInitGuard = ComInitGuard::init_mta();
+    boost_audio_worker_thread_priority();
     let stop_event: HANDLE = HANDLE(stop_event_raw as *mut c_void);
     let mut on_frame: CaptureFrameHandler = make_handler();
+    let mut render_batch: Vec<[f32; DSP_FRAME_SAMPLES_10MS]> =
+        Vec::with_capacity(WASAPI_MAX_RENDER_DRAIN_PER_CAPTURE);
+    let mut logged_discontinuity: bool = false;
 
     while !stop_flag.load(Ordering::Acquire) {
         let loop_res: Result<bool, windows::core::Error> =
@@ -617,6 +642,14 @@ fn run_capture_worker_inner(
 
                         let frames_usize: usize = usize::try_from(num_frames).unwrap_or(0);
                         mono_raw.clear();
+                        let disc_mask: u32 =
+                            u32::try_from(AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0).unwrap_or(1);
+                        if (flags & disc_mask) != 0 && !logged_discontinuity {
+                            logged_discontinuity = true;
+                            log_line(
+                                "wasapi capture: observed AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY",
+                            );
+                        }
                         let silent_mask: u32 =
                             u32::try_from(AUDCLNT_BUFFERFLAGS_SILENT.0).unwrap_or(2);
                         let is_silent: bool = (flags & silent_mask) != 0;
@@ -651,9 +684,11 @@ fn run_capture_worker_inner(
                                 cap_frame.copy_from_slice(
                                     &accum_48k[drain_cursor..drain_cursor + DSP_FRAME_SAMPLES_10MS],
                                 );
-                                let render_opt: Option<[f32; DSP_FRAME_SAMPLES_10MS]> =
-                                    render_ring.pop_frame();
-                                on_frame(&cap_frame, render_opt.as_ref());
+                                render_ring.drain_latest(
+                                    WASAPI_MAX_RENDER_DRAIN_PER_CAPTURE,
+                                    &mut render_batch,
+                                );
+                                on_frame(&cap_frame, &render_batch);
                                 drain_cursor += DSP_FRAME_SAMPLES_10MS;
                             }
                             if drain_cursor > 0 {

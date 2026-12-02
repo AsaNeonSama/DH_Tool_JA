@@ -11,3 +11,5 @@ todo.md
 *.log
 r2_config.env
 /r2_cli/node_modules/
+/secrets/
+*.secret

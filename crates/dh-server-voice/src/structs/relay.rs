@@ -1,6 +1,8 @@
-//! Types for the hardened zero-extra-port DHV2 UDP server voice relay state machine.
+//! Types for the hardened zero-extra-port `DHV3` encrypted UDP server voice relay state machine.
 
 use std::collections::HashMap;
+
+use dh_voice_proto::{ServerStaticIdentity, SessionRx, SessionTx, MATCH_SALT_LEN};
 
 /// Normalized UDP peer endpoint supporting both IPv4 (`AF_INET`) and IPv6 (`AF_INET6`).
 ///
@@ -66,8 +68,26 @@ pub struct TokenBucket {
     pub last_refill_ms: u64,
 }
 
-/// An active voice peer registered on a server UDP socket.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Make-before-break unconfirmed `Noise_NK` handshake staged until the client proves liveness
+/// with its first valid `k_c2s`-authenticated `Data` packet (`Keepalive` or `VoiceFrame`).
+#[derive(Debug)]
+pub struct PendingVoiceSession {
+    /// Candidate server-assigned peer slot (`1..=16`).
+    pub peer_slot: u16,
+    /// Peer's wire UDP socket endpoint (`IP:Port`).
+    pub endpoint: PeerEndpoint,
+    /// Authenticated player identifier string (printable ASCII `1..=128` bytes).
+    pub uid: String,
+    /// Monotonic timestamp (ms) when `HelloAck` was issued (expires after `PENDING_SESSION_TTL_MS`).
+    pub created_ms: u64,
+    /// Server-to-client AEAD encryptor (`k_s2c`).
+    pub tx: SessionTx,
+    /// Client-to-server AEAD decryptor (`k_c2s`) with 64-packet replay window.
+    pub rx: SessionRx,
+}
+
+/// An active authenticated `DHV3` voice peer registered on a server UDP socket.
+#[derive(Debug)]
 pub struct VoicePeerEntry {
     /// Server-assigned authoritative peer slot (`1..=16`).
     pub peer_slot: u16,
@@ -75,56 +95,80 @@ pub struct VoicePeerEntry {
     pub endpoint: PeerEndpoint,
     /// Player identifier string (printable ASCII `1..=128` bytes).
     pub uid: String,
-    /// Last monotonic timestamp (ms) when a `Hello` or `VoiceFrame` was received.
+    /// Last monotonic timestamp (ms) when a valid authenticated packet was received.
     pub last_seen_ms: u64,
-    /// Per-peer `VoiceFrame` rate limiter (65 pps steady, burst 15).
+    /// Per-peer `VoiceFrame` rate limiter (`100` pps steady, burst `30`).
     pub voice_limiter: TokenBucket,
+    /// Server-to-client AEAD encryptor (`k_s2c`) with monotonic 64-bit counter.
+    pub tx: SessionTx,
+    /// Client-to-server AEAD decryptor (`k_c2s`) with 64-packet sliding replay window.
+    pub rx: SessionRx,
 }
 
-/// Per-socket relay table tracking post-handshake UE4 game endpoints, rate limiters, and voice peers.
-#[derive(Debug, Default)]
+/// Per-socket relay table tracking post-handshake UE4 game endpoints, rate limiters,
+/// per-match cryptographic salt, pending handshakes, and active voice peers.
+#[derive(Debug)]
 pub struct SocketRelayState {
+    /// Fresh per-match/per-socket CSPRNG salt mixed into every `HelloAck` `server_nonce`.
+    pub match_salt: [u8; MATCH_SALT_LEN],
     /// Endpoints authenticated via UE4 post-handshake `UNetConnection::ReceivedPacket` (`canonical_key -> last_seen_ms`).
     pub authorized_game_peers: HashMap<PeerKey, u64>,
-    /// Per-endpoint `Hello` rate limiters (`1/s`, burst `2`), persisted across `Bye` to prevent cycling spam.
+    /// Per-endpoint `HelloInit` rate limiters (`1/s`, burst `2`), persisted across `Bye` to prevent cycling spam.
     pub hello_limiters: HashMap<PeerKey, TokenBucket>,
-    /// Active voice peers indexed by canonical [`PeerKey`] (strictly capped at `MAX_VOICE_PEERS = 16`).
+    /// Unconfirmed `Noise_NK` handshakes staged make-before-break (capped at `MAX_PENDING_SESSIONS = 16`).
+    pub pending_sessions: HashMap<PeerKey, PendingVoiceSession>,
+    /// Active authenticated voice peers indexed by canonical [`PeerKey`] (capped at `MAX_VOICE_PEERS = 16`).
     pub voice_peers: HashMap<PeerKey, VoicePeerEntry>,
-    /// Global outbound voice relay token bucket (`3000` outbound packets/sec across all peers).
+    /// Global outbound voice relay token bucket (`4000` outbound packets/sec across all peers).
     pub global_voice_limiter: Option<TokenBucket>,
-    /// Last monotonic timestamp (ms) when stale peers were swept.
+    /// Last monotonic timestamp (ms) when stale peers and pending handshakes were swept.
     pub last_sweep_ms: u64,
 }
 
-/// Root relay state holding per-socket tables keyed by raw Win32 `SOCKET` handle.
-#[derive(Debug, Default)]
+/// Root relay state holding the server's static `X25519` identity and per-socket tables keyed
+/// by raw Win32 `SOCKET` handle.
+#[derive(Debug)]
 pub struct RelayEngine {
+    /// Long-term server `X25519` static identity (unmasked once on init, zeroized on drop).
+    pub identity: ServerStaticIdentity,
     /// Active UDP socket states keyed by raw `SOCKET` handle (`usize`).
     pub sockets: HashMap<usize, SocketRelayState>,
 }
 
-/// A serialized control datagram to transmit to a specific peer endpoint.
+/// Borrowed decrypted inbound `VoiceFrame` fields passed into relay fan-out processing.
+pub(crate) struct InboundVoiceFrame<'a> {
+    /// Voice frame flags (`FLAG_END_OF_TALKSPURT`, `FLAG_HAS_FEC`).
+    pub(crate) flags: u8,
+    /// Sender audio sequence number.
+    pub(crate) seq: u16,
+    /// Sender audio sample timestamp.
+    pub(crate) timestamp: u32,
+    /// Decrypted raw Opus payload bytes (`0..=512 B`).
+    pub(crate) opus_payload: &'a [u8],
+}
+
+/// A serialized encrypted `DHV3` datagram to transmit to a specific peer endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutboundControlPacket {
     /// Destination peer endpoint.
     pub target: PeerEndpoint,
-    /// Complete wire-ready DHV2 packet bytes.
+    /// Complete wire-ready encrypted `DHV3` packet bytes.
     pub payload: Vec<u8>,
 }
 
 /// Action returned by [`RelayEngine::handle_dhv2_packet`] to be executed after releasing locks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelayDispatch {
-    /// Packet dropped (unauthorized endpoint, malformed/oversized frame, rate-limited, or unregistered sender).
+    /// Packet dropped (unauthorized endpoint, malformed/v2/tampered/replayed frame, rate-limited, or unregistered).
     Drop,
-    /// Send one or more control packets (`HelloAck`, `PeerMap`) to specified destinations.
+    /// Send one or more control packets (`HelloAck`, encrypted `PeerMap`, encrypted `KeepaliveAck`).
     SendControl(Vec<OutboundControlPacket>),
-    /// Forward the in-place patched `VoiceFrame` buffer immediately to every listed recipient,
-    /// plus any optional control broadcasts (e.g. `PeerMap` after stale-peer eviction).
+    /// Forward per-recipient encrypted `VoiceFrame` datagrams, plus any optional control broadcasts
+    /// (e.g. encrypted `PeerMap` after peer promotion or stale-peer eviction).
     RelayVoice {
-        /// Recipient endpoints (`!= sender`).
-        recipients: Vec<PeerEndpoint>,
-        /// Optional control packets generated during stale cleanup.
+        /// Per-recipient encrypted `VoiceFrame` packets (`!= sender`, encrypted under each peer's `k_s2c`).
+        voice_packets: Vec<OutboundControlPacket>,
+        /// Optional encrypted control packets generated during promotion or stale cleanup.
         control_packets: Vec<OutboundControlPacket>,
     },
 }

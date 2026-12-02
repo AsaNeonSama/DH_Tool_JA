@@ -3,9 +3,10 @@ use std::collections::VecDeque;
 use dh_voice_proto::{FLAG_END_OF_TALKSPURT, FLAG_HAS_FEC};
 
 use crate::consts::jitter::{
-    JITTER_FRAME_DURATION_MS, JITTER_INITIAL_TARGET_FRAMES, JITTER_MAX_BUFFERED_FRAMES,
-    JITTER_MAX_PLAYOUT_FRAMES_PER_TICK, JITTER_MAX_REORDER_WINDOW, JITTER_MAX_TARGET_FRAMES,
-    JITTER_MAX_TICK_DELTA_MS, JITTER_MIN_TARGET_FRAMES, JITTER_PLC_FADE_GAINS,
+    JITTER_FRAME_DURATION_MS, JITTER_FRAME_DURATION_US, JITTER_INITIAL_TARGET_FRAMES,
+    JITTER_MAX_BUFFERED_FRAMES, JITTER_MAX_PLAYOUT_FRAMES_PER_TICK, JITTER_MAX_PLC_FRAMES,
+    JITTER_MAX_REORDER_WINDOW, JITTER_MAX_TARGET_FRAMES, JITTER_MAX_TICK_DELTA_MS,
+    JITTER_MAX_TICK_DELTA_US, JITTER_MIN_TARGET_FRAMES, JITTER_PLC_FADE_GAINS,
     JITTER_SHRINK_STABLE_FRAMES,
 };
 pub use crate::structs::jitter::{
@@ -18,8 +19,8 @@ pub fn seq_diff(a: u16, b: u16) -> i16 {
     a.wrapping_sub(b).cast_signed()
 }
 
-/// Computes how many `20 ms` playout frames should be emitted this tick, enforcing the
-/// `<= 100 ms` (`5`-frame) burst playout cap.
+/// Computes how many `20 ms` playout frames should be emitted this tick (millisecond interface),
+/// enforcing the `<= 100 ms` (`5`-frame) burst playout cap.
 #[must_use]
 pub fn advance_playout_accumulator(accumulator_ms: &mut u64, elapsed_ms: u64) -> usize {
     let clamped_elapsed: u64 = elapsed_ms.min(JITTER_MAX_TICK_DELTA_MS);
@@ -39,7 +40,28 @@ pub fn advance_playout_accumulator(accumulator_ms: &mut u64, elapsed_ms: u64) ->
     capped_frames
 }
 
-/// Returns the smooth attenuation gain for a PLC loss streak (`1..=3`).
+/// Computes how many `20 ms` playout frames should be emitted this tick using exact microsecond
+/// accumulation (`20_000 µs` per frame, capped at `100_000 µs`), eliminating sub-millisecond
+/// frame-rate truncation drift across 60/120/144/240 Hz monitors.
+#[must_use]
+pub fn advance_playout_accumulator_us(accumulator_us: &mut u64, elapsed_us: u64) -> usize {
+    let clamped_elapsed: u64 = elapsed_us.min(JITTER_MAX_TICK_DELTA_US);
+    *accumulator_us = accumulator_us
+        .saturating_add(clamped_elapsed)
+        .min(JITTER_MAX_TICK_DELTA_US);
+
+    let raw_frames: u64 = *accumulator_us / JITTER_FRAME_DURATION_US;
+    let capped_frames: usize = usize::try_from(raw_frames)
+        .unwrap_or(JITTER_MAX_PLAYOUT_FRAMES_PER_TICK)
+        .min(JITTER_MAX_PLAYOUT_FRAMES_PER_TICK);
+    let consumed_us: u64 = u64::try_from(capped_frames)
+        .unwrap_or(0)
+        .saturating_mul(JITTER_FRAME_DURATION_US);
+    *accumulator_us = accumulator_us.saturating_sub(consumed_us);
+    capped_frames
+}
+
+/// Returns the smooth attenuation gain for a PLC loss streak (`1..=5`).
 #[must_use]
 pub fn plc_fade_gain(loss_streak: u32) -> f32 {
     let idx: usize = usize::try_from(loss_streak.saturating_sub(1))
@@ -49,14 +71,14 @@ pub fn plc_fade_gain(loss_streak: u32) -> f32 {
 }
 
 impl Default for SpeakerJitterBuffer {
-    /// Creates an empty [`SpeakerJitterBuffer`] starting at the initial `60 ms` target.
+    /// Creates an empty [`SpeakerJitterBuffer`] starting at the initial `80 ms` target.
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl SpeakerJitterBuffer {
-    /// Creates an empty per-speaker adaptive jitter buffer starting at `60 ms` (`3` frames).
+    /// Creates an empty per-speaker adaptive jitter buffer starting at `80 ms` (`4` frames).
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -65,6 +87,7 @@ impl SpeakerJitterBuffer {
             next_seq: 0,
             target_frames: JITTER_INITIAL_TARGET_FRAMES,
             consecutive_loss: 0,
+            expanded_this_gap: false,
             stable_hits: 0,
             jitter_ms_ewma: 0.0,
             last_arrival_ms: None,
@@ -78,12 +101,13 @@ impl SpeakerJitterBuffer {
         self.packets.clear();
         self.in_talkspurt = false;
         self.consecutive_loss = 0;
+        self.expanded_this_gap = false;
         self.stable_hits = 0;
         self.last_arrival_ms = None;
         self.last_arrival_seq = None;
     }
 
-    /// Current adaptive buffering target in `20 ms` frames (`2..=6` = `40 ms..=120 ms`).
+    /// Current adaptive buffering target in `20 ms` frames (`3..=8` = `60 ms..=160 ms`).
     #[must_use]
     pub fn target_frames(&self) -> usize {
         self.target_frames
@@ -125,10 +149,12 @@ impl SpeakerJitterBuffer {
                 self.packets.clear();
                 self.in_talkspurt = false;
                 self.consecutive_loss = 0;
+                self.expanded_this_gap = false;
             } else if delta > JITTER_MAX_REORDER_WINDOW {
                 self.packets.clear();
                 self.in_talkspurt = false;
                 self.consecutive_loss = 0;
+                self.expanded_this_gap = false;
             }
         }
 
@@ -188,6 +214,7 @@ impl SpeakerJitterBuffer {
                 self.next_seq = first.seq;
                 self.in_talkspurt = true;
                 self.consecutive_loss = 0;
+                self.expanded_this_gap = false;
             } else {
                 return PlayoutAction::Silence;
             }
@@ -204,12 +231,13 @@ impl SpeakerJitterBuffer {
             }
         }
 
-        // 1. Exact sequence match: normal decode.
+        // 1. Exact sequence match: normal decode (also catches late packets saved by expand PLC).
         if let Some(front) = self.packets.front() {
             if front.seq == self.next_seq {
                 if let Some(pkt) = self.packets.pop_front() {
                     self.next_seq = self.next_seq.wrapping_add(1);
                     self.consecutive_loss = 0;
+                    self.expanded_this_gap = false;
                     self.stable_hits = self.stable_hits.saturating_add(1);
                     self.maybe_shrink_target();
                     self.stats.played_frames = self.stats.played_frames.saturating_add(1);
@@ -228,8 +256,34 @@ impl SpeakerJitterBuffer {
             }
         }
 
-        // 2. Missing `next_seq`: check 1-packet Opus In-Band FEC lookahead on `next_seq + 1`.
+        // 1b. If an expand PLC already filled `next_seq`'s time slot and `next_seq + 1` arrived
+        // (meaning `next_seq` was truly lost on the wire rather than late), advance directly to
+        // `next_seq + 1` and play it immediately without double-playing the lost slot.
         let next_plus_one: u16 = self.next_seq.wrapping_add(1);
+        if self.expanded_this_gap {
+            if let Some(front) = self.packets.front() {
+                if front.seq == next_plus_one {
+                    if let Some(pkt) = self.packets.pop_front() {
+                        self.next_seq = next_plus_one.wrapping_add(1);
+                        self.consecutive_loss = 0;
+                        self.expanded_this_gap = false;
+                        self.stats.played_frames = self.stats.played_frames.saturating_add(1);
+                        let ended: bool = (pkt.flags & FLAG_END_OF_TALKSPURT) != 0;
+                        if ended && self.packets.is_empty() {
+                            self.in_talkspurt = false;
+                        }
+                        if pkt.payload.is_empty() {
+                            return PlayoutAction::Silence;
+                        }
+                        return PlayoutAction::DecodeFrame {
+                            payload: pkt.payload,
+                        };
+                    }
+                }
+            }
+        }
+
+        // 2. Missing `next_seq`: check 1-packet Opus In-Band FEC lookahead on `next_seq + 1`.
         if self.consecutive_loss == 0 {
             if let Some(front) = self.packets.front() {
                 if front.seq == next_plus_one
@@ -239,6 +293,7 @@ impl SpeakerJitterBuffer {
                     let fec_payload: Vec<u8> = front.payload.clone();
                     self.next_seq = next_plus_one;
                     self.consecutive_loss = 1;
+                    self.expanded_this_gap = false;
                     self.stable_hits = 0;
                     self.stats.fec_recoveries = self.stats.fec_recoveries.saturating_add(1);
                     return PlayoutAction::DecodeFec {
@@ -248,19 +303,28 @@ impl SpeakerJitterBuffer {
             }
         }
 
-        // 3. Missing `next_seq` without FEC: synthesize bounded PLC (`<= 3` frames = `60 ms`).
-        if self.consecutive_loss < crate::consts::jitter::JITTER_MAX_PLC_FRAMES {
+        // 3. Missing `next_seq` without FEC: synthesize bounded PLC (`<= 5` frames = `100 ms`).
+        // On an empty-queue underrun where `target_frames` widens, hold `next_seq` for one
+        // expand frame so late packets from 30 Hz server bursts play cleanly instead of cascading
+        // into repeated late-packet drops.
+        if self.consecutive_loss < JITTER_MAX_PLC_FRAMES {
             self.consecutive_loss = self.consecutive_loss.saturating_add(1);
-            self.next_seq = self.next_seq.wrapping_add(1);
             self.stable_hits = 0;
-            self.widen_target_on_underrun();
+            let widened: bool = self.widen_target_on_underrun();
+            if self.packets.is_empty() && widened && !self.expanded_this_gap {
+                self.expanded_this_gap = true;
+            } else {
+                self.next_seq = self.next_seq.wrapping_add(1);
+                self.expanded_this_gap = false;
+            }
             self.stats.plc_frames = self.stats.plc_frames.saturating_add(1);
             return PlayoutAction::Plc {
                 loss_streak: self.consecutive_loss,
             };
         }
 
-        // 4. PLC budget exhausted (`>= 3` frames): resync to queued future packet or end talkspurt.
+        // 4. PLC budget exhausted (`>= 5` frames): resync to queued future packet or end talkspurt.
+        self.expanded_this_gap = false;
         if let Some(front) = self.packets.front() {
             self.next_seq = front.seq;
             self.consecutive_loss = 0;
@@ -298,15 +362,17 @@ impl SpeakerJitterBuffer {
                 let err_f32: f32 = f32::from(u16::try_from(transit_err_ms).unwrap_or(500));
                 self.jitter_ms_ewma += (err_f32 - self.jitter_ms_ewma) / 16.0;
 
-                // Map EWMA jitter cleanly to target depth `2..=6` frames (`40..=120 ms`).
-                let desired_from_jitter: usize = if self.jitter_ms_ewma >= 55.0 {
+                // Map EWMA jitter cleanly to target depth `3..=8` frames (`60..=160 ms`).
+                let desired_from_jitter: usize = if self.jitter_ms_ewma >= 70.0 {
                     JITTER_MAX_TARGET_FRAMES
+                } else if self.jitter_ms_ewma >= 52.0 {
+                    7
                 } else if self.jitter_ms_ewma >= 38.0 {
+                    6
+                } else if self.jitter_ms_ewma >= 26.0 {
                     5
-                } else if self.jitter_ms_ewma >= 24.0 {
+                } else if self.jitter_ms_ewma >= 15.0 {
                     4
-                } else if self.jitter_ms_ewma >= 12.0 {
-                    3
                 } else {
                     JITTER_MIN_TARGET_FRAMES
                 };
@@ -320,18 +386,22 @@ impl SpeakerJitterBuffer {
         self.last_arrival_seq = Some(seq);
     }
 
-    /// Expands adaptive target depth by one frame (up to `120 ms`) after a PLC underrun.
-    fn widen_target_on_underrun(&mut self) {
+    /// Expands adaptive target depth by one frame (up to `160 ms`) after a PLC underrun,
+    /// returning `true` when the target actually grew.
+    fn widen_target_on_underrun(&mut self) -> bool {
         if self.target_frames < JITTER_MAX_TARGET_FRAMES {
             self.target_frames += 1;
+            true
+        } else {
+            false
         }
     }
 
-    /// Shrinks adaptive target depth by one frame (down to `40 ms`) after sustained stable hits.
+    /// Shrinks adaptive target depth by one frame (down to `60 ms`) after sustained stable hits.
     fn maybe_shrink_target(&mut self) {
         if self.stable_hits >= JITTER_SHRINK_STABLE_FRAMES
             && self.target_frames > JITTER_MIN_TARGET_FRAMES
-            && self.jitter_ms_ewma < 10.0
+            && self.jitter_ms_ewma < 12.0
         {
             self.target_frames -= 1;
             self.stable_hits = 0;

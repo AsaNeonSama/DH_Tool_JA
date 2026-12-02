@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use dh_gadget_injector::ActiveInjectionSession;
-use dh_updater::UpdateAvailableInfo;
+use dh_updater::UpdateCheckResult;
 use serde::{Deserialize, Serialize};
 
 use crate::structs::builtin_dlls::BuiltinDllMeta;
@@ -152,8 +152,8 @@ pub struct AppState {
     pub pak_downloads: ActivePakDownloads,
     /// Held OS-wide single-instance mutex guard (released right before self-update restart).
     pub instance_guard: Mutex<Option<AppInstanceGuard>>,
-    /// Most recently checked official GitHub Release candidate ready for self-update.
-    pub pending_update: Mutex<Option<UpdateAvailableInfo>>,
+    /// Most recently checked GitHub Releases (official + pre-release) ready for user-selected self-update.
+    pub pending_update: Mutex<Option<UpdateCheckResult>>,
     /// Cancellation flag slot for an in-flight launcher self-update.
     pub update_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }

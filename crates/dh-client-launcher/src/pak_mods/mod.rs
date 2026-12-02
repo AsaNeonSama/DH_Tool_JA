@@ -16,8 +16,8 @@ use crate::pak_mods::paths::{
 };
 use crate::pak_mods::r2::build_r2_pak_download_url;
 use crate::pak_mods::verify::{
-    install_verified_sig_for_pak, is_valid_sha512_hex, pre_launch_verify_entries,
-    pre_launch_verify_entries_detailed, verify_manifest_entries, verify_manifest_entry,
+    install_verified_sig_for_pak, is_valid_sha512_hex, pre_launch_verify_entries_detailed,
+    sha512_file_hex, verify_embedded_official_sig, verify_manifest_entries, verify_manifest_entry,
 };
 use crate::structs::pak_companions::PreLaunchPakVerifyOutcome;
 use crate::structs::pak_mods::{
@@ -27,26 +27,7 @@ use crate::structs::pak_mods::{
 };
 use crate::structs::state::{ActivePakDownloads, TempFileGuard};
 
-pub use companions::{
-    extract_active_pak_companions, extract_active_pak_companions_in, extract_pak_companion_dll_to,
-    pak_companion_registry, resolve_active_pak_companions,
-};
-pub use paths::{
-    managed_file_path as resolve_managed_file_path, resolve_pak_paths as resolve_client_pak_paths,
-    sig_filename_for_pak as derive_sig_filename, validate_safe_pak_filename as check_pak_filename,
-};
-pub use r2::{
-    build_r2_mod_image_url, build_r2_pak_download_url as parse_r2_pak_download_url,
-    normalize_r2_base_url, parse_https_url, resolve_mod_image_filename, resolve_redirect_url,
-};
-pub use verify::{
-    install_verified_sig_for_pak as install_official_sig_for_pak,
-    is_valid_sha512_hex as valid_sha512, load_embedded_official_sig_bytes,
-    pre_launch_verify_entries as verify_pak_mods_for_launch,
-    pre_launch_verify_entries_detailed as verify_pak_mods_for_launch_detailed, sha512_bytes_hex,
-    sha512_file_hex, verify_embedded_official_sig,
-    verify_manifest_entries as evaluate_pak_manifest_entries,
-};
+pub use companions::extract_active_pak_companions;
 
 impl Drop for ActiveDownloadGuard {
     /// Removes the tracked download entry from [`ActivePakDownloads`] on completion, error, or unwind.
@@ -121,16 +102,6 @@ pub fn pre_launch_verify_pak_mods_detailed(
     let entries: Vec<PakModManifestEntry> = load_embedded_manifest()?;
     let paths: Option<ResolvedPakPaths> = resolve_pak_paths(base_dir, configured_exe_path).ok();
     pre_launch_verify_entries_detailed(&entries, paths.as_ref())
-}
-
-/// Runs the pre-launch PAK MOD verification gate for `configured_exe_path`.
-pub fn pre_launch_verify_pak_mods(
-    base_dir: &Path,
-    configured_exe_path: &str,
-) -> Result<Vec<String>, String> {
-    let entries: Vec<PakModManifestEntry> = load_embedded_manifest()?;
-    let paths: Option<ResolvedPakPaths> = resolve_pak_paths(base_dir, configured_exe_path).ok();
-    pre_launch_verify_entries(&entries, paths.as_ref())
 }
 
 /// Registers an active download cancellation slot for `mod_id`, rejecting duplicate concurrent

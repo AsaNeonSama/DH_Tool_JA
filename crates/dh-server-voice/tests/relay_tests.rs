@@ -1,8 +1,15 @@
-//! Comprehensive unit tests for the hardened zero-extra-port DHV2 server voice relay state machine.
+//! Comprehensive unit and security tests for the `DHV3` encrypted server voice relay state machine.
 
-use dh_voice_proto::consts::FLAG_HAS_FEC;
+use dh_voice_proto::consts::{
+    DHV2_MAGIC, FLAG_HAS_FEC, MAX_PACKET_SIZE, OFFSET_PKT_KIND, OFFSET_VERSION, ZERO_PSK,
+};
 use dh_voice_proto::{
-    decode_message, encode_bye, encode_hello, encode_voice_frame, Dhv2Message, PeerMapEntry,
+    client_begin_handshake, client_verify_hello_ack, compute_pubkey_sha512, ClientHandshakeState,
+    ClientPinnedIdentity, Dhv3Message, PeerMapEntry, ProtoError, ServerStaticIdentity, SessionRx,
+    SessionTx,
+};
+use dh_voice_server::consts::identity::{
+    SERVER_STATIC_PUBLIC_KEY, SERVER_STATIC_SECRET_MASK, SERVER_STATIC_SECRET_MASKED,
 };
 use dh_voice_server::consts::patch::{
     ADDR_FAMILY_INET, ADDR_FAMILY_INET6, SOCKADDR_IN6_LEN, SOCKADDR_IN_LEN,
@@ -21,6 +28,69 @@ fn v4(last_octet: u8, port: u16) -> PeerEndpoint {
         addr: [127, 0, 0, last_octet],
         port,
     }
+}
+
+/// Builds a pinned client identity matching `engine`'s static server public key.
+fn pinned_for(engine: &RelayEngine) -> ClientPinnedIdentity {
+    let pub_key: [u8; 32] = *engine.server_public_key();
+    ClientPinnedIdentity {
+        public_key: pub_key,
+        sha512_fingerprint: compute_pubkey_sha512(&pub_key),
+    }
+}
+
+/// Performs a full `HelloInit -> HelloAck -> Keepalive` promotion handshake for `peer`,
+/// returning `(client_tx, client_rx, promotion_control_packets)`.
+fn handshake_and_promote(
+    engine: &mut RelayEngine,
+    sock: usize,
+    peer: PeerEndpoint,
+    uid: &str,
+    now_ms: u64,
+) -> Result<(SessionTx, SessionRx, Vec<OutboundControlPacket>), &'static str> {
+    let pinned: ClientPinnedIdentity = pinned_for(engine);
+    let mut init_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    let (hs_state, init_len): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, uid, &ZERO_PSK, &mut init_buf)
+            .map_err(|_e: ProtoError| "client_begin_handshake failed")?;
+
+    let disp_init: RelayDispatch =
+        engine.handle_dhv2_packet(sock, peer, &mut init_buf[..init_len], now_ms);
+    let RelayDispatch::SendControl(ack_pkts) = disp_init else {
+        return Err("expected SendControl HelloAck");
+    };
+    let ack_pkt: &OutboundControlPacket = ack_pkts.first().ok_or("missing HelloAck packet")?;
+    if ack_pkt.target != peer {
+        return Err("HelloAck sent to wrong target");
+    }
+
+    let (cli_tx, cli_rx): (SessionTx, SessionRx) =
+        client_verify_hello_ack(&hs_state, &ZERO_PSK, &ack_pkt.payload)
+            .map_err(|_e: ProtoError| "client_verify_hello_ack failed")?;
+    drop(hs_state);
+
+    let mut ka_pkt: Vec<u8> = cli_tx
+        .encrypt_message(&Dhv3Message::Keepalive)
+        .map_err(|_e: ProtoError| "encrypt keepalive failed")?;
+    let disp_ka: RelayDispatch = engine.handle_dhv2_packet(sock, peer, &mut ka_pkt, now_ms + 1);
+    let RelayDispatch::SendControl(ka_pkts) = disp_ka else {
+        return Err("expected SendControl on promotion Keepalive");
+    };
+    Ok((cli_tx, cli_rx, ka_pkts))
+}
+
+#[test]
+fn embedded_server_identity_unmasks_and_matches_public_key() {
+    let unmasked: ServerStaticIdentity = ServerStaticIdentity::from_masked_bytes(
+        &SERVER_STATIC_SECRET_MASKED,
+        &SERVER_STATIC_SECRET_MASK,
+        &SERVER_STATIC_PUBLIC_KEY,
+    )
+    .expect("build-embedded server identity must unmask cleanly");
+    assert_eq!(unmasked.public_key(), &SERVER_STATIC_PUBLIC_KEY);
+
+    let engine: RelayEngine = RelayEngine::new();
+    assert_eq!(engine.server_public_key(), &SERVER_STATIC_PUBLIC_KEY);
 }
 
 #[test]
@@ -42,7 +112,6 @@ fn sockaddr_v4_and_v6_round_trip() {
     assert_eq!(u16::from_ne_bytes([raw6[0], raw6[1]]), ADDR_FAMILY_INET6);
     assert_eq!(PeerEndpoint::from_sockaddr_bytes(&raw6), Some(ep6));
 
-    // Port 0 and unknown address family must be rejected.
     let mut bad_port: [u8; 28] = raw4;
     bad_port[2] = 0;
     bad_port[3] = 0;
@@ -54,15 +123,19 @@ fn sockaddr_v4_and_v6_round_trip() {
 }
 
 #[test]
-fn rejects_unauthenticated_and_expired_game_peers() {
+fn rejects_unauthenticated_expired_and_legacy_v2_plaintext_packets() {
     let mut engine: RelayEngine = RelayEngine::new();
     let sock: usize = 1001;
     let peer_a: PeerEndpoint = v4(1, 40_001);
+    let pinned: ClientPinnedIdentity = pinned_for(&engine);
 
-    // Before post-handshake UE4 authorization: DHV2 Hello must be dropped (0x amplification).
-    let mut hello: Vec<u8> = encode_hello("76561198000000001|eosA").unwrap();
+    // Before post-handshake UE4 authorization: HelloInit must be dropped (0x amplification).
+    let mut init_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    let (_hs, init_len): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, "76561198000000001|eosA", &ZERO_PSK, &mut init_buf)
+            .unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut hello, 1_000),
+        engine.handle_dhv2_packet(sock, peer_a, &mut init_buf[..init_len], 1_000),
         RelayDispatch::Drop
     );
     assert_eq!(engine.active_voice_peer_count(sock), 0);
@@ -70,14 +143,38 @@ fn rejects_unauthenticated_and_expired_game_peers() {
     // Record post-handshake UE4 packet at t=1_000.
     engine.record_authenticated_peer(sock, peer_a, 1_000);
 
-    // Within 30s TTL: Hello succeeds.
-    let dispatch: RelayDispatch =
-        engine.handle_dhv2_packet(sock, peer_a, &mut hello, 1_000 + GAME_PEER_AUTH_TTL_MS);
-    assert!(matches!(dispatch, RelayDispatch::SendControl(_)));
+    // Legacy v2 plaintext packet MUST be hard-rejected even from an authorized game peer!
+    let mut legacy_v2: [u8; 26] = [0u8; 26];
+    legacy_v2[..8].copy_from_slice(&DHV2_MAGIC);
+    legacy_v2[OFFSET_VERSION] = 2;
+    legacy_v2[OFFSET_PKT_KIND] = 1;
+    assert_eq!(
+        engine.handle_dhv2_packet(sock, peer_a, &mut legacy_v2, 1_005),
+        RelayDispatch::Drop
+    );
+
+    // Within 30s TTL: encrypted DHV3 handshake succeeds.
+    let (cli_tx, _cli_rx, _pkts): (SessionTx, SessionRx, Vec<OutboundControlPacket>) =
+        handshake_and_promote(
+            &mut engine,
+            sock,
+            peer_a,
+            "76561198000000001|eosA",
+            1_000 + GAME_PEER_AUTH_TTL_MS - 5,
+        )
+        .unwrap();
     assert_eq!(engine.active_voice_peer_count(sock), 1);
 
-    // After 30s TTL without fresh authenticated UE4 packet: DHV2 VoiceFrame is rejected.
-    let mut vf: Vec<u8> = encode_voice_frame(1, 0, 1, 960, &[1, 2, 3]).unwrap();
+    // After 30s TTL without fresh authenticated UE4 packet: encrypted VoiceFrame is rejected.
+    let mut vf: Vec<u8> = cli_tx
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: 0,
+            seq: 1,
+            timestamp: 960,
+            payload: vec![1, 2, 3],
+        })
+        .unwrap();
     assert_eq!(
         engine.handle_dhv2_packet(sock, peer_a, &mut vf, 1_000 + GAME_PEER_AUTH_TTL_MS + 1),
         RelayDispatch::Drop
@@ -85,7 +182,7 @@ fn rejects_unauthenticated_and_expired_game_peers() {
 }
 
 #[test]
-fn full_two_peer_lifecycle_and_authoritative_slot_rewrite() {
+fn full_two_peer_encrypted_lifecycle_authoritative_slot_and_replay_rejection() {
     let mut engine: RelayEngine = RelayEngine::new();
     let sock: usize = 2002;
     let peer_a: PeerEndpoint = v4(1, 50_001);
@@ -94,22 +191,18 @@ fn full_two_peer_lifecycle_and_authoritative_slot_rewrite() {
     engine.record_authenticated_peer(sock, peer_a, 1_000);
     engine.record_authenticated_peer(sock, peer_b, 1_000);
 
-    // Peer A sends Hello -> receives HelloAck(1) + PeerMap([(1, A)]).
-    let mut hello_a: Vec<u8> = encode_hello("76561198000000001|eosA").unwrap();
-    let disp_a: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut hello_a, 1_100);
-    let RelayDispatch::SendControl(pkts_a) = disp_a else {
-        panic!("expected SendControl for Peer A Hello");
-    };
+    // Peer A handshakes & promotes -> receives KeepaliveAck + PeerMap([(1, A)]).
+    let (tx_a, mut rx_a, pkts_a): (SessionTx, SessionRx, Vec<OutboundControlPacket>) =
+        handshake_and_promote(&mut engine, sock, peer_a, "76561198000000001|eosA", 1_100).unwrap();
+    assert_eq!(tx_a.peer_slot(), 1);
     assert_eq!(pkts_a.len(), 2);
-    assert_eq!(pkts_a[0].target, peer_a);
     assert_eq!(
-        decode_message(&pkts_a[0].payload).unwrap(),
-        Dhv2Message::HelloAck { peer_slot: 1 }
+        rx_a.decrypt_packet(&pkts_a[0].payload).unwrap(),
+        Dhv3Message::KeepaliveAck
     );
-    assert_eq!(pkts_a[1].target, peer_a);
     assert_eq!(
-        decode_message(&pkts_a[1].payload).unwrap(),
-        Dhv2Message::PeerMap {
+        rx_a.decrypt_packet(&pkts_a[1].payload).unwrap(),
+        Dhv3Message::PeerMap {
             entries: vec![PeerMapEntry {
                 peer_slot: 1,
                 uid: "76561198000000001|eosA".to_owned(),
@@ -117,19 +210,17 @@ fn full_two_peer_lifecycle_and_authoritative_slot_rewrite() {
         }
     );
 
-    // Peer B sends Hello -> B gets HelloAck(2), and BOTH A & B get updated PeerMap([1, 2]).
-    let mut hello_b: Vec<u8> = encode_hello("76561198000000002|eosB").unwrap();
-    let disp_b: RelayDispatch = engine.handle_dhv2_packet(sock, peer_b, &mut hello_b, 1_200);
-    let RelayDispatch::SendControl(pkts_b) = disp_b else {
-        panic!("expected SendControl for Peer B Hello");
-    };
+    // Peer B handshakes & promotes -> B gets KeepaliveAck + PeerMap, AND A gets encrypted PeerMap under A's key!
+    let (tx_b, mut rx_b, pkts_b): (SessionTx, SessionRx, Vec<OutboundControlPacket>) =
+        handshake_and_promote(&mut engine, sock, peer_b, "76561198000000002|eosB", 1_200).unwrap();
+    assert_eq!(tx_b.peer_slot(), 2);
     assert_eq!(pkts_b.len(), 3);
-    assert_eq!(pkts_b[0].target, peer_b);
     assert_eq!(
-        decode_message(&pkts_b[0].payload).unwrap(),
-        Dhv2Message::HelloAck { peer_slot: 2 }
+        rx_b.decrypt_packet(&pkts_b[0].payload).unwrap(),
+        Dhv3Message::KeepaliveAck
     );
-    let expected_map: Dhv2Message = Dhv2Message::PeerMap {
+
+    let expected_map: Dhv3Message = Dhv3Message::PeerMap {
         entries: vec![
             PeerMapEntry {
                 peer_slot: 1,
@@ -141,53 +232,95 @@ fn full_two_peer_lifecycle_and_authoritative_slot_rewrite() {
             },
         ],
     };
-    let map_targets: Vec<PeerEndpoint> = pkts_b[1..]
-        .iter()
-        .map(|p: &OutboundControlPacket| {
-            assert_eq!(decode_message(&p.payload).unwrap(), expected_map);
-            p.target
+    for pkt in &pkts_b[1..] {
+        if pkt.target == peer_a {
+            assert_eq!(rx_a.decrypt_packet(&pkt.payload).unwrap(), expected_map);
+        } else if pkt.target == peer_b {
+            assert_eq!(rx_b.decrypt_packet(&pkt.payload).unwrap(), expected_map);
+        } else {
+            panic!("unexpected PeerMap target");
+        }
+    }
+
+    // Peer A sends VoiceFrame with SPOOFED peer_slot = 63 -> server decrypts, overwrites to 1,
+    // and re-encrypts ONLY to Peer B under Peer B's independent `k_s2c`!
+    let opus: Vec<u8> = vec![0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF];
+    let mut voice_pkt: Vec<u8> = tx_a
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 63,
+            flags: FLAG_HAS_FEC,
+            seq: 42,
+            timestamp: 960,
+            payload: opus.clone(),
         })
-        .collect();
-    assert!(map_targets.contains(&peer_a));
-    assert!(map_targets.contains(&peer_b));
-
-    // Keepalive Hello from Peer A (unchanged UID) replies ONLY to Peer A (no broadcast spam).
-    let keepalive_dispatch: RelayDispatch =
-        engine.handle_dhv2_packet(sock, peer_a, &mut hello_a, 3_000);
-    let RelayDispatch::SendControl(keepalive_packets) = keepalive_dispatch else {
-        panic!("expected SendControl for keepalive Hello");
-    };
-    assert_eq!(keepalive_packets.len(), 2);
-    assert!(keepalive_packets
-        .iter()
-        .all(|p: &OutboundControlPacket| p.target == peer_a));
-
-    // Peer A sends VoiceFrame with SPOOFED peer_slot = 63 -> must overwrite to 1 and relay only to Peer B!
-    let opus: [u8; 6] = [0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF];
-    let mut voice_pkt: Vec<u8> = encode_voice_frame(63, FLAG_HAS_FEC, 42, 960, &opus).unwrap();
+        .unwrap();
+    let voice_replay_copy: Vec<u8> = voice_pkt.clone();
     let disp_voice: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut voice_pkt, 3_500);
     let RelayDispatch::RelayVoice {
-        recipients,
+        voice_packets,
         control_packets,
     } = disp_voice
     else {
         panic!("expected RelayVoice");
     };
-    assert_eq!(recipients, vec![peer_b]);
+    assert_eq!(voice_packets.len(), 1);
+    assert_eq!(voice_packets[0].target, peer_b);
     assert_eq!(control_packets, Vec::<OutboundControlPacket>::new());
+    // Peer A cannot decrypt Peer B's relayed ciphertext (distinct session key)!
+    assert!(rx_a.decrypt_packet(&voice_packets[0].payload).is_err());
+    // Peer B decrypts cleanly and sees authoritative `peer_slot == 1`!
     assert_eq!(
-        decode_message(&voice_pkt).unwrap(),
-        Dhv2Message::VoiceFrame {
+        rx_b.decrypt_packet(&voice_packets[0].payload).unwrap(),
+        Dhv3Message::VoiceFrame {
             peer_slot: 1,
             flags: FLAG_HAS_FEC,
             seq: 42,
             timestamp: 960,
-            payload: opus.to_vec(),
+            payload: opus,
         }
     );
 
-    // Peer B sends Bye -> removed immediately, Peer A gets updated PeerMap([1]).
-    let mut bye_b: Vec<u8> = encode_bye(2);
+    // Exact replay of Peer A's VoiceFrame MUST be dropped by server's replay window!
+    let mut replay_buf: Vec<u8> = voice_replay_copy;
+    assert_eq!(
+        engine.handle_dhv2_packet(sock, peer_a, &mut replay_buf, 3_510),
+        RelayDispatch::Drop
+    );
+
+    // Make-before-break defense: replaying an unconfirmed HelloInit for Peer A MUST NOT disrupt
+    // Peer A's active encrypted voice session!
+    let pinned: ClientPinnedIdentity = pinned_for(&engine);
+    let mut spoof_init: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    let (_spoof_hs, spoof_len): (ClientHandshakeState, usize) = client_begin_handshake(
+        &pinned,
+        "76561198000000001|eosA",
+        &ZERO_PSK,
+        &mut spoof_init,
+    )
+    .unwrap();
+    let _ack_disp: RelayDispatch =
+        engine.handle_dhv2_packet(sock, peer_a, &mut spoof_init[..spoof_len], 3_600);
+    assert_eq!(engine.pending_session_count(sock), 1);
+
+    // Peer A's existing session continues working seamlessly!
+    let mut next_voice: Vec<u8> = tx_a
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: 0,
+            seq: 43,
+            timestamp: 1920,
+            payload: vec![1, 2, 3, 4],
+        })
+        .unwrap();
+    assert!(matches!(
+        engine.handle_dhv2_packet(sock, peer_a, &mut next_voice, 3_620),
+        RelayDispatch::RelayVoice { .. }
+    ));
+
+    // Peer B sends encrypted Bye -> removed immediately, Peer A gets updated encrypted PeerMap([1]).
+    let mut bye_b: Vec<u8> = tx_b
+        .encrypt_message(&Dhv3Message::Bye { peer_slot: 2 })
+        .unwrap();
     let disp_bye: RelayDispatch = engine.handle_dhv2_packet(sock, peer_b, &mut bye_b, 4_000);
     let RelayDispatch::SendControl(pkts_bye) = disp_bye else {
         panic!("expected PeerMap broadcast after Bye");
@@ -195,8 +328,8 @@ fn full_two_peer_lifecycle_and_authoritative_slot_rewrite() {
     assert_eq!(pkts_bye.len(), 1);
     assert_eq!(pkts_bye[0].target, peer_a);
     assert_eq!(
-        decode_message(&pkts_bye[0].payload).unwrap(),
-        Dhv2Message::PeerMap {
+        rx_a.decrypt_packet(&pkts_bye[0].payload).unwrap(),
+        Dhv3Message::PeerMap {
             entries: vec![PeerMapEntry {
                 peer_slot: 1,
                 uid: "76561198000000001|eosA".to_owned(),
@@ -216,24 +349,40 @@ fn stale_peer_cleanup_and_uid_reconnect_reuse_slot() {
     engine.record_authenticated_peer(sock, peer_a, 1_000);
     engine.record_authenticated_peer(sock, peer_b, 1_000);
 
-    let mut hello_a: Vec<u8> = encode_hello("uid-alpha").unwrap();
-    let mut hello_b: Vec<u8> = encode_hello("uid-beta").unwrap();
-    let _ra: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut hello_a, 1_000);
-    let _rb: RelayDispatch = engine.handle_dhv2_packet(sock, peer_b, &mut hello_b, 1_000);
+    let (tx_a, mut rx_a, _pa): (SessionTx, SessionRx, Vec<OutboundControlPacket>) =
+        handshake_and_promote(&mut engine, sock, peer_a, "uid-alpha", 1_000).unwrap();
+    let (_tx_b, _rx_b, _pb): (SessionTx, SessionRx, Vec<OutboundControlPacket>) =
+        handshake_and_promote(&mut engine, sock, peer_b, "uid-beta", 1_000).unwrap();
     assert_eq!(engine.active_voice_peer_count(sock), 2);
 
-    // Advance beyond VOICE_PEER_TIMEOUT_MS while keeping Peer A active.
+    // Keep Peer A alive mid-window at t=9_000 while Peer B stays silent.
+    let mut mid_ka_a: Vec<u8> = tx_a.encrypt_message(&Dhv3Message::Keepalive).unwrap();
+    let mid_disp: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut mid_ka_a, 9_000);
+    let RelayDispatch::SendControl(mid_pkts) = mid_disp else {
+        panic!("expected KeepaliveAck for Peer A mid-window");
+    };
+    assert_eq!(
+        rx_a.decrypt_packet(&mid_pkts[0].payload).unwrap(),
+        Dhv3Message::KeepaliveAck
+    );
+
+    // Advance beyond VOICE_PEER_TIMEOUT_MS so Peer B times out while Peer A remains active.
     let t_late: u64 = 1_000 + VOICE_PEER_TIMEOUT_MS + 1_500;
     engine.record_authenticated_peer(sock, peer_a, t_late);
-    let mut ka_a: Vec<u8> = encode_hello("uid-alpha").unwrap();
+    let mut ka_a: Vec<u8> = tx_a.encrypt_message(&Dhv3Message::Keepalive).unwrap();
     let disp: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut ka_a, t_late);
     let RelayDispatch::SendControl(pkts) = disp else {
         panic!("expected SendControl after stale eviction");
     };
     assert_eq!(engine.active_voice_peer_count(sock), 1);
+    assert_eq!(pkts.len(), 2);
+    // Drain earlier PeerMap counter shift by checking KeepaliveAck + PeerMap:
+    let first_msg: Dhv3Message = rx_a.decrypt_packet(&pkts[0].payload).unwrap();
+    let second_msg: Dhv3Message = rx_a.decrypt_packet(&pkts[1].payload).unwrap();
+    assert_eq!(first_msg, Dhv3Message::KeepaliveAck);
     assert_eq!(
-        decode_message(&pkts[1].payload).unwrap(),
-        Dhv2Message::PeerMap {
+        second_msg,
+        Dhv3Message::PeerMap {
             entries: vec![PeerMapEntry {
                 peer_slot: 1,
                 uid: "uid-alpha".to_owned(),
@@ -241,21 +390,13 @@ fn stale_peer_cleanup_and_uid_reconnect_reuse_slot() {
         }
     );
 
-    // Peer A reconnects from a new UDP port with the SAME UID -> reuses slot 1 cleanly.
+    // Peer A reconnects from a new UDP port with the SAME UID -> reuses slot 1 cleanly on promotion.
     let peer_a_new: PeerEndpoint = v4(1, 59_999);
     engine.record_authenticated_peer(sock, peer_a_new, t_late + 100);
-    let mut reconn: Vec<u8> = encode_hello("uid-alpha").unwrap();
-    let disp_reconn: RelayDispatch =
-        engine.handle_dhv2_packet(sock, peer_a_new, &mut reconn, t_late + 100);
-    let RelayDispatch::SendControl(pkts_reconn) = disp_reconn else {
-        panic!("expected SendControl on reconnect");
-    };
+    let (tx_a_new, _rx_a_new, _pkts_new): (SessionTx, SessionRx, Vec<OutboundControlPacket>) =
+        handshake_and_promote(&mut engine, sock, peer_a_new, "uid-alpha", t_late + 100).unwrap();
     assert_eq!(engine.active_voice_peer_count(sock), 1);
-    assert_eq!(
-        decode_message(&pkts_reconn[0].payload).unwrap(),
-        Dhv2Message::HelloAck { peer_slot: 1 }
-    );
-    assert_eq!(pkts_reconn[0].target, peer_a_new);
+    assert_eq!(tx_a_new.peer_slot(), 1);
 }
 
 #[test]
@@ -271,13 +412,16 @@ fn authorized_game_peer_table_caps_at_64_with_lru_eviction() {
     let state = engine.sockets.get(&sock).unwrap();
     assert_eq!(state.authorized_game_peers.len(), MAX_AUTHORIZED_GAME_PEERS);
 
-    let mut hello: Vec<u8> = encode_hello("probe").unwrap();
+    let pinned: ClientPinnedIdentity = pinned_for(&engine);
+    let mut init_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    let (_hs, len): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, "probe", &ZERO_PSK, &mut init_buf).unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, v4(1, 30_000), &mut hello, 2_000),
+        engine.handle_dhv2_packet(sock, v4(1, 30_000), &mut init_buf[..len], 2_000),
         RelayDispatch::Drop
     );
     assert!(matches!(
-        engine.handle_dhv2_packet(sock, v4(1, 30_069), &mut hello, 2_000),
+        engine.handle_dhv2_packet(sock, v4(1, 30_069), &mut init_buf[..len], 2_000),
         RelayDispatch::SendControl(_)
     ));
 }
@@ -291,10 +435,8 @@ fn socket_close_clears_only_target_socket_state() {
 
     engine.record_authenticated_peer(sock_a, ep, 1_000);
     engine.record_authenticated_peer(sock_b, ep, 1_000);
-    let mut h1: Vec<u8> = encode_hello("peer-1").unwrap();
-    let mut h2: Vec<u8> = encode_hello("peer-2").unwrap();
-    let _r1: RelayDispatch = engine.handle_dhv2_packet(sock_a, ep, &mut h1, 1_000);
-    let _r2: RelayDispatch = engine.handle_dhv2_packet(sock_b, ep, &mut h2, 1_000);
+    let _r1 = handshake_and_promote(&mut engine, sock_a, ep, "peer-1", 1_000).unwrap();
+    let _r2 = handshake_and_promote(&mut engine, sock_b, ep, "peer-2", 1_000).unwrap();
 
     assert_eq!(engine.active_voice_peer_count(sock_a), 1);
     assert_eq!(engine.active_voice_peer_count(sock_b), 1);
@@ -305,7 +447,7 @@ fn socket_close_clears_only_target_socket_state() {
 }
 
 #[test]
-fn voice_frame_rate_limiter_enforces_65pps_and_burst_15() {
+fn voice_frame_rate_limiter_enforces_100pps_and_burst_30() {
     let mut engine: RelayEngine = RelayEngine::new();
     let sock: usize = 6001;
     let peer_a: PeerEndpoint = v4(1, 56_001);
@@ -313,32 +455,54 @@ fn voice_frame_rate_limiter_enforces_65pps_and_burst_15() {
 
     engine.record_authenticated_peer(sock, peer_a, 1_000);
     engine.record_authenticated_peer(sock, peer_b, 1_000);
-    let mut ha: Vec<u8> = encode_hello("talker-a").unwrap();
-    let mut hb: Vec<u8> = encode_hello("listener-b").unwrap();
-    let _ra: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut ha, 1_000);
-    let _rb: RelayDispatch = engine.handle_dhv2_packet(sock, peer_b, &mut hb, 1_000);
+    let (tx_a, _rx_a, _pa) =
+        handshake_and_promote(&mut engine, sock, peer_a, "talker-a", 1_000).unwrap();
+    let (_tx_b, _rx_b, _pb) =
+        handshake_and_promote(&mut engine, sock, peer_b, "listener-b", 1_000).unwrap();
 
-    // Instant burst of 15 frames at t=1_000 must pass; 16th at same t must drop.
+    // Instant burst of 30 frames at t=1_001 must pass; 31st at same t must drop.
     for seq in 0u16..u16::try_from(VOICE_BURST_PACKETS).unwrap() {
-        let mut pkt: Vec<u8> =
-            encode_voice_frame(1, 0, seq, u32::from(seq) * 960, &[1, 2, 3]).unwrap();
+        let mut pkt: Vec<u8> = tx_a
+            .encrypt_message(&Dhv3Message::VoiceFrame {
+                peer_slot: 1,
+                flags: 0,
+                seq,
+                timestamp: u32::from(seq) * 960,
+                payload: vec![1, 2, 3],
+            })
+            .unwrap();
         assert!(matches!(
-            engine.handle_dhv2_packet(sock, peer_a, &mut pkt, 1_000),
+            engine.handle_dhv2_packet(sock, peer_a, &mut pkt, 1_001),
             RelayDispatch::RelayVoice { .. }
         ));
     }
-    let mut burst_overflow: Vec<u8> = encode_voice_frame(1, 0, 99, 0, &[1, 2, 3]).unwrap();
+    let mut burst_overflow: Vec<u8> = tx_a
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: 0,
+            seq: 99,
+            timestamp: 0,
+            payload: vec![1, 2, 3],
+        })
+        .unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut burst_overflow, 1_000),
+        engine.handle_dhv2_packet(sock, peer_a, &mut burst_overflow, 1_001),
         RelayDispatch::Drop
     );
 
-    // Over the next 1000ms, sending 100 frames (100 pps flood) must relay AT MOST 65 frames.
+    // Over the next 1000ms, sending 200 frames (200 pps flood) must relay AT MOST 100 frames.
     let mut relayed_flood: usize = 0;
-    for idx in 1u64..=100u64 {
-        let ts: u64 = 1_000 + idx * 10;
-        let mut pkt: Vec<u8> =
-            encode_voice_frame(1, 0, u16::try_from(idx).unwrap(), 0, &[9, 8, 7]).unwrap();
+    for idx in 1u64..=200u64 {
+        let ts: u64 = 1_001 + idx * 5;
+        let mut pkt: Vec<u8> = tx_a
+            .encrypt_message(&Dhv3Message::VoiceFrame {
+                peer_slot: 1,
+                flags: 0,
+                seq: u16::try_from(idx).unwrap(),
+                timestamp: 0,
+                payload: vec![9, 8, 7],
+            })
+            .unwrap();
         if matches!(
             engine.handle_dhv2_packet(sock, peer_a, &mut pkt, ts),
             RelayDispatch::RelayVoice { .. }
@@ -346,14 +510,21 @@ fn voice_frame_rate_limiter_enforces_65pps_and_burst_15() {
             relayed_flood += 1;
         }
     }
-    assert_eq!(relayed_flood, 65);
+    assert_eq!(relayed_flood, 100);
 
     // Normal 50 pps (every 20ms) after bucket recovers must pass 100% of frames.
     let mut relayed_normal: usize = 0;
     for idx in 0u64..50u64 {
         let ts: u64 = 4_000 + idx * 20;
-        let mut pkt: Vec<u8> =
-            encode_voice_frame(1, 0, u16::try_from(idx).unwrap(), 0, &[4, 5, 6]).unwrap();
+        let mut pkt: Vec<u8> = tx_a
+            .encrypt_message(&Dhv3Message::VoiceFrame {
+                peer_slot: 1,
+                flags: 0,
+                seq: u16::try_from(idx).unwrap(),
+                timestamp: 0,
+                payload: vec![4, 5, 6],
+            })
+            .unwrap();
         if matches!(
             engine.handle_dhv2_packet(sock, peer_a, &mut pkt, ts),
             RelayDispatch::RelayVoice { .. }
@@ -370,159 +541,184 @@ fn hello_rate_limiter_enforces_1pps_burst_2_even_across_bye_cycling() {
     let sock: usize = 6002;
     let peer_a: PeerEndpoint = v4(1, 56_101);
     engine.record_authenticated_peer(sock, peer_a, 1_000);
+    let pinned: ClientPinnedIdentity = pinned_for(&engine);
 
-    // First 2 Hellos (burst = 2) at t=1_000 succeed.
+    let mut init_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    let mut last_tx: Option<SessionTx> = None;
+
+    // First 2 HelloInits (burst = 2) at t=1_000 succeed.
     for _idx in 0..HELLO_BURST_PACKETS {
-        let mut hello: Vec<u8> = encode_hello("uid-hello-test").unwrap();
-        assert!(matches!(
-            engine.handle_dhv2_packet(sock, peer_a, &mut hello, 1_000),
-            RelayDispatch::SendControl(_)
-        ));
+        let (hs, len): (ClientHandshakeState, usize) =
+            client_begin_handshake(&pinned, "uid-hello-test", &ZERO_PSK, &mut init_buf).unwrap();
+        let disp: RelayDispatch =
+            engine.handle_dhv2_packet(sock, peer_a, &mut init_buf[..len], 1_000);
+        let RelayDispatch::SendControl(pkts) = disp else {
+            panic!("expected SendControl HelloAck");
+        };
+        let (tx, _rx): (SessionTx, SessionRx) =
+            client_verify_hello_ack(&hs, &ZERO_PSK, &pkts[0].payload).unwrap();
+        last_tx = Some(tx);
     }
 
-    // 3rd Hello at t=1_000 must be dropped.
-    let mut hello_3: Vec<u8> = encode_hello("uid-hello-test").unwrap();
+    // 3rd HelloInit at t=1_000 must be dropped.
+    let (_hs3, len3): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, "uid-hello-test", &ZERO_PSK, &mut init_buf).unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut hello_3, 1_000),
+        engine.handle_dhv2_packet(sock, peer_a, &mut init_buf[..len3], 1_000),
         RelayDispatch::Drop
     );
 
-    // Sending Bye and immediately sending Hello at t=1_200 must STILL be rate-limited!
-    let mut bye: Vec<u8> = encode_bye(1);
+    // Sending Bye and immediately sending HelloInit at t=1_200 must STILL be rate-limited!
+    let mut bye: Vec<u8> = last_tx
+        .unwrap()
+        .encrypt_message(&Dhv3Message::Bye { peer_slot: 1 })
+        .unwrap();
     let _bye_res: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut bye, 1_200);
-    let mut hello_cycle: Vec<u8> = encode_hello("uid-hello-test").unwrap();
+    let (_hs4, len4): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, "uid-hello-test", &ZERO_PSK, &mut init_buf).unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut hello_cycle, 1_200),
+        engine.handle_dhv2_packet(sock, peer_a, &mut init_buf[..len4], 1_200),
         RelayDispatch::Drop
     );
 
-    // After 1 full second (t=2_000), 1 token has refilled -> Hello succeeds again.
-    let mut hello_ok: Vec<u8> = encode_hello("uid-hello-test").unwrap();
+    // After 1 full second (t=2_000), 1 token has refilled -> HelloInit succeeds again.
+    let (_hs5, len5): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, "uid-hello-test", &ZERO_PSK, &mut init_buf).unwrap();
     assert!(matches!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut hello_ok, 2_000),
+        engine.handle_dhv2_packet(sock, peer_a, &mut init_buf[..len5], 2_000),
         RelayDispatch::SendControl(_)
     ));
 }
 
 #[test]
-fn global_voice_relay_cap_enforces_3000_outbound_pps() {
+fn global_voice_relay_cap_enforces_4000_outbound_pps() {
     let mut engine: RelayEngine = RelayEngine::new();
     let sock: usize = 6003;
 
-    // Register 16 peers (max fanout = 15 recipients per VoiceFrame).
-    let mut peers: Vec<PeerEndpoint> = Vec::with_capacity(MAX_VOICE_PEERS);
+    let mut peers: Vec<(PeerEndpoint, SessionTx)> = Vec::with_capacity(MAX_VOICE_PEERS);
     for idx in 0..MAX_VOICE_PEERS {
         let ep: PeerEndpoint = v4(1, 57_000 + u16::try_from(idx).unwrap());
         engine.record_authenticated_peer(sock, ep, 1_000);
-        let mut h: Vec<u8> = encode_hello(&format!("player-{idx}")).unwrap();
-        let _res: RelayDispatch = engine.handle_dhv2_packet(sock, ep, &mut h, 1_000);
-        peers.push(ep);
+        let (tx, _rx, _pkts) =
+            handshake_and_promote(&mut engine, sock, ep, &format!("player-{idx}"), 1_000).unwrap();
+        peers.push((ep, tx));
     }
     assert_eq!(engine.active_voice_peer_count(sock), MAX_VOICE_PEERS);
 
-    // Global burst is 300 outbound packets => 300 / 15 = 20 frames across different peers at t=1_000 pass,
-    // and the 21st frame at t=1_000 MUST be dropped by the global cap even though per-peer buckets have tokens!
     let frames_in_burst: usize = usize::try_from(GLOBAL_RELAY_BURST_PACKETS).unwrap() / 15;
+    assert_eq!(frames_in_burst, 26);
     for idx in 0..frames_in_burst {
-        let sender: PeerEndpoint = peers[idx % MAX_VOICE_PEERS];
-        let mut pkt: Vec<u8> =
-            encode_voice_frame(1, 0, u16::try_from(idx).unwrap(), 0, &[0x11; 32]).unwrap();
-        let disp: RelayDispatch = engine.handle_dhv2_packet(sock, sender, &mut pkt, 1_000);
-        let RelayDispatch::RelayVoice { recipients, .. } = disp else {
+        let (sender, ref tx): (PeerEndpoint, SessionTx) = peers[idx % MAX_VOICE_PEERS];
+        let mut pkt: Vec<u8> = tx
+            .encrypt_message(&Dhv3Message::VoiceFrame {
+                peer_slot: 1,
+                flags: 0,
+                seq: u16::try_from(idx).unwrap(),
+                timestamp: 0,
+                payload: vec![0x11; 32],
+            })
+            .unwrap();
+        let disp: RelayDispatch = engine.handle_dhv2_packet(sock, sender, &mut pkt, 1_001);
+        let RelayDispatch::RelayVoice { voice_packets, .. } = disp else {
             panic!("expected global burst frame {idx} to pass");
         };
-        assert_eq!(recipients.len(), 15);
+        assert_eq!(voice_packets.len(), 15);
     }
 
-    let mut overflow_pkt: Vec<u8> = encode_voice_frame(1, 0, 999, 0, &[0x11; 32]).unwrap();
+    let mut overflow_pkt: Vec<u8> = peers[15]
+        .1
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: 0,
+            seq: 999,
+            timestamp: 0,
+            payload: vec![0x11; 32],
+        })
+        .unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, peers[15], &mut overflow_pkt, 1_000),
+        engine.handle_dhv2_packet(sock, peers[15].0, &mut overflow_pkt, 1_001),
         RelayDispatch::Drop
     );
 
-    // After 10ms at 3000 pps, 30 outbound tokens refill -> 2 more frames (30 outbound packets) pass, 3rd drops.
-    for (idx, peer_ep) in peers.iter().copied().enumerate().take(2usize) {
-        let mut pkt: Vec<u8> =
-            encode_voice_frame(1, 0, u16::try_from(500 + idx).unwrap(), 0, &[0x22; 16]).unwrap();
+    // After 10ms at 4000 pps, 40 outbound tokens refill (10 leftover + 40 = 50) -> 3 more frames
+    // (45 outbound packets) pass, 4th drops (only 5 left < 15).
+    for (idx, (peer_ep, tx)) in peers.iter().enumerate().take(3usize) {
+        let mut pkt: Vec<u8> = tx
+            .encrypt_message(&Dhv3Message::VoiceFrame {
+                peer_slot: 1,
+                flags: 0,
+                seq: u16::try_from(500 + idx).unwrap(),
+                timestamp: 0,
+                payload: vec![0x22; 16],
+            })
+            .unwrap();
         assert!(matches!(
-            engine.handle_dhv2_packet(sock, peer_ep, &mut pkt, 1_010),
+            engine.handle_dhv2_packet(sock, *peer_ep, &mut pkt, 1_011),
             RelayDispatch::RelayVoice { .. }
         ));
     }
-    let mut pkt_drop: Vec<u8> = encode_voice_frame(1, 0, 502, 0, &[0x22; 16]).unwrap();
+    let mut pkt_drop: Vec<u8> = peers[3]
+        .1
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: 0,
+            seq: 503,
+            timestamp: 0,
+            payload: vec![0x22; 16],
+        })
+        .unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, peers[2], &mut pkt_drop, 1_010),
+        engine.handle_dhv2_packet(sock, peers[3].0, &mut pkt_drop, 1_011),
         RelayDispatch::Drop
     );
 }
 
 #[test]
-fn oversized_voice_payload_above_256_bytes_is_dropped() {
-    let mut engine: RelayEngine = RelayEngine::new();
-    let sock: usize = 6004;
-    let peer_a: PeerEndpoint = v4(1, 58_001);
-    let peer_b: PeerEndpoint = v4(1, 58_002);
-
-    engine.record_authenticated_peer(sock, peer_a, 1_000);
-    engine.record_authenticated_peer(sock, peer_b, 1_000);
-    let mut ha: Vec<u8> = encode_hello("uid-a").unwrap();
-    let mut hb: Vec<u8> = encode_hello("uid-b").unwrap();
-    let _ra: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut ha, 1_000);
-    let _rb: RelayDispatch = engine.handle_dhv2_packet(sock, peer_b, &mut hb, 1_000);
-
-    // Exact 256-byte Opus payload passes.
-    let ok_payload: Vec<u8> = vec![0x5A; MAX_SERVER_VOICE_PAYLOAD];
-    let mut ok_pkt: Vec<u8> = encode_voice_frame(1, 0, 1, 960, &ok_payload).unwrap();
-    assert!(matches!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut ok_pkt, 1_100),
-        RelayDispatch::RelayVoice { .. }
-    ));
-
-    // 257-byte and 512-byte Opus payloads are silently dropped by server relay.
-    let too_big_257: Vec<u8> = vec![0x5A; MAX_SERVER_VOICE_PAYLOAD + 1];
-    let mut pkt_257: Vec<u8> = encode_voice_frame(1, 0, 2, 1920, &too_big_257).unwrap();
-    assert_eq!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut pkt_257, 1_120),
-        RelayDispatch::Drop
-    );
-
-    let too_big_512: Vec<u8> = vec![0x5A; 512];
-    let mut pkt_512: Vec<u8> = encode_voice_frame(1, 0, 3, 2880, &too_big_512).unwrap();
-    assert_eq!(
-        engine.handle_dhv2_packet(sock, peer_a, &mut pkt_512, 1_140),
-        RelayDispatch::Drop
-    );
-}
-
-#[test]
-fn voice_peers_capped_at_16_slots() {
+fn voice_peers_capped_at_16_slots_and_512b_opus_passes() {
     let mut engine: RelayEngine = RelayEngine::new();
     let sock: usize = 6005;
+    let mut first_tx: Option<(PeerEndpoint, SessionTx)> = None;
 
     for idx in 1u16..=u16::try_from(MAX_VOICE_PEERS).unwrap() {
         let ep: PeerEndpoint = v4(1, 58_100 + idx);
         engine.record_authenticated_peer(sock, ep, 1_000);
-        let mut h: Vec<u8> = encode_hello(&format!("slot-{idx}")).unwrap();
-        let disp: RelayDispatch = engine.handle_dhv2_packet(sock, ep, &mut h, 1_000);
-        let RelayDispatch::SendControl(pkts) = disp else {
-            panic!("expected slot {idx} to register");
-        };
-        assert_eq!(
-            decode_message(&pkts[0].payload).unwrap(),
-            Dhv2Message::HelloAck { peer_slot: idx }
-        );
+        let (tx, _rx, _pkts) =
+            handshake_and_promote(&mut engine, sock, ep, &format!("slot-{idx}"), 1_000).unwrap();
+        assert_eq!(tx.peer_slot(), idx);
+        if idx == 1 {
+            first_tx = Some((ep, tx));
+        }
     }
     assert_eq!(engine.active_voice_peer_count(sock), MAX_VOICE_PEERS);
 
     // 17th peer must be silently dropped while all 16 slots are active.
     let extra: PeerEndpoint = v4(1, 58_200);
     engine.record_authenticated_peer(sock, extra, 1_000);
-    let mut h_extra: Vec<u8> = encode_hello("slot-17").unwrap();
+    let pinned: ClientPinnedIdentity = pinned_for(&engine);
+    let mut init_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    let (_hs, len): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, "slot-17", &ZERO_PSK, &mut init_buf).unwrap();
     assert_eq!(
-        engine.handle_dhv2_packet(sock, extra, &mut h_extra, 1_000),
+        engine.handle_dhv2_packet(sock, extra, &mut init_buf[..len], 1_000),
         RelayDispatch::Drop
     );
     assert_eq!(engine.active_voice_peer_count(sock), MAX_VOICE_PEERS);
+
+    // Max 512 B Opus frame from peer 1 encrypts & fans out cleanly.
+    let (ep1, tx1): (PeerEndpoint, SessionTx) = first_tx.unwrap();
+    let mut max_vf: Vec<u8> = tx1
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: FLAG_HAS_FEC,
+            seq: 1,
+            timestamp: 960,
+            payload: vec![0x5A; MAX_SERVER_VOICE_PAYLOAD],
+        })
+        .unwrap();
+    assert!(matches!(
+        engine.handle_dhv2_packet(sock, ep1, &mut max_vf, 1_100),
+        RelayDispatch::RelayVoice { .. }
+    ));
 }
 
 #[test]
@@ -547,23 +743,21 @@ fn strict_hello_uid_validation_allows_only_printable_ascii_up_to_128_bytes() {
     let sock: usize = 6006;
     let ep: PeerEndpoint = v4(1, 58_300);
     engine.record_authenticated_peer(sock, ep, 1_000);
+    let pinned: ClientPinnedIdentity = pinned_for(&engine);
+    let mut init_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
 
     for bad_uid in ["bad uid", "bad\tuid", "日本語UID"] {
-        let mut pkt: Vec<u8> = encode_hello(bad_uid).unwrap();
+        let (_hs, len): (ClientHandshakeState, usize) =
+            client_begin_handshake(&pinned, bad_uid, &ZERO_PSK, &mut init_buf).unwrap();
         assert_eq!(
-            engine.handle_dhv2_packet(sock, ep, &mut pkt, 1_000),
+            engine.handle_dhv2_packet(sock, ep, &mut init_buf[..len], 1_000),
             RelayDispatch::Drop
         );
     }
     assert_eq!(engine.active_voice_peer_count(sock), 0);
 
-    // Valid printable ASCII EOSPlus UID (including 100-byte length) succeeds cleanly.
     let long_valid_uid: String = format!("76561198000000001_+_{}", "a".repeat(80));
-    let mut good_pkt: Vec<u8> = encode_hello(&long_valid_uid).unwrap();
-    assert!(matches!(
-        engine.handle_dhv2_packet(sock, ep, &mut good_pkt, 1_000),
-        RelayDispatch::SendControl(_)
-    ));
+    let _ok = handshake_and_promote(&mut engine, sock, ep, &long_valid_uid, 1_000).unwrap();
     assert_eq!(engine.active_voice_peer_count(sock), 1);
 }
 
@@ -608,7 +802,6 @@ fn dual_stack_ipv4_mapped_ipv6_and_flowinfo_match_while_preserving_wire_endpoint
     );
     assert_eq!(crew_v4.canonical_key(), crew_v6_mapped.canonical_key());
 
-    // Non-mapped IPv6 ignores flowinfo but keeps scope_id distinct.
     let global_addr: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
     let global_v6: PeerEndpoint = PeerEndpoint::V6 {
         addr: global_addr,
@@ -638,43 +831,99 @@ fn dual_stack_ipv4_mapped_ipv6_and_flowinfo_match_while_preserving_wire_endpoint
     );
     assert!(matches!(global_v6.canonical_key(), PeerKey::V6 { .. }));
 
-    // Host authorized as AF_INET, sends Hello over dual-stack AF_INET6 -> must pass & reply AF_INET6!
+    // Host authorized as AF_INET, handshakes over dual-stack AF_INET6 -> succeeds & preserves AF_INET6!
     engine.record_authenticated_peer(sock, host_v4, 1_000);
-    let mut host_hello: Vec<u8> = encode_hello("host-uid").unwrap();
-    let host_hello_disp: RelayDispatch =
-        engine.handle_dhv2_packet(sock, host_v6_mapped, &mut host_hello, 1_010);
-    let RelayDispatch::SendControl(host_pkts) = host_hello_disp else {
-        panic!("expected dual-stack Hello from Host to succeed");
-    };
-    assert_eq!(host_pkts[0].target, host_v6_mapped);
+    let (tx_host, mut rx_host, _ph) =
+        handshake_and_promote(&mut engine, sock, host_v6_mapped, "host-uid", 1_010).unwrap();
 
-    // Crewmate authorized as AF_INET6 mapped, sends Hello over AF_INET -> must pass & reply AF_INET!
+    // Crewmate authorized as AF_INET6 mapped, handshakes over AF_INET -> succeeds & preserves AF_INET!
     engine.record_authenticated_peer(sock, crew_v6_mapped, 1_020);
-    let mut crew_hello: Vec<u8> = encode_hello("crew-uid").unwrap();
-    let crew_hello_disp: RelayDispatch =
-        engine.handle_dhv2_packet(sock, crew_v4, &mut crew_hello, 1_030);
-    let RelayDispatch::SendControl(crew_pkts) = crew_hello_disp else {
-        panic!("expected dual-stack Hello from Crewmate to succeed");
-    };
-    assert_eq!(crew_pkts[0].target, crew_v4);
+    let (tx_crew, mut rx_crew, _pc) =
+        handshake_and_promote(&mut engine, sock, crew_v4, "crew-uid", 1_030).unwrap();
 
-    // Host speaks with changed flowinfo -> relays to Crewmate using Crewmate's live AF_INET endpoint.
-    let mut host_voice_pkt: Vec<u8> =
-        encode_voice_frame(1, FLAG_HAS_FEC, 1, 960, &[1, 2, 3, 4]).unwrap();
+    // Host speaks with changed flowinfo -> relays encrypted frame to Crewmate's AF_INET endpoint.
+    let mut host_voice_pkt: Vec<u8> = tx_host
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: FLAG_HAS_FEC,
+            seq: 1,
+            timestamp: 960,
+            payload: vec![1, 2, 3, 4],
+        })
+        .unwrap();
     let host_voice_disp: RelayDispatch =
         engine.handle_dhv2_packet(sock, host_v6_flow2, &mut host_voice_pkt, 1_050);
-    let RelayDispatch::RelayVoice { recipients, .. } = host_voice_disp else {
+    let RelayDispatch::RelayVoice { voice_packets, .. } = host_voice_disp else {
         panic!("expected Host voice frame to relay to Crewmate");
     };
-    assert_eq!(recipients, vec![crew_v4]);
+    assert_eq!(voice_packets.len(), 1);
+    assert_eq!(voice_packets[0].target, crew_v4);
+    assert_eq!(
+        rx_crew.decrypt_packet(&voice_packets[0].payload).unwrap(),
+        Dhv3Message::VoiceFrame {
+            peer_slot: 1,
+            flags: FLAG_HAS_FEC,
+            seq: 1,
+            timestamp: 960,
+            payload: vec![1, 2, 3, 4],
+        }
+    );
 
-    // Crewmate speaks -> relays to Host using Host's latest wire AF_INET6 endpoint (never downgraded to AF_INET!).
-    let mut crew_voice_pkt: Vec<u8> =
-        encode_voice_frame(2, FLAG_HAS_FEC, 1, 960, &[5, 6, 7, 8]).unwrap();
+    // Crewmate speaks -> relays encrypted frame to Host's latest AF_INET6 endpoint.
+    let mut crew_voice_pkt: Vec<u8> = tx_crew
+        .encrypt_message(&Dhv3Message::VoiceFrame {
+            peer_slot: 2,
+            flags: FLAG_HAS_FEC,
+            seq: 1,
+            timestamp: 960,
+            payload: vec![5, 6, 7, 8],
+        })
+        .unwrap();
     let crew_voice_disp: RelayDispatch =
         engine.handle_dhv2_packet(sock, crew_v4, &mut crew_voice_pkt, 1_070);
-    let RelayDispatch::RelayVoice { recipients, .. } = crew_voice_disp else {
+    let RelayDispatch::RelayVoice { voice_packets, .. } = crew_voice_disp else {
         panic!("expected Crewmate voice frame to relay to Host");
     };
-    assert_eq!(recipients, vec![host_v6_flow2]);
+    assert_eq!(voice_packets.len(), 1);
+    assert_eq!(voice_packets[0].target, host_v6_flow2);
+    assert_eq!(
+        rx_host.decrypt_packet(&voice_packets[0].payload).unwrap(),
+        Dhv3Message::VoiceFrame {
+            peer_slot: 2,
+            flags: FLAG_HAS_FEC,
+            seq: 1,
+            timestamp: 960,
+            payload: vec![5, 6, 7, 8],
+        }
+    );
+}
+
+#[test]
+fn authenticated_bye_clears_staged_pending_session_on_same_endpoint() {
+    let mut engine: RelayEngine = RelayEngine::new();
+    let sock: usize = 6008;
+    let peer_a: PeerEndpoint = v4(1, 59_001);
+    engine.record_authenticated_peer(sock, peer_a, 1_000);
+
+    let (tx_a, _rx_a, _pkts): (SessionTx, SessionRx, Vec<OutboundControlPacket>) =
+        handshake_and_promote(&mut engine, sock, peer_a, "peer-bye-pending", 1_000).unwrap();
+    assert_eq!(engine.active_voice_peer_count(sock), 1);
+    assert_eq!(engine.pending_session_count(sock), 0);
+
+    // Stage an unconfirmed pending re-handshake for the same endpoint.
+    let pinned: ClientPinnedIdentity = pinned_for(&engine);
+    let mut init_buf: [u8; MAX_PACKET_SIZE] = [0u8; MAX_PACKET_SIZE];
+    let (_hs, init_len): (ClientHandshakeState, usize) =
+        client_begin_handshake(&pinned, "peer-bye-pending", &ZERO_PSK, &mut init_buf).unwrap();
+    let _ack: RelayDispatch =
+        engine.handle_dhv2_packet(sock, peer_a, &mut init_buf[..init_len], 2_500);
+    assert_eq!(engine.pending_session_count(sock), 1);
+
+    // Authenticated Bye on the active session must clear BOTH active and pending sessions.
+    let mut bye_pkt: Vec<u8> = tx_a
+        .encrypt_message(&Dhv3Message::Bye { peer_slot: 1 })
+        .unwrap();
+    let _disp: RelayDispatch = engine.handle_dhv2_packet(sock, peer_a, &mut bye_pkt, 2_600);
+    assert_eq!(engine.active_voice_peer_count(sock), 0);
+    assert_eq!(engine.pending_session_count(sock), 0);
 }

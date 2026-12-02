@@ -1,15 +1,24 @@
 [package]
 name = "dh-voice-proto"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license-file.workspace = true
 repository.workspace = true
-description = "Compact DHV2 UDP wire protocol shared between Dread Hunger server and client voice engines"
+description = "DHV3 Noise_NK-inspired X25519 + HKDF-SHA256 + ChaCha20-Poly1305 UDP voice wire protocol shared between Dread Hunger server and client voice engines"
 authors = ["アサネオン / Build With Antigravity"]
 
 [lib]
 name = "dh_voice_proto"
 path = "src/lib.rs"
+
+[dependencies]
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+hkdf = { version = "0.12", default-features = false }
+rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
+sha2 = { version = "0.10", default-features = false }
+subtle = { version = "2", default-features = false }
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
+zeroize = { version = "1", default-features = false, features = ["alloc", "derive"] }
 
 [lints]
 workspace = true

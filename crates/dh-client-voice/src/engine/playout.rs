@@ -3,10 +3,12 @@ use std::time::Instant;
 
 use dh_voice_proto::{PeerMapEntry, MAX_PEER_SLOT, MIN_PEER_SLOT};
 
-use crate::consts::dsp::OPUS_FRAME_SAMPLES_20MS;
-use crate::consts::jitter::JITTER_MAX_SPEAKERS;
+use crate::consts::dsp::{OPUS_FRAME_SAMPLES_20MS, PCM_S16_SCALE};
+use crate::consts::jitter::{
+    JITTER_MAX_PLAYOUT_FRAMES_PER_TICK, JITTER_MAX_SPEAKERS, JITTER_TALKSPURT_PRIME_FRAMES,
+};
 use crate::dsp::normalized_f32_to_i16;
-use crate::jitter::{advance_playout_accumulator, plc_fade_gain, SpeakerJitterBuffer};
+use crate::jitter::{advance_playout_accumulator_us, plc_fade_gain, SpeakerJitterBuffer};
 use crate::structs::engine::{DecodedPlayoutFrame, RemotePeerVoice, VoiceRxState};
 use crate::structs::jitter::PlayoutAction;
 use crate::structs::opus::{OpusApiTable, OpusDecoder, OpusError};
@@ -20,14 +22,14 @@ pub fn encode_uid_utf16_nul(uid: &str) -> Vec<u16> {
     out
 }
 
-/// Applies smooth PLC fade-out attenuation (`[1.0, 0.70, 0.35]`) to a synthesized `20 ms` PCM frame.
+/// Applies smooth PLC fade-out attenuation (`[1.0, 0.85, 0.65, 0.40, 0.20]`) to a synthesized `20 ms` PCM frame.
 pub fn apply_plc_fade_in_place(pcm: &mut [i16; OPUS_FRAME_SAMPLES_20MS], loss_streak: u32) {
     let gain: f32 = plc_fade_gain(loss_streak);
     if gain >= 0.999 {
         return;
     }
     for sample in pcm.iter_mut() {
-        let norm: f32 = (f32::from(*sample) / 32_768.0_f32) * gain;
+        let norm: f32 = (f32::from(*sample) / PCM_S16_SCALE) * gain;
         *sample = normalized_f32_to_i16(norm);
     }
 }
@@ -41,7 +43,7 @@ impl VoiceRxState {
             opus_api,
             peers: HashMap::new(),
             last_playout_tick: None,
-            playout_accum_ms: 0,
+            playout_accum_us: 0,
         }
     }
 
@@ -51,7 +53,7 @@ impl VoiceRxState {
         self.opus_api = opus_api;
         self.peers.clear();
         self.last_playout_tick = None;
-        self.playout_accum_ms = 0;
+        self.playout_accum_us = 0;
     }
 
     /// Number of currently tracked remote peer slots.
@@ -143,18 +145,19 @@ impl VoiceRxState {
         );
     }
 
-    /// Steps the paced `20 ms` playout clock (`<= 100 ms` burst cap) and decodes ready remote
-    /// voice frames (normal, In-Band FEC, and bounded `<= 3`-frame faded PLC) into `out`.
+    /// Steps the exact microsecond-paced `20 ms` playout clock (`<= 100 ms` burst cap), primes
+    /// `40 ms` (`2` frames) into `USoundWaveProcedural` when a talkspurt begins to prevent audio
+    /// thread underruns between game ticks, and decodes ready remote voice frames into `out`.
     pub fn drain_playout_frames(&mut self, now: Instant, out: &mut Vec<DecodedPlayoutFrame>) {
-        let elapsed_ms: u64 = match self.last_playout_tick {
+        let elapsed_us: u64 = match self.last_playout_tick {
             Some(prev) => {
-                u64::try_from(now.saturating_duration_since(prev).as_millis()).unwrap_or(u64::MAX)
+                u64::try_from(now.saturating_duration_since(prev).as_micros()).unwrap_or(u64::MAX)
             }
             None => 0,
         };
         self.last_playout_tick = Some(now);
 
-        let steps: usize = advance_playout_accumulator(&mut self.playout_accum_ms, elapsed_ms);
+        let steps: usize = advance_playout_accumulator_us(&mut self.playout_accum_us, elapsed_us);
         if steps == 0 {
             return;
         }
@@ -163,14 +166,34 @@ impl VoiceRxState {
             return;
         };
 
-        for peer in self.peers.values_mut() {
+        for (&peer_slot, peer) in &mut self.peers {
             if peer.uid_utf16_nul.len() < 2 {
                 continue;
             }
-            for _step in 0..steps {
+            let was_in_talkspurt: bool = peer.jitter.is_in_talkspurt();
+            let mut remaining_steps: usize = steps;
+            let mut primed_talkspurt: bool = false;
+            let mut emitted_for_peer: usize = 0;
+
+            while remaining_steps > 0 && emitted_for_peer < JITTER_MAX_PLAYOUT_FRAMES_PER_TICK {
+                remaining_steps -= 1;
                 let action: PlayoutAction = peer.jitter.pop_playout_action();
                 if matches!(action, PlayoutAction::Silence) {
                     break;
+                }
+
+                // On talkspurt start, prime an extra buffered 20 ms frame (total 40 ms) into
+                // UE4's `USoundWaveProcedural` so normal 16–33 ms `FEngineLoop::Tick` jitter
+                // cannot drain `USoundWaveProcedural::GeneratePCMData` to zero.
+                if !was_in_talkspurt
+                    && !primed_talkspurt
+                    && peer.jitter.is_in_talkspurt()
+                    && steps < JITTER_TALKSPURT_PRIME_FRAMES
+                    && peer.jitter.buffered_len() >= 1
+                {
+                    let extra_prime: usize = JITTER_TALKSPURT_PRIME_FRAMES.saturating_sub(steps);
+                    remaining_steps = remaining_steps.saturating_add(extra_prime);
+                    primed_talkspurt = true;
                 }
 
                 if peer.decoder.is_none() {
@@ -190,7 +213,10 @@ impl VoiceRxState {
                         matches!(decoder.decode_20ms(Some(&payload), &mut pcm, false), Ok(n) if n > 0)
                     }
                     PlayoutAction::DecodeFec { next_payload } => {
-                        matches!(decoder.decode_20ms(Some(&next_payload), &mut pcm, true), Ok(n) if n > 0)
+                        matches!(
+                            decoder.decode_20ms(Some(&next_payload), &mut pcm, true),
+                            Ok(n) if n > 0
+                        )
                     }
                     PlayoutAction::Plc { loss_streak } => {
                         if matches!(decoder.decode_20ms(None, &mut pcm, false), Ok(n) if n > 0) {
@@ -204,7 +230,9 @@ impl VoiceRxState {
                 };
 
                 if decoded_ok {
+                    emitted_for_peer += 1;
                     out.push(DecodedPlayoutFrame {
+                        peer_slot,
                         uid_utf16_nul: peer.uid_utf16_nul.clone(),
                         pcm_i16: pcm,
                     });
