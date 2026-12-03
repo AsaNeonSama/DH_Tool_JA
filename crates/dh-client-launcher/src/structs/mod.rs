@@ -5,6 +5,7 @@ pub mod launcher;
 pub mod pak_companions;
 pub mod pak_mods;
 pub mod state;
+pub mod steam;
 
 pub use builtin_dlls::{BuiltinDllConfig, BuiltinDllId, BuiltinDllMeta, ExtractedBuiltinDll};
 pub use config::{FileStatuses, LauncherConfig};
@@ -19,5 +20,10 @@ pub use pak_mods::{
     PakProgressCallback, ParsedHttpsUrl, ResolvedPakPaths,
 };
 pub use state::{
-    ActivePakDownloads, AppState, LaunchOutcome, LauncherStateResponse, LogBuffer, TrackedProcess,
+    ActiveLaunchCancelGuard, ActivePakDownloads, AppState, LaunchOutcome, LauncherStateResponse,
+    LogBuffer, TrackedProcess,
+};
+pub use steam::{
+    SteamActiveProcessReg, SteamEnsureOutcome, SteamInstallHints, SteamLaunchTarget,
+    SteamReadiness, SteamWaitConfig,
 };

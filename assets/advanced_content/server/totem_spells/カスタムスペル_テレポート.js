@@ -22,7 +22,10 @@
     // テレポートパラメータ（すべて UWorld::TimeSeconds 駆動で slomo 不変）
     var CONFIG = {
         teleportCooldownSec: 120.0,
-        teleportDurationSec: 2.0,
+        // ActiveSpells 滞留時間（CastSound 配信に十分な 0.35s で満了させ即クールダウン状態へ移行）
+        teleportSpellActiveSec: 0.35,
+        // 詠唱開始から転移実行までの霊界潜航ディレイ（onTeleportTick で独立制御）
+        teleportDelaySec: 2.0,
         teleportHealthFactorByTier: { 2: 0.8, 3: 0.9, 4: 1.0 },
         teleportSpiritWalkFallbackSec: 2.6,
         teleportSpiritWalkExitDelaySec: 0.15,
@@ -90,7 +93,8 @@
         onlineCode: 'Teleport',
         targetingType: 1, // 対象指定型（STS_TARGET）
         cooldownTime: CONFIG.teleportCooldownSec,
-        durationMap: { 1: 0.0, 2: CONFIG.teleportDurationSec, 3: CONFIG.teleportDurationSec, 4: CONFIG.teleportDurationSec },
+        durationMap: { 1: 0.0, 2: CONFIG.teleportSpellActiveSec, 3: CONFIG.teleportSpellActiveSec, 4: CONFIG.teleportSpellActiveSec },
+        maxConcurrentPerPlayer: 0,
         allowCorpse: 0,
         allowDoppelganger: 0
     };
@@ -257,8 +261,14 @@
 
         if (humanPtr.add(OFFSETS.ADH_HumanCharacter_bSpiritWalking).readU8() !== 0) {
             var existing = teleportSpiritWalkMap.get(hKey);
-            if (existing && targetExitAt > existing.exitAt) {
-                existing.exitAt = targetExitAt;
+            if (existing) {
+                existing.casterPS = casterPS;
+                if (targetExitAt > existing.exitAt) {
+                    existing.exitAt = targetExitAt;
+                }
+                // 連続再詠唱時は前回詠唱のネイティブ自動終了タイマー（+0xD50）を解除し、
+                // 転移完了前に EndSpiritWalk で途中解除・スタミナ全消費される事故を防止する
+                clearSpiritWalkTimer(humanPtr);
             }
             return true;
         }
@@ -651,17 +661,19 @@
         }
 
         var castTier = spellPtr.add(BASE_OFFSETS.UDH_TotemSpell_CastTier).readU8();
-        var sKey = spellPtr.toString();
+        var casterKey = casterPS.toString();
+        var prevTp = activeTeleportTargets.get(casterKey);
+        var executeAt = wt.timeSeconds + CONFIG.teleportDelaySec;
 
         // 牢獄収容中（分身操作中を含む）:
         // 1) 牢獄扉を閉鎖・施錠のまま FreePrisoner で新規 ADH_HumanCharacter をスポーン・憑依（銃撃遮断）
         // 2) 同一 Tick（T=0.00s・隙 0ms）で即座に SetIsSpiritWalking(true) + ForceNetUpdate（無敵・透明化・初期レプリケーション済）
         // 3) brigDoorOpenDelaySec (0.30s) 後に牢獄扉を解錠・開放（onTeleportTick）
-        // 4) スペル満了時（T=2.00s, OnExpired）にトーテムへ転移し、+0.15s 後に霊界解除
+        // 4) スペル本体は 0.35s で ActiveSpells から満了し、T=2.00s に onTeleportTick がトーテムへ転移・+0.15s 後に霊界解除
         if (brigInfo) {
-            var prevPendingDoor = pendingBrigDoorOpens.get(sKey);
+            var prevPendingDoor = pendingBrigDoorOpens.get(casterKey);
             if (prevPendingDoor) {
-                pendingBrigDoorOpens.delete(sKey);
+                pendingBrigDoorOpens.delete(casterKey);
                 openBrigDoorNow(prevPendingDoor.brig, prevPendingDoor.brigDoor, prevPendingDoor.casterPS);
             }
 
@@ -696,16 +708,21 @@
                 return false;
             }
 
-            activeTeleportTargets.set(sKey, {
+            if (prevTp && prevTp.human && !prevTp.human.isNull() && !prevTp.human.equals(releaseRes.human)) {
+                exitTeleportSpiritWalkNow(prevTp.human, prevTp.casterPS);
+            }
+
+            activeTeleportTargets.set(casterKey, {
                 totem: targetPtr,
                 casterPS: casterPS,
                 human: releaseRes.human,
                 castTier: castTier,
-                fromBrig: true
+                fromBrig: true,
+                executeAt: executeAt
             });
 
             if (releaseRes.doorHeldClosed) {
-                pendingBrigDoorOpens.set(sKey, {
+                pendingBrigDoorOpens.set(casterKey, {
                     brig: brigInfo.brig,
                     brigDoor: releaseRes.brigDoor,
                     casterPS: casterPS,
@@ -721,14 +738,25 @@
             return true;
         }
 
-        // フィールド生存中: 従来通り即座に霊界入場エフェクトを開始
+        // フィールド生存中: 連続再詠唱時は同一術者の未完了転移を安全に上書き更新し、霊界入場を維持・延長する
         var human = core.getHumanFromPlayerState(casterPS);
-        activeTeleportTargets.set(sKey, {
+        if (prevTp && prevTp.human && !prevTp.human.isNull() && !prevTp.human.equals(human)) {
+            exitTeleportSpiritWalkNow(prevTp.human, prevTp.casterPS);
+        }
+        var existingBrigDoor = pendingBrigDoorOpens.get(casterKey);
+        if (existingBrigDoor && existingBrigDoor.human && !existingBrigDoor.human.isNull() &&
+            (!human || human.isNull() || !existingBrigDoor.human.equals(human))) {
+            pendingBrigDoorOpens.delete(casterKey);
+            openBrigDoorNow(existingBrigDoor.brig, existingBrigDoor.brigDoor, existingBrigDoor.casterPS);
+        }
+
+        activeTeleportTargets.set(casterKey, {
             totem: targetPtr,
             casterPS: casterPS,
             human: human,
             castTier: castTier,
-            fromBrig: false
+            fromBrig: (prevTp && prevTp.fromBrig && prevTp.human && !prevTp.human.isNull() && human && !human.isNull() && prevTp.human.equals(human)) ? true : false,
+            executeAt: executeAt
         });
         enterTeleportSpiritWalk(human, casterPS, wt, CONFIG.teleportSpiritWalkFallbackSec);
 
@@ -738,24 +766,22 @@
     }
 
     /**
-     * テレポート（TS_Teleport）の詠唱完了時処理（未開放牢獄扉の確実開放、生存・切断検証、トーテム検証、転移実行、霊界解除予約）を行う。
-     * @param {NativePointer} spellPtr - 完了した TS_Teleport インスタンスポインタ。
+     * 予定時刻に到達したテレポート予約を検証・実行する（未開放牢獄扉の確実開放、生存・切断検証、トーテム検証、転移実行、霊界解除予約）。
+     * @param {string} casterKey - 術者 PlayerState のポインタキー。
+     * @param {Object} tp - 実行対象のテレポート予約エントリ。
+     * @param {{world: NativePointer, timeSeconds: number}} wt - 現在のワールドと経過秒。
      */
-    function handleTeleportOnExpired(spellPtr) {
-        var sKey = spellPtr.toString();
-        var pendingDoor = pendingBrigDoorOpens.get(sKey);
+    function executePendingTeleport(casterKey, tp, wt) {
+        var pendingDoor = pendingBrigDoorOpens.get(casterKey);
         if (pendingDoor) {
-            pendingBrigDoorOpens.delete(sKey);
+            pendingBrigDoorOpens.delete(casterKey);
             openBrigDoorNow(pendingDoor.brig, pendingDoor.brigDoor, pendingDoor.casterPS);
         }
 
-        var tp = activeTeleportTargets.get(sKey);
-        activeTeleportTargets.delete(sKey);
         if (!tp) {
             return;
         }
 
-        var wt = core.getWorldAndTime();
         var casterPS = tp.casterPS;
         if (!casterPS || casterPS.isNull() || core.isPendingKill(casterPS)) {
             exitTeleportSpiritWalkNow(tp.human, casterPS);
@@ -789,6 +815,43 @@
         }
 
         completeTeleportTransfer(tp, human, totemLoc, wt);
+    }
+
+    /**
+     * テレポート（TS_Teleport）のスペル満了時コールバック。
+     * スペル本体は CastSound 配信後（0.35s）に ActiveSpells から早期解放し、
+     * 実際の 2.0s 遅延転移は onTeleportTick（processPendingTeleports）で独立制御するため無処理とする。
+     */
+    function handleTeleportOnExpired() {
+        // 転移本体は UWorld::TimeSeconds 駆動の processPendingTeleports へ分離済み
+    }
+
+    /**
+     * 転移予定時刻に到達したテレポート予約を UWorld::TimeSeconds 基準で順次実行する。
+     * @param {{world: NativePointer, timeSeconds: number}} wt - 現在のワールドと経過秒。
+     */
+    function processPendingTeleports(wt) {
+        if (activeTeleportTargets.size === 0) {
+            return;
+        }
+        var tpEntries = Array.from(activeTeleportTargets.entries());
+        for (var i = 0; i < tpEntries.length; i++) {
+            var casterKey = tpEntries[i][0];
+            var tp = tpEntries[i][1];
+            try {
+                if (!tp) {
+                    activeTeleportTargets.delete(casterKey);
+                    continue;
+                }
+                if (wt.timeSeconds < tp.executeAt) {
+                    continue;
+                }
+                activeTeleportTargets.delete(casterKey);
+                executePendingTeleport(casterKey, tp, wt);
+            } catch (eExec) {
+                activeTeleportTargets.delete(casterKey);
+            }
+        }
     }
 
     /**
@@ -854,14 +917,15 @@
     }
 
     /**
-     * 毎 Tick で先行霊界入場後の遅延開扉および霊界解除を UWorld::TimeSeconds 駆動で処理する。
+     * 毎 Tick で先行霊界入場後の遅延開扉・遅延転移実行・霊界解除を UWorld::TimeSeconds 駆動で処理する。
      * @param {{world: NativePointer, timeSeconds: number}} wt - 現在のワールドと経過秒。
      */
     function onTeleportTick(wt) {
-        if (pendingBrigDoorOpens.size === 0 && teleportSpiritWalkMap.size === 0) {
+        if (activeTeleportTargets.size === 0 && pendingBrigDoorOpens.size === 0 && teleportSpiritWalkMap.size === 0) {
             return;
         }
         processPendingBrigDoorOpens(wt);
+        processPendingTeleports(wt);
         processSpiritWalkExits(wt);
     }
 

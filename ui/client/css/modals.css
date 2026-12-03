@@ -28,6 +28,12 @@
   filter: drop-shadow(8px 8px 0 var(--red));
 }
 
+.nb-modal-shell-steam {
+  width: min(510px, 100%);
+  height: auto;
+  filter: drop-shadow(8px 8px 0 var(--cyan));
+}
+
 .nb-modal-shell-preview {
   width: min(760px, 100%);
   height: auto;
@@ -684,6 +690,11 @@
   font-weight: 800;
   color: #163b28;
   line-height: 1.45;
+}
+
+.confirm-steam-note {
+  background: #edf9ff;
+  color: #123244;
 }
 
 .confirm-actions {

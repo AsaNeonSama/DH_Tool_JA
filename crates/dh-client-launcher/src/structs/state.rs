@@ -156,11 +156,19 @@ pub struct AppState {
     pub pending_update: Mutex<Option<UpdateCheckResult>>,
     /// Cancellation flag slot for an in-flight launcher self-update.
     pub update_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    /// Cancellation flag slot for an in-flight Steam startup/login wait prior to game spawn.
+    pub launch_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }
 
 /// RAII guard clearing the active self-update cancellation slot upon completion or early exit.
 pub struct ActiveUpdateSlotGuard {
     /// Shared self-update cancellation slot cleared on drop.
+    pub(crate) slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+}
+
+/// RAII guard clearing the active Steam-wait cancellation slot upon completion, cancel, or unwind.
+pub struct ActiveLaunchCancelGuard {
+    /// Shared Steam-wait cancellation slot cleared on drop.
     pub(crate) slot: Arc<Mutex<Option<Arc<AtomicBool>>>>,
 }
 

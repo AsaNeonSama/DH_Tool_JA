@@ -7,6 +7,7 @@ import { els } from "./dom.js";
 import { hasTauri, invokeCmd } from "./ipc.js";
 import { switchTab } from "./ui-widgets.js";
 import { closePakDeleteModal, closePakImageModal } from "./mods.js";
+import { closeSteamPromptModal } from "./launch.js";
 import { closeLicenseModal, closeUpdateModal } from "./modals.js";
 
 // ==================== ウィンドウ状態・ガード関数 ====================
@@ -127,6 +128,13 @@ export function bindWindowChromeEvents() {
     }
     if (els.pakDeleteModalBackdrop && els.pakDeleteModalBackdrop.classList.contains("is-open")) {
       closePakDeleteModal();
+      return;
+    }
+    if (
+      els.steamPromptModalBackdrop &&
+      els.steamPromptModalBackdrop.classList.contains("is-open")
+    ) {
+      closeSteamPromptModal();
       return;
     }
     if (els.licenseModalBackdrop && els.licenseModalBackdrop.classList.contains("is-open")) {

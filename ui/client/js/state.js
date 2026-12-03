@@ -55,15 +55,27 @@ export const state = {
     pid: null,
     exitCode: null,
     modeLabel: "内蔵DLL (2件 / Frida未使用)",
+    statusDetail: null,
   },
   logs: [],
   visibleLogCount: 0,
   logFilter: "ALL",
   saveTimer: null,
+  isCheckingSteam: false,
   isLaunching: false,
+  isCancellingLaunch: false,
 };
 
 // ==================== 状態補助関数 ====================
+
+/**
+ * 指定されたプロセス状態が起動処理中 (Steam 起動待機または OEP 注入中) かどうかを判定する。
+ * @param {string | null | undefined} status プロセス状態文字列
+ * @returns {boolean} 起動処理中であれば true
+ */
+export function isLaunchBusyStatus(status) {
+  return status === "injecting" || status === "starting_steam";
+}
 
 /**
  * `state.config.builtin` が未初期化の場合に既定値で補完して返す。

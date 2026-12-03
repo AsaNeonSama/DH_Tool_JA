@@ -81,6 +81,12 @@ pub struct ProcessBasicInformation {
     pub inherited_from_unique_process_id: usize,
 }
 
+/// RAII guard balancing a thread-local `CoInitializeEx` call with `CoUninitialize` on drop.
+pub(crate) struct ComApartmentGuard {
+    /// `true` when `CoInitializeEx` succeeded (`S_OK` or `S_FALSE`) and must be balanced.
+    pub(crate) initialized: bool,
+}
+
 /// Function pointer signature for `ntdll!NtQueryInformationProcess`.
 pub(crate) type NtQueryInformationProcessFn = unsafe extern "system" fn(
     process_handle: HANDLE,

@@ -157,6 +157,7 @@ pub fn run() -> Result<(), String> {
         instance_guard: Mutex::new(Some(app_instance_guard)),
         pending_update: Mutex::new(None),
         update_cancel: Arc::new(Mutex::new(None)),
+        launch_cancel: Arc::new(Mutex::new(None)),
     };
 
     tauri::Builder::default()
@@ -182,7 +183,9 @@ pub fn run() -> Result<(), String> {
             commands::refresh_file_statuses,
             commands::auto_detect_exe,
             commands::pick_exe_file,
+            commands::check_steam_status,
             commands::launch_game,
+            commands::cancel_launch,
             commands::terminate_game,
             commands::get_process_status,
             commands::get_license_text,

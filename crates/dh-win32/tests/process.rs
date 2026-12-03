@@ -11,10 +11,11 @@ use dh_win32::consts::process::{
     PE32_PLUS_OPTIONAL_MAGIC, PE_SIGNATURE,
 };
 use dh_win32::process::{
-    build_command_line, build_unicode_environment_block, find_processes_by_name, is_process_alive,
-    list_processes, parse_dos_lfanew, parse_pe32_plus_entry_rva, read_remote_peb_and_oep,
-    resolve_pe32_plus_oep_from_headers, spawn_suspended, spawn_suspended_console,
-    spawn_suspended_gui, SpawnOptions,
+    build_command_line, build_unicode_environment_block, build_unicode_environment_block_filtered,
+    find_processes_by_name, is_process_alive, is_process_alive_or_denied, list_processes,
+    parse_dos_lfanew, parse_pe32_plus_entry_rva, read_remote_peb_and_oep,
+    resolve_pe32_plus_oep_from_headers, shell_open_uri, spawn_detached_gui, spawn_suspended,
+    spawn_suspended_console, spawn_suspended_gui, SpawnOptions,
 };
 use dh_win32::structs::process::ProcessBasicInformation;
 
@@ -345,4 +346,125 @@ fn pe_header_parser_validates_bounds_and_rejects_malformed_headers() {
         Some(Path::new(""))
     )
     .is_err());
+}
+
+#[test]
+fn alive_or_denied_and_filtered_env_block_and_detached_validation_work() {
+    let my_pid: u32 = std::process::id();
+    assert!(is_process_alive_or_denied(my_pid));
+    assert!(!is_process_alive_or_denied(0));
+
+    let base: Vec<(OsString, OsString)> = vec![
+        (OsString::from("SteamAppId"), OsString::from("1418630")),
+        (OsString::from("STEAMGAMEID"), OsString::from("1418630")),
+        (OsString::from("KeepMe"), OsString::from("ok")),
+    ];
+    let block: Vec<u16> = build_unicode_environment_block_filtered(
+        base,
+        &[],
+        &["steamappid", "SteamGameId", "SteamOverlayGameId"],
+    )
+    .expect("build filtered env block");
+    let entries: Vec<String> = block[..block.len() - 1]
+        .split(|&c| c == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf16(s).expect("valid UTF-16"))
+        .collect();
+    assert_eq!(entries, vec!["KeepMe=ok"]);
+
+    // Empty block (both empty input and all-entries-stripped) must be exact double-NUL [0, 0].
+    let empty_block: Vec<u16> =
+        build_unicode_environment_block_filtered(Vec::<(OsString, OsString)>::new(), &[], &[])
+            .expect("build empty env block");
+    assert_eq!(empty_block, vec![0u16, 0u16]);
+    let all_stripped: Vec<u16> = build_unicode_environment_block_filtered(
+        vec![(OsString::from("SteamAppId"), OsString::from("1418630"))],
+        &[],
+        &["steamappid"],
+    )
+    .expect("build all-stripped env block");
+    assert_eq!(all_stripped, vec![0u16, 0u16]);
+
+    // Invalid strip keys must be rejected.
+    assert!(build_unicode_environment_block_filtered(
+        Vec::<(OsString, OsString)>::new(),
+        &[],
+        &[""]
+    )
+    .is_err());
+    assert!(build_unicode_environment_block_filtered(
+        Vec::<(OsString, OsString)>::new(),
+        &[],
+        &["BAD=KEY"]
+    )
+    .is_err());
+    assert!(build_unicode_environment_block_filtered(
+        Vec::<(OsString, OsString)>::new(),
+        &[],
+        &["BAD\0KEY"]
+    )
+    .is_err());
+
+    // Detached spawn rejects invalid paths/args/cwd cleanly.
+    assert!(spawn_detached_gui(Path::new(""), &[], None, &[]).is_err());
+    assert!(spawn_detached_gui(
+        Path::new(r"C:\Windows\System32\cmd.exe"),
+        &["bad\0arg".to_string()],
+        None,
+        &[]
+    )
+    .is_err());
+
+    // URI validation rejects malformed, padded, empty-target, or non-steam schemes without
+    // touching ShellExecuteW.
+    for bad_uri in [
+        "",
+        "not-a-uri",
+        "://foo",
+        "steam://",
+        "file:///C:/Windows/win.ini",
+        "ms-msdt://test",
+        "http://example.com",
+        "  steam://open/main",
+        "steam://open/main  ",
+        "steam://open/main with space",
+        "steam://open/\0bad",
+    ] {
+        assert!(
+            shell_open_uri(bad_uri).is_err(),
+            "shell_open_uri must reject {bad_uri:?}"
+        );
+    }
+}
+
+#[test]
+fn spawn_detached_gui_strips_selected_env_vars_and_returns_pid() {
+    let temp_dir: PathBuf =
+        std::env::temp_dir().join(format!("dh_win32_detached_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&temp_dir);
+    fs::create_dir_all(&temp_dir).expect("create temp dir");
+    let out_file: PathBuf = temp_dir.join("detached_out.txt");
+
+    let pid: u32 = spawn_detached_gui(
+        Path::new(r"C:\Windows\System32\cmd.exe"),
+        &[
+            "/C".to_string(),
+            "echo %SystemRoot%>detached_out.txt".to_string(),
+        ],
+        Some(&temp_dir),
+        &["SteamAppId", "SteamGameId"],
+    )
+    .expect("spawn_detached_gui cmd.exe");
+    assert_ne!(pid, 0);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !out_file.is_file() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let content: String = fs::read_to_string(&out_file).expect("read detached child output");
+    let _ = fs::remove_dir_all(&temp_dir);
+    assert!(
+        !content.trim().is_empty(),
+        "detached child should inherit SystemRoot; got: {content:?}"
+    );
 }

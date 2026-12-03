@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "dh-client-launcher"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "dh-gadget-injector",
  "dh-updater",
@@ -944,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "dh-server-launcher"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "dh-gadget-injector",
  "dh-updater",

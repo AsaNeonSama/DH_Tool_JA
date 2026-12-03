@@ -3,7 +3,7 @@
  */
 
 import { TERMINAL_PAK_STAGES } from "./constants.js";
-import { state } from "./state.js";
+import { state, isLaunchBusyStatus } from "./state.js";
 import { hasTauri, invokeCmd, listenEvent } from "./ipc.js";
 import { showToast } from "./ui-widgets.js";
 import { loadViewPrefs, pushLog, bindLogEvents } from "./logs.js";
@@ -57,7 +57,10 @@ export async function subscribeTauriEvents() {
   await listenEvent("launcher://status", function (event) {
     if (event && event.payload) {
       state.process = event.payload;
-      state.isLaunching = event.payload.status === "injecting";
+      state.isLaunching = isLaunchBusyStatus(event.payload.status);
+      if (event.payload.status !== "starting_steam") {
+        state.isCancellingLaunch = false;
+      }
       renderProcessStatus();
     }
   });

@@ -6,3 +6,4 @@ pub mod events;
 pub mod messages;
 pub mod pak_companions;
 pub mod pak_mods;
+pub mod steam;

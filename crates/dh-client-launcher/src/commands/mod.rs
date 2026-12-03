@@ -35,6 +35,7 @@ use crate::pak_mods::{
     find_manifest_entry_with_base, is_pak_download_active, open_managed_pak_folder,
     repair_pak_mod_signature, signal_cancel_pak_download,
 };
+use crate::steam::probe_steam_readiness;
 use crate::structs::builtin_dlls::BuiltinDllMeta;
 use crate::structs::config::{FileStatuses, LauncherConfig};
 use crate::structs::discovery::AutoDetectResponse;
@@ -47,6 +48,7 @@ use crate::structs::state::{
     ActiveUpdateSlotGuard, AppInstanceGuard, AppState, LaunchOutcome, LauncherStateResponse,
     LogBuffer, TrackedProcess,
 };
+use crate::structs::steam::{SteamReadiness, SteamStatusSnapshot};
 
 impl Drop for ActiveUpdateSlotGuard {
     /// Clears the active self-update cancellation handle when the update command exits.
@@ -197,17 +199,34 @@ pub async fn pick_exe_file(
     Ok(Some(normalize_display_path(&base_dir, &path_buf)))
 }
 
+/// Read-only Tauri command probing whether the local Steam client is running and signed in so the
+/// UI can ask the user for explicit consent before launching or waiting for Steam.
+#[tauri::command]
+pub async fn check_steam_status() -> Result<SteamStatusSnapshot, String> {
+    let readiness: SteamReadiness = tokio::task::spawn_blocking(probe_steam_readiness)
+        .await
+        .map_err(|err: tokio::task::JoinError| {
+            format!("Steam 状態確認タスクが中断されました: {err}")
+        })?;
+    Ok(SteamStatusSnapshot::from(readiness))
+}
+
 /// Tauri command spawning and injecting the configured game client on an independent async task.
+/// Never auto-starts Steam unless `allow_steam_launch` is explicitly `Some(true)`.
 #[tauri::command]
 pub async fn launch_game(
     app: AppHandle,
     state: State<'_, AppState>,
+    allow_steam_launch: Option<bool>,
 ) -> Result<ProcessSnapshot, String> {
     let inner: &AppState = state.inner();
     let base_dir: PathBuf = inner.base_dir.clone();
     let config: LauncherConfig = lock_mutex_recover(&inner.config).clone();
     let tracked: Arc<std::sync::Mutex<TrackedProcess>> = Arc::clone(&inner.tracked);
     let logs: LogBuffer = Arc::clone(&inner.logs);
+    let launch_cancel: Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>> =
+        Arc::clone(&inner.launch_cancel);
+    let allow_steam: bool = allow_steam_launch.unwrap_or(false);
 
     // Run injection on an independent async task so reloading the WebView mid-injection
     // never cancels or interrupts the launch/injection lifecycle.
@@ -216,13 +235,33 @@ pub async fn launch_game(
         oneshot::Receiver<LaunchOutcome>,
     ) = oneshot::channel();
     let _task: tauri::async_runtime::JoinHandle<()> = tauri::async_runtime::spawn(async move {
-        let outcome: LaunchOutcome =
-            launch_client_process(app, base_dir, config, tracked, logs).await;
+        let outcome: LaunchOutcome = launch_client_process(
+            app,
+            base_dir,
+            config,
+            tracked,
+            logs,
+            launch_cancel,
+            allow_steam,
+        )
+        .await;
         let _ = tx.send(outcome);
     });
 
     rx.await
         .map_err(|_: oneshot::error::RecvError| "起動タスクが中断されました".to_string())?
+}
+
+/// Tauri command signaling cancellation for an in-flight Steam startup/login wait without killing Steam.
+#[tauri::command]
+pub async fn cancel_launch(state: State<'_, AppState>) -> Result<bool, String> {
+    let slot: std::sync::MutexGuard<'_, Option<Arc<AtomicBool>>> =
+        lock_mutex_recover(&state.inner().launch_cancel);
+    if let Some(flag) = slot.as_ref() {
+        flag.store(true, Ordering::Release);
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Tauri command forcefully terminating the currently tracked game client process.

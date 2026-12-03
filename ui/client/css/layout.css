@@ -130,7 +130,8 @@
   color: #e4e6f2;
 }
 
-.status-injecting {
+.status-injecting,
+.status-starting_steam {
   background-color: var(--yellow);
   color: var(--ink);
 }

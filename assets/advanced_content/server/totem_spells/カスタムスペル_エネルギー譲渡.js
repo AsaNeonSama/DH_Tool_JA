@@ -17,10 +17,10 @@
     var moduleBase = core.moduleBase;
     var BASE_OFFSETS = core.OFFSETS;
 
-    // エネルギー譲渡パラメータ（通知なし・効果音のみ・仲間の傀儡のみ指定可能）
+    // エネルギー譲渡パラメータ（通知なし・効果音のみ・仲間の傀儡のみ指定可能・0.35s で即満了）
     var CONFIG = {
         transferCooldownSec: 90.0,
-        transferDurationSec: 2.5,
+        transferDurationSec: 0.35,
         transferChargeByTier: {
             2: 0.205, // 段階 1（TST_ONE）
             3: 0.555, // 段階 2（TST_TWO）
@@ -53,6 +53,7 @@
         targetingType: 1, // 対象指定型・仲間の傀儡限定（STS_TARGET）
         cooldownTime: CONFIG.transferCooldownSec,
         durationMap: { 1: 0.0, 2: CONFIG.transferDurationSec, 3: CONFIG.transferDurationSec, 4: CONFIG.transferDurationSec },
+        maxConcurrentPerPlayer: 0,
         allowCorpse: 0,
         allowDoppelganger: 0
     };

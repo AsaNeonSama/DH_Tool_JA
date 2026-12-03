@@ -78,6 +78,7 @@
         UDH_TotemSpell_DoSpellEffects: 0xEFA0E0,
         UDH_TotemSpell_OnCast: 0xEFA550,
         UDH_TotemSpell_OnExpired: 0xEFA590,
+        UDH_TotemSpell_Expire: 0xE676D0,
         UDH_TotemSpell_GetPlayerCaster: 0xE70040,
         ADH_Character_IsAlive: 0xD5C850,
         ADH_Character_OnDied: 0xEA11C0
@@ -124,12 +125,14 @@
         UDH_TotemSpell_TargetingType: 0x7A,
         UDH_TotemSpell_Duration: 0x80,
         UDH_TotemSpell_CooldownTime: 0xD4,
+        UDH_TotemSpell_MaxConcurrentInstances_PerPlayer: 0xDC,
         UDH_TotemSpell_ValidCastingTargets: 0xE0,
         UDH_TotemSpell_bAllowCorpseTargets: 0xF0,
         UDH_TotemSpell_bAllowDoppelgangerTargets: 0xF1,
         UDH_TotemSpell_Caster: 0x118,
         UDH_TotemSpell_bDefault: 0x120,
         UDH_TotemSpell_bReleased: 0x121,
+        UDH_TotemSpell_bExpired: 0x134,
         UDH_TotemSpell_CastTier: 0x135
     };
 
@@ -170,6 +173,7 @@
     var ADH_PlayerState_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.ADH_PlayerState_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
     var ADH_PlayerController_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.ADH_PlayerController_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
     var APawn_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.APawn_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
+    var UDH_TotemSpell_Expire = new NativeFunction(moduleBase.add(RVA.UDH_TotemSpell_Expire), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UDH_TotemSpell_GetPlayerCaster = new NativeFunction(moduleBase.add(RVA.UDH_TotemSpell_GetPlayerCaster), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var ADH_Character_IsAlive = new NativeFunction(moduleBase.add(RVA.ADH_Character_IsAlive), 'uint8', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
 
@@ -895,6 +899,27 @@
     }
 
     /**
+     * アクティブな UDH_TotemSpell インスタンスをゲームスレッド上で安全に即時満了させ、
+     * ActiveSpells からの削除とクライアントへのレプリケーションを発火させる。
+     * @param {NativePointer} spellPtr - 満了対象の UDH_TotemSpell インスタンスポインタ。
+     * @returns {boolean} Expire() を呼び出した場合は true。
+     */
+    function expireSpell(spellPtr) {
+        if (!spellPtr || spellPtr.isNull() || isPendingKill(spellPtr)) {
+            return false;
+        }
+        try {
+            if (spellPtr.add(OFFSETS.UDH_TotemSpell_bExpired).readU8() !== 0) {
+                return false;
+            }
+            UDH_TotemSpell_Expire(spellPtr);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
      * 動的合成したカスタムスペルクラスの CDO へ共通属性および各スペル固有設定を反映する。
      * @param {NativePointer} cdo - 合成 UClass の ClassDefaultObject ポインタ。
      * @param {Object} spec - 登録済みスペル定義オブジェクト。
@@ -907,6 +932,9 @@
         cdo.add(OFFSETS.UDH_TotemSpell_TargetingType).writeU8(spec.targetingType);
         writeTierTMap(cdo.add(OFFSETS.UDH_TotemSpell_Duration), spec.durationMap, false);
         cdo.add(OFFSETS.UDH_TotemSpell_CooldownTime).writeFloat(spec.cooldownTime);
+        if (typeof spec.maxConcurrentPerPlayer === 'number') {
+            cdo.add(OFFSETS.UDH_TotemSpell_MaxConcurrentInstances_PerPlayer).writeS32(spec.maxConcurrentPerPlayer);
+        }
         cdo.add(OFFSETS.UDH_TotemSpell_bAllowCorpseTargets).writeU8(spec.allowCorpse ? 1 : 0);
         cdo.add(OFFSETS.UDH_TotemSpell_bAllowDoppelgangerTargets).writeU8(spec.allowDoppelganger ? 1 : 0);
         cdo.add(OFFSETS.UDH_TotemSpell_bDefault).writeU8(0);
@@ -1432,6 +1460,7 @@
         resolveCasterPlayerState: resolveCasterPlayerState,
         getAllPlayerStates: getAllPlayerStates,
         resolveWeakObject: resolveWeakObject,
+        expireSpell: expireSpell,
         resetRuntimeStateIfWorldChanged: resetRuntimeStateIfWorldChanged,
         registerSpell: registerSpell
     };

@@ -12,6 +12,8 @@ pub enum ProcessLifecycle {
     /// No Dread Hunger client process is currently tracked.
     #[default]
     Idle,
+    /// Steam auto-launch or user sign-in readiness check is in progress before spawning the game.
+    StartingSteam,
     /// Client process launch and OEP DLL injection are in progress.
     Injecting,
     /// A launched or externally detected game process is running.
@@ -32,6 +34,9 @@ pub struct ProcessSnapshot {
     pub exit_code: Option<u32>,
     /// Localized Japanese launch mode description.
     pub mode_label: String,
+    /// Optional localized sub-stage message shown during multi-phase startup (e.g. Steam wait).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_detail: Option<String>,
 }
 
 /// Structured real-time log event emitted to the `WebView` over `launcher://log`.

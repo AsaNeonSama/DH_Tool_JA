@@ -3,12 +3,47 @@
  */
 
 import { MAX_LOG_ENTRIES, SAVE_DEBOUNCE_MS } from "./constants.js";
-import { state, ensureBuiltinConfig, countEnabledBuiltins } from "./state.js";
+import {
+  state,
+  ensureBuiltinConfig,
+  countEnabledBuiltins,
+  isLaunchBusyStatus,
+} from "./state.js";
 import { els } from "./dom.js";
 import { hasTauri, invokeCmd } from "./ipc.js";
 import { showToast } from "./ui-widgets.js";
 import { renderLogs } from "./logs.js";
 import { renderPakModsSection, refreshPakModsStatus } from "./mods.js";
+
+// ==================== Steam 確認モーダル文言定数 ====================
+
+/** バックエンドが Steam 確認モーダル表示を要求する際の構造化エラー接頭辞。 */
+const STEAM_CONFIRM_REQUIRED_PREFIX = "STEAM_CONFIRM_REQUIRED:";
+
+/**
+ * Steam 未準備状態ごとの確認モーダル表示文言定義。
+ * @type {Record<string, { title: string, lead: string, note: string, confirmLabel: string }>}
+ */
+const STEAM_PROMPT_COPY = {
+  not_running: {
+    title: "Steam が起動していません",
+    lead: "Dread Hunger をプレイするには、Steam の起動およびログインが必要です。",
+    note: "「Steam を起動する」を押すと、このランチャーから Steam を起動し、ログイン完了後に自動でゲームを開始します。手動で Steam を起動してから再度お試しいただくこともできます。",
+    confirmLabel: "Steam を起動する",
+  },
+  waiting_for_login: {
+    title: "Steam にログインされていません",
+    lead: "Steam は起動していますが、アカウントへのログインが完了していません。",
+    note: "Steam ウィンドウでログインを完了してください。「ログイン完了を待機する」を押すと、ログイン完了後に自動でゲームを開始します。",
+    confirmLabel: "ログイン完了を待機する",
+  },
+  starting: {
+    title: "Steam が起動中です",
+    lead: "Steam は現在起動・初期化中です。準備が完了するまでゲームを開始できません。",
+    note: "「起動完了を待機する」を押すと、Steam の準備完了後に自動でゲームを開始します。閉じて少し待ってから再度お試しいただくこともできます。",
+    confirmLabel: "起動完了を待機する",
+  },
+};
 
 // ==================== 起動・設定描画および永続化関数 ====================
 
@@ -21,7 +56,7 @@ export function renderExeSection() {
   }
   if (els.exeStatusPill) {
     const ok = Boolean(state.statuses.exeExists);
-    els.exeStatusPill.textContent = ok ? "OK" : "未検出";
+    els.exeStatusPill.textContent = ok ? "検出済" : "未検出";
     els.exeStatusPill.className = "status-pill " + (ok ? "pill-ok" : "pill-missing");
   }
 }
@@ -92,12 +127,13 @@ export function renderProcessStatus() {
     els.headerStatusBadge.className = "badge badge-status status-" + st;
   }
 
-  if (st === "injecting") {
+  if (st === "starting_steam") {
     if (els.headerStatusBadge) {
-      els.headerStatusBadge.textContent = "起動中...";
+      els.headerStatusBadge.textContent = "Steam起動中...";
     }
     if (els.processDetailText) {
-      els.processDetailText.textContent = "内蔵DLL展開・OEP注入中...";
+      els.processDetailText.textContent =
+        p.statusDetail || "Steam を起動しています...";
     }
     if (els.launchBtn) {
       els.launchBtn.classList.add("is-sending");
@@ -107,6 +143,28 @@ export function renderProcessStatus() {
       els.launchBtnLabel.textContent = "ゲーム起動";
     }
     if (els.terminateBtn) {
+      els.terminateBtn.textContent = state.isCancellingLaunch
+        ? "キャンセル中..."
+        : "キャンセル";
+      els.terminateBtn.disabled = Boolean(state.isCancellingLaunch);
+    }
+  } else if (st === "injecting") {
+    if (els.headerStatusBadge) {
+      els.headerStatusBadge.textContent = "起動中...";
+    }
+    if (els.processDetailText) {
+      els.processDetailText.textContent =
+        p.statusDetail || "内蔵DLL展開・OEP注入中...";
+    }
+    if (els.launchBtn) {
+      els.launchBtn.classList.add("is-sending");
+      els.launchBtn.disabled = true;
+    }
+    if (els.launchBtnLabel) {
+      els.launchBtnLabel.textContent = "ゲーム起動";
+    }
+    if (els.terminateBtn) {
+      els.terminateBtn.textContent = "強制終了";
       els.terminateBtn.disabled = true;
     }
   } else if (st === "running") {
@@ -125,6 +183,7 @@ export function renderProcessStatus() {
       els.launchBtnLabel.textContent = "ゲーム起動中";
     }
     if (els.terminateBtn) {
+      els.terminateBtn.textContent = "強制終了";
       els.terminateBtn.disabled = false;
     }
   } else if (st === "exited") {
@@ -145,6 +204,7 @@ export function renderProcessStatus() {
       els.launchBtnLabel.textContent = "ゲーム起動";
     }
     if (els.terminateBtn) {
+      els.terminateBtn.textContent = "強制終了";
       els.terminateBtn.disabled = true;
     }
   } else {
@@ -162,6 +222,7 @@ export function renderProcessStatus() {
       els.launchBtnLabel.textContent = "ゲーム起動";
     }
     if (els.terminateBtn) {
+      els.terminateBtn.textContent = "強制終了";
       els.terminateBtn.disabled = true;
     }
   }
@@ -207,7 +268,10 @@ export function applyStatePayload(payload, hydrateLogs) {
   }
   if (payload.process) {
     state.process = payload.process;
-    state.isLaunching = payload.process.status === "injecting";
+    state.isLaunching = isLaunchBusyStatus(payload.process.status);
+    if (payload.process.status !== "starting_steam") {
+      state.isCancellingLaunch = false;
+    }
   }
   if (hydrateLogs && Array.isArray(payload.logs)) {
     state.logs = payload.logs.slice(-MAX_LOG_ENTRIES);
@@ -302,6 +366,101 @@ export async function persistConfigNow() {
   }
 }
 
+/**
+ * Steam 未起動・未ログイン時の確認モーダルを状態に応じた文言で開く。
+ * @param {string} steamStatus バックエンドから返却された Steam 状態種別
+ */
+export function openSteamPromptModal(steamStatus) {
+  if (!els.steamPromptModalBackdrop) {
+    return;
+  }
+  const copy = STEAM_PROMPT_COPY[steamStatus] || STEAM_PROMPT_COPY.not_running;
+  if (els.steamPromptModalTitle) {
+    els.steamPromptModalTitle.textContent = copy.title;
+  }
+  if (els.steamPromptLead) {
+    els.steamPromptLead.textContent = copy.lead;
+  }
+  if (els.steamPromptNote) {
+    els.steamPromptNote.textContent = copy.note;
+  }
+  if (els.steamPromptConfirmBtn) {
+    els.steamPromptConfirmBtn.textContent = copy.confirmLabel;
+  }
+  els.steamPromptModalBackdrop.classList.add("is-open");
+  els.steamPromptModalBackdrop.setAttribute("aria-hidden", "false");
+}
+
+/**
+ * Steam 起動確認モーダルを閉じる。
+ */
+export function closeSteamPromptModal() {
+  if (!els.steamPromptModalBackdrop) {
+    return;
+  }
+  els.steamPromptModalBackdrop.classList.remove("is-open");
+  els.steamPromptModalBackdrop.setAttribute("aria-hidden", "true");
+}
+
+/**
+ * ゲーム本体を起動・注入する。`allowSteamLaunch` が true の場合のみ Steam 起動または待機を許可する。
+ * @param {boolean} allowSteamLaunch ユーザー確認済みで Steam 起動・待機を許可するか
+ */
+async function executeGameLaunch(allowSteamLaunch) {
+  if (
+    state.isLaunching ||
+    state.process.status === "running" ||
+    isLaunchBusyStatus(state.process.status)
+  ) {
+    return;
+  }
+  state.isLaunching = true;
+  state.isCancellingLaunch = false;
+  state.process.status = "injecting";
+  state.process.statusDetail = null;
+  renderProcessStatus();
+  let deferredSteamPromptStatus = null;
+  try {
+    const proc = await invokeCmd("launch_game", {
+      allowSteamLaunch: Boolean(allowSteamLaunch),
+    });
+    if (proc) {
+      state.process = proc;
+    }
+    const pidText = proc && proc.pid !== undefined ? proc.pid : "不明";
+    showToast("ゲームを起動しました (PID: " + pidText + ")", "success");
+  } catch (err) {
+    const errText = String(err);
+    if (errText.startsWith(STEAM_CONFIRM_REQUIRED_PREFIX)) {
+      deferredSteamPromptStatus =
+        errText.slice(STEAM_CONFIRM_REQUIRED_PREFIX.length).trim() || "not_running";
+    } else if (errText.includes("キャンセル")) {
+      showToast(errText, "warn");
+    } else {
+      showToast("起動失敗: " + errText, "error");
+    }
+    try {
+      const synced = await invokeCmd("get_process_status");
+      if (synced) {
+        state.process = synced;
+      } else {
+        state.process.status = "idle";
+        state.process.statusDetail = null;
+      }
+    } catch (_) {
+      state.process.status = "idle";
+      state.process.statusDetail = null;
+    }
+  } finally {
+    state.isLaunching = isLaunchBusyStatus(state.process.status);
+    state.isCancellingLaunch = false;
+    renderProcessStatus();
+  }
+  if (deferredSteamPromptStatus) {
+    openSteamPromptModal(deferredSteamPromptStatus);
+  }
+}
+
 // ==================== 起動・設定イベント登録 ====================
 
 /**
@@ -393,47 +552,102 @@ export function bindLaunchEvents() {
     els.launchBtn.addEventListener("click", async function () {
       if (
         state.isLaunching ||
+        state.isCheckingSteam ||
         state.process.status === "running" ||
-        state.process.status === "injecting"
+        isLaunchBusyStatus(state.process.status)
       ) {
         return;
       }
-      state.isLaunching = true;
-      state.process.status = "injecting";
-      renderProcessStatus();
+      state.isCheckingSteam = true;
+      let shouldLaunchImmediately = false;
+      let promptSteamStatus = null;
       try {
         const saved = await invokeCmd("save_config", { config: state.config });
         applyStatePayload(saved, false);
-        state.isLaunching = true;
-        state.process.status = "injecting";
-        renderProcessStatus();
-        const proc = await invokeCmd("launch_game");
-        if (proc) {
-          state.process = proc;
+        if (
+          state.process.status === "running" ||
+          isLaunchBusyStatus(state.process.status)
+        ) {
+          return;
         }
-        const pidText = proc && proc.pid !== undefined ? proc.pid : "不明";
-        showToast("ゲームを起動しました (PID: " + pidText + ")", "success");
-      } catch (err) {
-        showToast("起動失敗: " + String(err), "error");
-        try {
-          const synced = await invokeCmd("get_process_status");
-          if (synced) {
-            state.process = synced;
+        if (!state.statuses.exeExists) {
+          shouldLaunchImmediately = true;
+        } else {
+          const steam = await invokeCmd("check_steam_status");
+          if (steam && steam.status && steam.status !== "ready") {
+            promptSteamStatus = steam.status;
           } else {
-            state.process.status = "idle";
+            shouldLaunchImmediately = true;
           }
-        } catch (_) {
-          state.process.status = "idle";
         }
+      } catch (err) {
+        showToast("起動前確認エラー: " + String(err), "error");
       } finally {
-        state.isLaunching = false;
-        renderProcessStatus();
+        state.isCheckingSteam = false;
       }
+
+      if (promptSteamStatus) {
+        openSteamPromptModal(promptSteamStatus);
+      } else if (shouldLaunchImmediately) {
+        await executeGameLaunch(false);
+      }
+    });
+  }
+
+  if (els.steamPromptCloseBtn) {
+    els.steamPromptCloseBtn.addEventListener("click", closeSteamPromptModal);
+  }
+
+  if (els.steamPromptCancelBtn) {
+    els.steamPromptCancelBtn.addEventListener("click", closeSteamPromptModal);
+  }
+
+  if (els.steamPromptModalBackdrop) {
+    els.steamPromptModalBackdrop.addEventListener("click", function (event) {
+      if (event.target === els.steamPromptModalBackdrop) {
+        closeSteamPromptModal();
+      }
+    });
+  }
+
+  if (els.steamPromptConfirmBtn) {
+    els.steamPromptConfirmBtn.addEventListener("click", async function () {
+      closeSteamPromptModal();
+      await executeGameLaunch(true);
     });
   }
 
   if (els.terminateBtn) {
     els.terminateBtn.addEventListener("click", async function () {
+      if (state.process.status === "starting_steam") {
+        if (state.isCancellingLaunch) {
+          return;
+        }
+        state.isCancellingLaunch = true;
+        renderProcessStatus();
+        try {
+          const cancelled = await invokeCmd("cancel_launch");
+          if (!cancelled) {
+            state.isCancellingLaunch = false;
+            try {
+              const synced = await invokeCmd("get_process_status");
+              if (synced) {
+                state.process = synced;
+                state.isLaunching = isLaunchBusyStatus(synced.status);
+              }
+            } catch (_) {
+              // 状態再同期失敗時は現在の描画を維持する
+            }
+            renderProcessStatus();
+          }
+        } catch (err) {
+          state.isCancellingLaunch = false;
+          renderProcessStatus();
+          showToast("キャンセルエラー: " + String(err), "error");
+        }
+        return;
+      }
+
       try {
         const proc = await invokeCmd("terminate_game");
         if (proc) {

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -22,20 +23,25 @@ use crate::consts::events::{
     LEVEL_OK, LEVEL_WARN,
 };
 use crate::consts::messages::{ERR_EXE_PATH_EMPTY, ERR_LAUNCH_IN_PROGRESS, MODE_EXTERNAL_RUNNING};
+use crate::consts::steam::{ERR_STEAM_WAIT_CANCELLED, STEAM_CONFIRM_REQUIRED_PREFIX};
 use crate::instance_guard::{detect_running_game_process, try_acquire_named_mutex};
 use crate::launcher::lifecycle::{
-    format_already_running_error, reset_failed_launch, spawn_exit_watcher,
+    format_already_running_error, reset_aborted_launch, reset_failed_launch, spawn_exit_watcher,
     spawn_external_exit_watcher, try_begin_launch_slot,
 };
 use crate::launcher::logging::{
     emit_status, lock_mutex_recover, make_log_event, record_and_emit_log,
 };
 use crate::pak_mods::{extract_active_pak_companions, pre_launch_verify_pak_mods_detailed};
+use crate::steam::ensure_steam_ready;
 use crate::structs::builtin_dlls::{BuiltinDllId, ExtractedBuiltinDll};
 use crate::structs::config::LauncherConfig;
 use crate::structs::launcher::{PreparedLaunchInputs, ProcessLifecycle, ProcessSnapshot};
 use crate::structs::pak_companions::{ExtractedPakCompanionDll, PreLaunchPakVerifyOutcome};
-use crate::structs::state::{LaunchSlotGuard, LogBuffer, NamedMutexGuard, TrackedProcess};
+use crate::structs::state::{
+    ActiveLaunchCancelGuard, LaunchSlotGuard, LogBuffer, NamedMutexGuard, TrackedProcess,
+};
+use crate::structs::steam::{SteamEnsureOutcome, SteamEnsureRequest};
 
 /// Returns the child-process environment variable overrides required for `steam_api64.dll`
 /// (`SteamAPI_Init`) to authenticate Dread Hunger (`AppID 1418630`) with the running Steam client
@@ -216,16 +222,59 @@ fn build_js_event_callback(app: AppHandle, logs: LogBuffer) -> EventCallback {
     })
 }
 
+/// Records an already-running external game process into `tracked`, disarms `slot_guard`,
+/// detaches any stale previous session, emits status/warning logs, spawns an exit watcher,
+/// and returns the localized single-instance error string.
+async fn adopt_existing_game_process(
+    app: AppHandle,
+    tracked: &Arc<Mutex<TrackedProcess>>,
+    logs: LogBuffer,
+    slot_guard: &mut LaunchSlotGuard,
+    previous_session: Option<ActiveInjectionSession>,
+    existing_pid: u32,
+) -> String {
+    let warn_msg: String = format_already_running_error(existing_pid);
+    let snap: ProcessSnapshot = ProcessSnapshot {
+        status: ProcessLifecycle::Running,
+        pid: Some(existing_pid),
+        exit_code: None,
+        mode_label: MODE_EXTERNAL_RUNNING.to_string(),
+        status_detail: None,
+    };
+    let next_gen: u64 = {
+        let mut guard: MutexGuard<'_, TrackedProcess> = lock_mutex_recover(tracked);
+        guard.launching = false;
+        guard.generation = guard.generation.saturating_add(1);
+        guard.external_pid = Some(existing_pid);
+        guard.snapshot = snap.clone();
+        guard.generation
+    };
+    slot_guard.disarm();
+    emit_status(&app, &snap);
+    if let Some(dead_prev) = previous_session {
+        dead_prev.detach().await;
+    }
+    record_and_emit_log(
+        &app,
+        &logs,
+        make_log_event(LEVEL_WARN, CATEGORY_PROC, "guard", warn_msg.clone()),
+    );
+    spawn_external_exit_watcher(app, Arc::clone(tracked), logs, next_gen, existing_pid);
+    warn_msg
+}
+
 /// Spawns `DreadHunger-Win64-Shipping.exe` with enabled built-in embedded DLLs (EOS Fix, Voice Chat)
-/// and Steam `AppID 1418630` child environment overrides, enforcing strict OS-wide single-instance
-/// protection via a named Windows mutex + Toolhelp32 process check, streaming live events to the
-/// `WebView` without attaching a kill-on-close job.
+/// and Steam `AppID 1418630` child environment overrides after ensuring Steam is running and signed
+/// in, enforcing strict OS-wide single-instance protection via a named Windows mutex + Toolhelp32
+/// process check, streaming live events to the `WebView` without attaching a kill-on-close job.
 pub async fn launch_client_process(
     app: AppHandle,
     base_dir: PathBuf,
     config: LauncherConfig,
     tracked: Arc<Mutex<TrackedProcess>>,
     logs: LogBuffer,
+    launch_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    allow_steam_launch: bool,
 ) -> Result<ProcessSnapshot, String> {
     let prepared: PreparedLaunchInputs = prepare_launch_inputs(&base_dir, &config)?;
     let PreparedLaunchInputs {
@@ -283,33 +332,15 @@ pub async fn launch_client_process(
     // 3. Probe OS-wide for any already-running Dread Hunger instance (detached, reopened launcher,
     //    or external Steam launch) while holding the OS-wide launch mutex.
     if let Some(existing_proc) = detect_running_game_process(&config.exe_path) {
-        let existing_pid: u32 = existing_proc.pid;
-        let warn_msg: String = format_already_running_error(existing_pid);
-        let snap: ProcessSnapshot = ProcessSnapshot {
-            status: ProcessLifecycle::Running,
-            pid: Some(existing_pid),
-            exit_code: None,
-            mode_label: MODE_EXTERNAL_RUNNING.to_string(),
-        };
-        let next_gen: u64 = {
-            let mut guard: MutexGuard<'_, TrackedProcess> = lock_mutex_recover(&tracked);
-            guard.launching = false;
-            guard.generation = guard.generation.saturating_add(1);
-            guard.external_pid = Some(existing_pid);
-            guard.snapshot = snap.clone();
-            guard.generation
-        };
-        slot_guard.disarm();
-        emit_status(&app, &snap);
-        if let Some(dead_prev) = previous_session {
-            dead_prev.detach().await;
-        }
-        record_and_emit_log(
-            &app,
-            &logs,
-            make_log_event(LEVEL_WARN, CATEGORY_PROC, "guard", warn_msg.clone()),
-        );
-        spawn_external_exit_watcher(app, Arc::clone(&tracked), logs, next_gen, existing_pid);
+        let warn_msg: String = adopt_existing_game_process(
+            app,
+            &tracked,
+            logs,
+            &mut slot_guard,
+            previous_session,
+            existing_proc.pid,
+        )
+        .await;
         return Err(warn_msg);
     }
 
@@ -442,6 +473,96 @@ pub async fn launch_client_process(
         ordered_dll_paths.push(companion.path.clone());
     }
 
+    // 5. Ensure Steam is running and logged in before spawning Dread Hunger so `SteamAPI_Init()`
+    //    / `BIsSubscribed()` / `BLoggedOn()` succeed. Steam is only launched or waited on when the
+    //    user explicitly confirmed via the in-app prompt (`allow_steam_launch == true`).
+    let steam_cancel_flag: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    let steam_cancel_guard: ActiveLaunchCancelGuard = ActiveLaunchCancelGuard::acquire(
+        Arc::clone(&launch_cancel),
+        Arc::clone(&steam_cancel_flag),
+    );
+    let steam_request: SteamEnsureRequest<'_> = SteamEnsureRequest {
+        generation,
+        mode_label: &mode_label,
+        game_exe_path: &exe_path,
+        allow_steam_launch,
+    };
+    let steam_res: Result<SteamEnsureOutcome, String> =
+        ensure_steam_ready(&app, &tracked, &logs, steam_request, &steam_cancel_flag).await;
+    drop(steam_cancel_guard);
+
+    match steam_res {
+        Ok(outcome) => {
+            // On the cold path (after waiting for Steam startup/login), re-check OS-wide for an
+            // externally launched Dread Hunger process in case the user started it directly from
+            // the visible Steam window during the wait.
+            if matches!(outcome, SteamEnsureOutcome::StartedAndReady { .. }) {
+                if let Some(existing_proc) = detect_running_game_process(&config.exe_path) {
+                    let warn_msg: String = adopt_existing_game_process(
+                        app,
+                        &tracked,
+                        logs,
+                        &mut slot_guard,
+                        None,
+                        existing_proc.pid,
+                    )
+                    .await;
+                    return Err(warn_msg);
+                }
+            }
+
+            let resuming_inject_snap: Option<ProcessSnapshot> = {
+                let mut guard: MutexGuard<'_, TrackedProcess> = lock_mutex_recover(&tracked);
+                if guard.generation == generation
+                    && guard.launching
+                    && guard.snapshot.status == ProcessLifecycle::StartingSteam
+                {
+                    guard.snapshot = ProcessSnapshot {
+                        status: ProcessLifecycle::Injecting,
+                        pid: None,
+                        exit_code: None,
+                        mode_label: mode_label.clone(),
+                        status_detail: None,
+                    };
+                    Some(guard.snapshot.clone())
+                } else {
+                    None
+                }
+            };
+            if let Some(snap) = resuming_inject_snap {
+                emit_status(&app, &snap);
+            }
+        }
+        Err(err_msg) => {
+            if err_msg.starts_with(STEAM_CONFIRM_REQUIRED_PREFIX) {
+                reset_aborted_launch(
+                    &app,
+                    &tracked,
+                    &logs,
+                    generation,
+                    mode_label,
+                    LEVEL_INFO,
+                    "Steam が未起動または未ログインのため、起動確認ダイアログを表示します。"
+                        .to_string(),
+                );
+            } else if err_msg == ERR_STEAM_WAIT_CANCELLED {
+                reset_aborted_launch(
+                    &app,
+                    &tracked,
+                    &logs,
+                    generation,
+                    mode_label,
+                    LEVEL_WARN,
+                    err_msg.clone(),
+                );
+            } else {
+                reset_failed_launch(&app, &tracked, &logs, generation, mode_label, &err_msg);
+            }
+            slot_guard.disarm();
+            return Err(err_msg);
+        }
+    }
+
     record_and_emit_log(
         &app,
         &logs,
@@ -532,6 +653,7 @@ pub async fn launch_client_process(
         pid: Some(pid),
         exit_code: None,
         mode_label,
+        status_detail: None,
     };
 
     {

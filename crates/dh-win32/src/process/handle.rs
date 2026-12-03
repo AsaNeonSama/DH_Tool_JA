@@ -1,7 +1,7 @@
 //! RAII process/thread handle wrappers and PID liveness/termination helpers.
 
 use windows::Win32::Foundation::{
-    CloseHandle, HANDLE, STILL_ACTIVE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ACCESS_DENIED, HANDLE, STILL_ACTIVE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Threading::{
     GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
@@ -125,6 +125,32 @@ pub fn is_process_alive(pid: u32) -> bool {
     // SAFETY: `handle.raw()` is valid and `&raw mut exit_code` points to writable `u32` storage.
     unsafe { GetExitCodeProcess(handle.raw(), &raw mut exit_code) }.is_ok()
         && exit_code == STILL_ACTIVE.0.cast_unsigned()
+}
+
+/// Returns `true` if `pid` is currently alive (`STILL_ACTIVE`) or exists with restricted query
+/// privileges (`ERROR_ACCESS_DENIED`, e.g. an elevated process such as Admin `steam.exe`).
+#[must_use]
+pub fn is_process_alive_or_denied(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: `OpenProcess` with `PROCESS_QUERY_LIMITED_INFORMATION` is a read-only query; any
+    // returned handle is immediately wrapped in `OwnedHandle` for guaranteed closure.
+    let open_res: std::result::Result<HANDLE, windows::core::Error> =
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) };
+    match open_res {
+        Ok(raw) => {
+            let handle: OwnedHandle = OwnedHandle(raw);
+            if !handle.is_valid() {
+                return false;
+            }
+            let mut exit_code: u32 = 0;
+            // SAFETY: `handle.raw()` is valid and `&raw mut exit_code` points to writable `u32` storage.
+            unsafe { GetExitCodeProcess(handle.raw(), &raw mut exit_code) }.is_ok()
+                && exit_code == STILL_ACTIVE.0.cast_unsigned()
+        }
+        Err(err) => err.code() == ERROR_ACCESS_DENIED.to_hresult(),
+    }
 }
 
 /// Terminates the process identified by `pid`, returning `true` on success.

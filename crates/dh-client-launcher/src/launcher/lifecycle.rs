@@ -1,3 +1,4 @@
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -18,8 +19,29 @@ use crate::launcher::logging::{
 };
 use crate::structs::launcher::{ProcessLifecycle, ProcessSnapshot};
 use crate::structs::state::{
-    LaunchSlotGuard, LogBuffer, ReconcileOutcome, TerminatePreparation, TrackedProcess,
+    ActiveLaunchCancelGuard, LaunchSlotGuard, LogBuffer, ReconcileOutcome, TerminatePreparation,
+    TrackedProcess,
 };
+
+impl ActiveLaunchCancelGuard {
+    /// Installs `flag` into `slot` and returns an RAII guard that clears `slot` on drop.
+    #[must_use]
+    pub fn acquire(slot: Arc<Mutex<Option<Arc<AtomicBool>>>>, flag: Arc<AtomicBool>) -> Self {
+        {
+            let mut guard: MutexGuard<'_, Option<Arc<AtomicBool>>> = lock_mutex_recover(&slot);
+            *guard = Some(flag);
+        }
+        Self { slot }
+    }
+}
+
+impl Drop for ActiveLaunchCancelGuard {
+    /// Clears the active Steam-wait cancellation handle upon completion, cancellation, or unwind.
+    fn drop(&mut self) {
+        let mut guard: MutexGuard<'_, Option<Arc<AtomicBool>>> = lock_mutex_recover(&self.slot);
+        *guard = None;
+    }
+}
 
 impl Default for ProcessSnapshot {
     /// Returns an idle [`ProcessSnapshot`] with plain-launch mode text.
@@ -29,6 +51,7 @@ impl Default for ProcessSnapshot {
             pid: None,
             exit_code: None,
             mode_label: MODE_PLAIN.to_string(),
+            status_detail: None,
         }
     }
 }
@@ -71,6 +94,7 @@ impl Drop for LaunchSlotGuard {
                 pid: None,
                 exit_code: None,
                 mode_label: self.mode_label.clone(),
+                status_detail: None,
             };
         }
     }
@@ -103,6 +127,7 @@ pub fn try_begin_launch_slot(
             guard.snapshot.status = ProcessLifecycle::Running;
             guard.snapshot.pid = Some(active_pid);
             guard.snapshot.exit_code = None;
+            guard.snapshot.status_detail = None;
             return Err(format_already_running_error(active_pid));
         }
     }
@@ -112,6 +137,7 @@ pub fn try_begin_launch_slot(
             guard.snapshot.status = ProcessLifecycle::Running;
             guard.snapshot.pid = Some(ext_pid);
             guard.snapshot.exit_code = None;
+            guard.snapshot.status_detail = None;
             return Err(format_already_running_error(ext_pid));
         }
         guard.external_pid = None;
@@ -125,6 +151,7 @@ pub fn try_begin_launch_slot(
         pid: None,
         exit_code: None,
         mode_label: mode_label.to_string(),
+        status_detail: None,
     };
     let prev: Option<ActiveInjectionSession> = guard.session.take();
     Ok((next_gen, prev))
@@ -174,6 +201,7 @@ pub fn reconcile_running_game_state(
                 pid: Some(proc_info.pid),
                 exit_code: None,
                 mode_label: MODE_EXTERNAL_RUNNING.to_string(),
+                status_detail: None,
             };
             Ok(ReconcileOutcome {
                 snapshot: guard.snapshot.clone(),
@@ -186,6 +214,7 @@ pub fn reconcile_running_game_state(
         guard.snapshot.status = ProcessLifecycle::Idle;
         guard.snapshot.pid = None;
         guard.snapshot.exit_code = None;
+        guard.snapshot.status_detail = None;
         Ok(ReconcileOutcome {
             snapshot: guard.snapshot.clone(),
             watch_target: None,
@@ -258,14 +287,15 @@ pub fn sync_running_game_state(
     Ok(snapshot)
 }
 
-/// Resets tracked process state to idle after a launch failure and records the error log.
-pub(crate) fn reset_failed_launch(
+/// Resets tracked process state to idle after a launch failure or cancellation and emits a log.
+pub(crate) fn reset_aborted_launch(
     app: &AppHandle,
     tracked: &Arc<Mutex<TrackedProcess>>,
     logs: &LogBuffer,
     generation: u64,
     mode_label: String,
-    err_msg: &str,
+    level: &str,
+    log_msg: String,
 ) {
     let updated_snapshot: Option<ProcessSnapshot> = {
         let mut guard: MutexGuard<'_, TrackedProcess> = lock_mutex_recover(tracked);
@@ -277,6 +307,7 @@ pub(crate) fn reset_failed_launch(
                 pid: None,
                 exit_code: None,
                 mode_label,
+                status_detail: None,
             };
             Some(guard.snapshot.clone())
         } else {
@@ -289,12 +320,27 @@ pub(crate) fn reset_failed_launch(
     record_and_emit_log(
         app,
         logs,
-        make_log_event(
-            LEVEL_ERR,
-            CATEGORY_SYS,
-            "launch",
-            format!("起動エラー: {err_msg}"),
-        ),
+        make_log_event(level, CATEGORY_SYS, "launch", log_msg),
+    );
+}
+
+/// Resets tracked process state to idle after a launch failure and records the error log.
+pub(crate) fn reset_failed_launch(
+    app: &AppHandle,
+    tracked: &Arc<Mutex<TrackedProcess>>,
+    logs: &LogBuffer,
+    generation: u64,
+    mode_label: String,
+    err_msg: &str,
+) {
+    reset_aborted_launch(
+        app,
+        tracked,
+        logs,
+        generation,
+        mode_label,
+        LEVEL_ERR,
+        format!("起動エラー: {err_msg}"),
     );
 }
 
@@ -340,6 +386,7 @@ pub(crate) fn spawn_exit_watcher(
                     if guard.generation == generation {
                         guard.snapshot.status = ProcessLifecycle::Exited;
                         guard.snapshot.exit_code = exit_code;
+                        guard.snapshot.status_detail = None;
                         let snap: ProcessSnapshot = guard.snapshot.clone();
                         let sess: Option<ActiveInjectionSession> = guard.session.take();
                         Some((snap, sess))
@@ -412,6 +459,7 @@ pub(crate) fn spawn_external_exit_watcher(
                         guard.external_pid = None;
                         guard.snapshot.status = ProcessLifecycle::Exited;
                         guard.snapshot.exit_code = None;
+                        guard.snapshot.status_detail = None;
                         Some(guard.snapshot.clone())
                     }
                 };
@@ -454,6 +502,7 @@ pub async fn terminate_client_process(
                         guard.external_pid = None;
                         guard.snapshot.status = ProcessLifecycle::Exited;
                         guard.snapshot.exit_code = Some(1);
+                        guard.snapshot.status_detail = None;
                         let snap: ProcessSnapshot = guard.snapshot.clone();
                         let sess: Option<Box<ActiveInjectionSession>> =
                             guard.session.take().map(Box::new);
@@ -480,6 +529,7 @@ pub async fn terminate_client_process(
                 guard.snapshot.status = ProcessLifecycle::Idle;
                 guard.snapshot.pid = None;
                 guard.snapshot.exit_code = None;
+                guard.snapshot.status_detail = None;
                 let snap: ProcessSnapshot = guard.snapshot.clone();
                 TerminatePreparation::Failed {
                     updated_snapshot: Some(snap),
@@ -495,6 +545,7 @@ pub async fn terminate_client_process(
                 guard.external_pid = None;
                 guard.snapshot.status = ProcessLifecycle::Exited;
                 guard.snapshot.exit_code = Some(1);
+                guard.snapshot.status_detail = None;
                 let snap: ProcessSnapshot = guard.snapshot.clone();
                 TerminatePreparation::Terminated {
                     pid: ext_pid,

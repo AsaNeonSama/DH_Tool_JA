@@ -17,10 +17,10 @@
     var moduleBase = core.moduleBase;
     var OFFSETS = core.OFFSETS;
 
-    // 船体爆破パラメータ
+    // 船体爆破パラメータ（即時効果型: 0.35s のみ ActiveSpells に滞留して CastSound 配信後に即満了）
     var CONFIG = {
         boomShipCooldownSec: 300.0,
-        boomShipDurationsByTier: { 2: 2.0, 3: 4.0, 4: 6.0 },
+        boomShipDurationSec: 0.35,
         boomShipBreachesByTier: {
             2: { count: 2, radius: 500.0 },
             3: { count: 4, radius: 1000.0 },
@@ -47,10 +47,11 @@
         cooldownTime: CONFIG.boomShipCooldownSec,
         durationMap: {
             1: 0.0,
-            2: CONFIG.boomShipDurationsByTier[2],
-            3: CONFIG.boomShipDurationsByTier[3],
-            4: CONFIG.boomShipDurationsByTier[4]
+            2: CONFIG.boomShipDurationSec,
+            3: CONFIG.boomShipDurationSec,
+            4: CONFIG.boomShipDurationSec
         },
+        maxConcurrentPerPlayer: 0,
         allowCorpse: 0,
         allowDoppelganger: 0
     };

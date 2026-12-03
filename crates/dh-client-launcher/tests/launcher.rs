@@ -15,7 +15,7 @@ use dh_client_launcher::launcher::{
 };
 use dh_client_launcher::structs::builtin_dlls::{BuiltinDllConfig, BuiltinDllId};
 use dh_client_launcher::structs::config::LauncherConfig;
-use dh_client_launcher::structs::launcher::ProcessLifecycle;
+use dh_client_launcher::structs::launcher::{ProcessLifecycle, ProcessSnapshot};
 use dh_client_launcher::structs::state::{LaunchSlotGuard, LogBuffer, TrackedProcess};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
@@ -290,4 +290,23 @@ fn launch_slot_guard_rolls_back_when_armed_and_skips_when_disarmed_or_stale() {
 fn embedded_client_app_version_parses_for_release_and_prerelease_updater_checks() {
     let parsed = dh_updater::parse_semver(APP_VERSION).expect("APP_VERSION must be valid SemVer");
     assert_eq!(parsed.normalized_string(), APP_VERSION);
+}
+
+#[test]
+fn process_snapshot_serializes_starting_steam_and_optional_status_detail() {
+    let snap = ProcessSnapshot {
+        status: ProcessLifecycle::StartingSteam,
+        pid: None,
+        exit_code: None,
+        mode_label: "内蔵DLL (2件 / Frida未使用)".to_string(),
+        status_detail: Some("Steam のログイン完了を待機中...".to_string()),
+    };
+    let json = serde_json::to_string(&snap).expect("serialize StartingSteam snapshot");
+    assert!(json.contains(r#""status":"starting_steam""#));
+    assert!(json.contains(r#""statusDetail":"Steam のログイン完了を待機中...""#));
+
+    let idle = ProcessSnapshot::default();
+    let idle_json = serde_json::to_string(&idle).expect("serialize idle snapshot");
+    assert!(idle_json.contains(r#""status":"idle""#));
+    assert!(!idle_json.contains("statusDetail"));
 }
