@@ -1,8 +1,8 @@
 /**
  * @file 食人鬼登攀補強パッチ（デフォルト自動注入）。
- * 食人鬼（ADH_CannibalCharacter）に対し、30 m（3000 UU・ヒステリシス 3300 UU）以内の完全な可歩行
- * NavMesh 経路を優先しつつ、最大 30 m（3000 UU）計算距離での低・中・広幅障害物に対する左右迂回ステアリング
- * （モデル幅基準の 2 リング近距離迂回＋地形追従型の広幅 30 m 迂回走査）、
+ * 食人鬼（ADH_CannibalCharacter）に対し、20 m（2000 UU・ヒステリシス 2250 UU）以内の完全な可歩行
+ * NavMesh 経路を優先しつつ、最大 20 m（2000 UU）計算距離での低・中・広幅障害物に対する左右迂回ステアリング
+ * （モデル幅基準の 2 リング近距離迂回＋地形追従型の広幅 20 m 迂回走査）、
  * 迂回路がない急斜面・垂直氷壁・高崖（Expanse 旧/新マップの 25〜55 m 級岸壁含む）で個体カプセル全高（H）に
  * 比例した段階的登攀（低障害物での過上昇防止・<75 度傾角即時復帰・空振り上昇抑止・早期接地天面踏み込み）、
  * 軍艦・舷梯への乗船を完全に禁止する 3 層登船防止ガード、
@@ -33,8 +33,8 @@
     var ANY_PACKAGE = ptr('0xFFFFFFFFFFFFFFFF');
     // 登攀リンク（NavArea_Climb / ANavLink_Climb）を除外して純粋な可歩行 NavMesh のみを評価する既定フィルタパス
     var NAV_QUERY_NOCLIMB_PATH = '/Game/Blueprints/AI/NavQuery_NoClimb.NavQuery_NoClimb_C';
-    // 広幅障害物に対する最大 30 m（3000 UU）段階走査リング（ホットパス配列再確保を排除）
-    var WIDE_DETOUR_RINGS_UU = [600.0, 1200.0, 2000.0, 3000.0];
+    // 広幅障害物に対する最大 20 m（2000 UU）段階走査リング（ホットパス配列再確保を排除）
+    var WIDE_DETOUR_RINGS_UU = [600.0, 1200.0, 2000.0];
     // 船体前方チェック用の足元基準高さ比率（モデル全高 H に対する比率）
     var SHIP_FORWARD_HEIGHT_RATIOS = [0.25, 0.65, 1.05];
 
@@ -51,18 +51,18 @@
         defaultCapsuleRadiusUU: 34.0,
         defaultTargetHalfHeightUU: 88.0,
 
-        // 30 m（3000 UU）以内に完全な可歩行 NavMesh 経路がある場合は壁登りを抑止して通常移動を優先する
-        navWalkablePriorityMaxDistUU: 3000.0,
-        // 30 m 境界付近でのモード振動を防ぐヒステリシス解除距離（33 m = 3300 UU）
-        navWalkablePriorityReleaseDistUU: 3300.0,
+        // 20 m（2000 UU）以内に完全な可歩行 NavMesh 経路がある場合は壁登りを抑止して通常移動を優先する
+        navWalkablePriorityMaxDistUU: 2000.0,
+        // 20 m 境界付近でのモード振動を防ぐヒステリシス解除距離（22.5 m = 2250 UU、navCacheMaxMoveUU と整合する +250 UU 幅）
+        navWalkablePriorityReleaseDistUU: 2250.0,
         // NavMesh 端点投影誤差を見込んだ直線距離の高速除外マージン（UU）
         navQueryFastRejectMarginUU: 800.0,
         // 個体別 NavMesh 経路優先結果キャッシュ（1.0 秒 / 移動 250 UU 以内は A* 再実行を省略）
         navCacheTtlSec: 1.0,
         navCacheMaxMoveUU: 250.0,
 
-        // 最大 30 m（3000 UU）計算距離の左右迂回ステアリング設定
-        detourMaxCalcDistUU: 3000.0,
+        // 最大 20 m（2000 UU）計算距離の左右迂回ステアリング設定
+        detourMaxCalcDistUU: 2000.0,
         detourFastCheckIntervalSec: 0.35,
         detourFastLowSpeedUU: 145.0,
         detourFastMinMovedUU: 48.0,
@@ -77,7 +77,7 @@
         detourHighClearGapUU: 95.0,
         // ターゲット足元高度差がこの値以上かつ高崖壁のときのみ直接登攀を優先
         detourMaxTallCliffFootDzUU: 220.0,
-        // Ring 1（近距離 135 UU = 約 4R）-> Ring 2（中距離 275 UU = 約 8R）-> 広幅走査（600..3000 UU）
+        // Ring 1（近距離 135 UU = 約 4R）-> Ring 2（中距離 275 UU = 約 8R）-> 広幅走査（600..2000 UU）
         detourSideOffsetInnerUU: 135.0,
         detourSideOffsetOuterUU: 275.0,
         detourMinSideClearUU: 85.0,
@@ -117,9 +117,9 @@
         maxClimbChecksPerTick: 4,
         maxNavQueriesPerTick: 1,
 
-        // 足元基準の高所ターゲット判定（1.1 m 以上の氷段差・氷壁・高崖、水平 30 m = 3000 UU まで）
+        // 足元基準の高所ターゲット判定（1.1 m 以上の氷段差・氷壁・高崖、水平 20 m = 2000 UU まで）
         elevatedFootDzUU: 110.0,
-        elevatedMaxXyUU: 3000.0,
+        elevatedMaxXyUU: 2000.0,
         closeWallXyUU: 900.0,
         minCloseProgressUU: 90.0,
         minZProgressUU: 45.0,
@@ -559,7 +559,7 @@
 
     /**
      * NavArea_Climb（氷壁・梯子用 NavLink_Climb）を除外する既定 NavQuery_NoClimb_C クラスを遅延取得してキャッシュする。
-     * 未ロード時は StaticLoadObject へフォールバックし、氷壁上の登攀リンクを「歩行可能な 30 m 以内経路」と誤認する不具合を防ぐ。
+     * 未ロード時は StaticLoadObject へフォールバックし、氷壁上の登攀リンクを「歩行可能な 20 m 以内経路」と誤認する不具合を防ぐ。
      * @returns {NativePointer} UNavQuery_NoClimb_C ポインタ（取得不可時は NULL）。
      */
     function getNoClimbNavFilterClass() {
@@ -1429,7 +1429,7 @@
     }
 
     /**
-     * 30 m（3000 UU）進入 / 33 m（3300 UU）解除のヒステリシス付きで可歩行 NavMesh 経路優先状態を評価・更新する。
+     * 20 m（2000 UU）進入 / 22.5 m（2250 UU）解除のヒステリシス付きで可歩行 NavMesh 経路優先状態を評価・更新する。
      * 2C4G サーバー負荷抑制のため、1.0 秒個体キャッシュと 1 Tick あたり最大 1 回の同期 A* ハード上限を強制する。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} entry - 追跡中の食人鬼エントリ。
@@ -2241,8 +2241,8 @@
     }
 
     /**
-     * 前方障害物の高さと左右クリアランスを 2C4G 予算（12 レイ/Tick）内で探査し、最大 30 m（3000 UU）までの左右迂回計画を生成する。
-     * Ring 1（135 UU）・Ring 2（275 UU）で抜けない広幅障害物は地形追従型の広幅走査（600..3000 UU）へ引き継ぐ。
+     * 前方障害物の高さと左右クリアランスを 2C4G 予算（12 レイ/Tick）内で探査し、最大 20 m（2000 UU）までの左右迂回計画を生成する。
+     * Ring 1（135 UU）・Ring 2（275 UU）で抜けない広幅障害物は地形追従型の広幅走査（600..2000 UU）へ引き継ぐ。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} entry - 追跡中の食人鬼エントリ。
      * @param {NativePointer} targetPtr - ターゲットアクター。
@@ -2457,7 +2457,7 @@
             }
             if (tickDetourBudget.tracesLeft < CONFIG.minDetourTracesForWideStep ||
                 (probeTracesUsed + CONFIG.minDetourTracesForWideStep) > CONFIG.maxDetourTracesPerProbe) {
-                // 残り予算不足時は Ring 1 開放端から広幅走査（600..3000 UU）へ引き継ぐ
+                // 残り予算不足時は Ring 1 開放端から広幅走査（600..2000 UU）へ引き継ぐ
                 wideOpenSides.push({ side: s, startDist: CONFIG.detourSideOffsetInnerUU });
                 continue;
             }
@@ -2485,8 +2485,8 @@
             }
         }
 
-        // 広幅障害物（Ring 1/2 まで横開放かつ前方閉塞）: 平地障害物（footDz < elevatedFootDzUU）のみ最大 30 m 段階走査へ引き継ぐ
-        // 高所ターゲット（氷壁・高崖）では崖沿いに 30 m 横走査させず垂直登攀へ即座に委譲する
+        // 広幅障害物（Ring 1/2 まで横開放かつ前方閉塞）: 平地障害物（footDz < elevatedFootDzUU）のみ最大 20 m 段階走査へ引き継ぐ
+        // 高所ターゲット（氷壁・高崖）では崖沿いに 20 m 横走査させず垂直登攀へ即座に委譲する
         if (wideOpenSides.length > 0 && nowTimeSec >= entry.wideDetourExhaustedUntil &&
             footDz < CONFIG.elevatedFootDzUU) {
             entry.wideDetourScan = {
@@ -2510,8 +2510,8 @@
     }
 
     /**
-     * 広幅障害物（3 m〜30 m = 3000 UU）に対する地形追従型の段階左右走査を 2C4G 予算内で継続する。
-     * 各リング（600 / 1200 / 2000 / 3000 UU）につき最大 3 レイ（接地＋傾斜追従コード＋前方抜け）のみで検証する。
+     * 広幅障害物（3 m〜20 m = 2000 UU）に対する地形追従型の段階左右走査を 2C4G 予算内で継続する。
+     * 各リング（600 / 1200 / 2000 UU）につき最大 3 レイ（接地＋傾斜追従コード＋前方抜け）のみで検証する。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} entry - 追跡中の食人鬼エントリ。
      * @param {NativePointer} ctrl - ADH_AIController ポインタ。
@@ -2519,7 +2519,7 @@
      * @param {{x: number, y: number, z: number}} cLoc - 食人鬼の座標。
      * @param {{x: number, y: number, z: number}} tLoc - ターゲットの座標。
      * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
-     * @returns {boolean} 走査継続中または迂回開始済みの場合は true、走査完了（30 m 以内迂回路なし）の場合は false。
+     * @returns {boolean} 走査継続中または迂回開始済みの場合は true、走査完了（20 m 以内迂回路なし）の場合は false。
      */
     function tickWideDetourScan(worldPtr, entry, ctrl, targetPtr, cLoc, tLoc, nowTimeSec) {
         var scan = entry.wideDetourScan;
@@ -2644,7 +2644,7 @@
                 return false;
             }
 
-            // まだ前方壁が続くが横通路は開いているため、次の広幅リング（最大 3000 UU = 30 m）へ進む
+            // まだ前方壁が続くが横通路は開いているため、次の広幅リング（最大 2000 UU = 20 m）へ進む
             scan.prevDist = ringDist;
             scan.prevGroundZ = candGroundZ;
             scan.ringIdx++;
@@ -2662,7 +2662,7 @@
     }
 
     /**
-     * 迂回ウェイポイントへ地上移動を発行する（近距離は直接ステアリング、広幅 30 m 迂回は NavMesh 併用＋直接フォールバック）。
+     * 迂回ウェイポイントへ地上移動を発行する（近距離は直接ステアリング、広幅 20 m 迂回は NavMesh 併用＋直接フォールバック）。
      * @param {NativePointer} ctrl - ADH_AIController ポインタ。
      * @param {{x: number, y: number, z: number}|null} destLoc - 移動先ワールド座標。
      * @param {boolean} [usePathfinding] - 広幅迂回で NavMesh 経路探索を優先する場合は true。
@@ -2683,7 +2683,7 @@
                     detourDestBuf,
                     CONFIG.detourAcceptRadiusUU,
                     0, // 重なり停止無効（bStopOnOverlap = false）
-                    1, // 経路探索有効（6〜30 m 広幅迂回時は地形起伏を NavMesh で滑らかに追従）
+                    1, // 経路探索有効（6〜20 m 広幅迂回時は地形起伏を NavMesh で滑らかに追従）
                     1, // 目的地の NavMesh 投影有効（bProjectDestinationToNavigation = true）
                     0, // 横歩き無効（bCanStrafe = false）
                     ptr(0),
@@ -2710,7 +2710,7 @@
     }
 
     /**
-     * 30 m 以内の完全な可歩行 NavMesh 経路が存在するにも関わらずバニラ ADH_AIController::Tick の直進（bUsePathfinding=0）で
+     * 20 m 以内の完全な可歩行 NavMesh 経路が存在するにも関わらずバニラ ADH_AIController::Tick の直進（bUsePathfinding=0）で
      * 壁面に引っ掛かっている個体へ、NavMesh 経路探索有効（bUsePathfinding=1）の正規移動を再発行する。
      * @param {NativePointer} ctrl - ADH_AIController ポインタ。
      * @param {{x: number, y: number, z: number}|null} destLoc - ターゲット座標。
@@ -3685,7 +3685,7 @@
     }
 
     /**
-     * 追跡中の全食人鬼をゲーム内時刻基準で更新し、最大 30 m 左右迂回・スタック検知・跳躍・モデル全高比例の段階的登攀を駆動する。
+     * 追跡中の全食人鬼をゲーム内時刻基準で更新し、最大 20 m 左右迂回・スタック検知・跳躍・モデル全高比例の段階的登攀を駆動する。
      * @param {{world: NativePointer, timeSeconds: number}} wt - 現在のワールドと経過秒。
      */
     function tickTrackedCannibals(wt) {
@@ -3804,13 +3804,13 @@
                 continue;
             }
 
-            // 低〜広幅（最大 30 m）障害物の左右迂回中は 2 段階地上ステアリングを実行
+            // 低〜広幅（最大 20 m）障害物の左右迂回中は 2 段階地上ステアリングを実行
             if (entry.detourPhase !== 0) {
                 tickCannibalLateralDetour(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds);
                 continue;
             }
 
-            // 広幅 30 m 左右迂回走査（600..3000 UU）が進行中なら今 Tick の予算内で継続する
+            // 広幅 20 m 左右迂回走査（600..2000 UU）が進行中なら今 Tick の予算内で継続する
             if (entry.wideDetourScan !== null) {
                 if (tickWideDetourScan(wt.world, entry, ctrl, target, cLoc, tLoc, wt.timeSeconds)) {
                     continue;
@@ -3860,8 +3860,8 @@
                     var walkableState = -1;
                     var climbRejectedInTick = false;
 
-                    // 条件 A: ターゲットが高所（足元差 >= 110 UU、水平 30 m = 3000 UU 以内）で崖下停滞・部分経路停止
-                    // 30 m（3000 UU・解除 3300 UU）以内の完全な可歩行 NavMesh 経路がある場合は飛行登攀を抑止し、正規 NavMesh 移動を再発行する
+                    // 条件 A: ターゲットが高所（足元差 >= 110 UU、水平 20 m = 2000 UU 以内）で崖下停滞・部分経路停止
+                    // 20 m（2000 UU・解除 2250 UU）以内の完全な可歩行 NavMesh 経路がある場合は飛行登攀を抑止し、正規 NavMesh 移動を再発行する
                     var elevatedStalled = (footDz >= CONFIG.elevatedFootDzUU && distXY <= CONFIG.elevatedMaxXyUU &&
                         ((closedDist < CONFIG.minCloseProgressUU && zGainWin < CONFIG.minZProgressUU) ||
                          (distXY <= CONFIG.closeWallXyUU && (moveStatus !== 3 || partialPath))));
@@ -3915,13 +3915,13 @@
                             }
                             climbRejectedInTick = true;
                         } else if (moveStatus !== 3 || partialPath) {
-                            // バニラ ADH_AIController::Tick の直進（bUsePathfinding=0）壁張り付きを解消し、30 m 以内可歩行経路へ復帰させる
+                            // バニラ ADH_AIController::Tick の直進（bUsePathfinding=0）壁張り付きを解消し、20 m 以内可歩行経路へ復帰させる
                             issueWalkableNavMoveTo(ctrl, tLoc);
                         }
                     }
 
                     // 条件 B: 障害物・壁・出入口混雑で実移動 < 70 UU（船体・舷梯は迂回・跳躍・登攀ともに遮断）
-                    // 低・中障害物は左右迂回を最優先し、30 m 以内可歩行経路がある場合は正規 NavMesh 移動を再発行する
+                    // 低・中障害物は左右迂回を最優先し、20 m 以内可歩行経路がある場合は正規 NavMesh 移動を再発行する
                     // ※ 跳躍直後の垂直往復（同じ XY での空ジャンプ）で stuckCount がリセットされないよう XY 進捗で判定する
                     var movedXY = Math.sqrt((cLoc.x - prevLoc.x) * (cLoc.x - prevLoc.x) + (cLoc.y - prevLoc.y) * (cLoc.y - prevLoc.y));
                     var curModeStuck = (!moveCompCur.isNull() && !isPendingKill(moveCompCur))
@@ -3947,7 +3947,7 @@
                                     continue;
                                 }
                                 if (stuckDetourRes.status === 'scanning' || stuckDetourRes.status === 'deferred') {
-                                    // レイ予算上限または 30 m 広幅走査継続中は stuckCount を増やさず次 Tick へ繰延
+                                    // レイ予算上限または 20 m 広幅走査継続中は stuckCount を増やさず次 Tick へ繰延
                                     entry.lastProgressLoc = prevLoc;
                                     entry.lastProgressDist = prevDist;
                                     entry.nextStuckCheckAt = wt.timeSeconds;
@@ -3970,7 +3970,7 @@
                                 }
                             }
                             if (walkableState === 1) {
-                                // 30 m 以内に完全な可歩行 NavMesh 経路（塔の出入口・螺旋階段・坂道等）が存在:
+                                // 20 m 以内に完全な可歩行 NavMesh 経路（塔の出入口・螺旋階段・坂道等）が存在:
                                 // まずは bUsePathfinding=1 で正規 NavMesh 移動を再発行し、平地小段差のみ穏やかな跳躍を許可する
                                 if (moveStatus !== 3 || partialPath || nextStuckCount >= 2) {
                                     issueWalkableNavMoveTo(ctrl, tLoc);
@@ -4002,7 +4002,7 @@
                                     entry.stuckCount = nextStuckCount;
                                 }
                             } else {
-                                // walkableState === 0（30 m 以内の完全な可歩行 NavMesh 経路なし）
+                                // walkableState === 0（20 m 以内の完全な可歩行 NavMesh 経路なし）
                                 var physicallyStuck = (nextStuckCount >= 2);
                                 var shouldClimb = (footDz >= CONFIG.elevatedFootDzUU ||
                                     physicallyStuck ||
@@ -4258,5 +4258,5 @@
         onEnter: onGameStateTickEnter
     });
 
-    log('初期化完了（食人鬼 30m以内可歩行NavMesh優先(解除33m・1回/Tick+1sキャッシュ) + 最大30m左右迂回(2リング+広幅走査・12レイ/Tick) + モデル全高比例の段階的登攀(Seg=0.85H・<75度復帰・早期接地・4検査/Tick) + 2B軍艦・舷梯3層登船防止ガード + バニラThreatTable互換）');
+    log('初期化完了（食人鬼 20m以内可歩行NavMesh優先(解除22.5m・1回/Tick+1sキャッシュ) + 最大20m左右迂回(2リング+広幅走査・12レイ/Tick) + モデル全高比例の段階的登攀(Seg=0.85H・<75度復帰・早期接地・4検査/Tick) + 2B軍艦・舷梯3層登船防止ガード + バニラThreatTable互換）');
 })();

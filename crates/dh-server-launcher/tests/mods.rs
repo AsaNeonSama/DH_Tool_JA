@@ -116,10 +116,19 @@ fn embeds_all_35_non_empty_unique_scripts_plus_voice_dll_and_22_menu_options() {
     assert!(
         cannibal_climb
             .source
-            .contains("navWalkablePriorityMaxDistUU: 3000.0")
+            .contains("navWalkablePriorityMaxDistUU: 2000.0")
             && cannibal_climb
                 .source
-                .contains("navWalkablePriorityReleaseDistUU: 3300.0")
+                .contains("navWalkablePriorityReleaseDistUU: 2250.0")
+            && cannibal_climb
+                .source
+                .contains("WIDE_DETOUR_RINGS_UU = [600.0, 1200.0, 2000.0];")
+            && cannibal_climb.source.contains("detourMaxCalcDistUU: 2000.0")
+            && cannibal_climb.source.contains("elevatedMaxXyUU: 2000.0")
+            && cannibal_climb.source.contains("climbMaxZGainUU: 6500.0")
+            && cannibal_climb
+                .source
+                .contains("shipBroadphaseRadiusUU: 3600.0")
             && cannibal_climb.source.contains("0x2C8E320")
             && cannibal_climb.source.contains("probeLateralDetour")
             && cannibal_climb
@@ -133,7 +142,7 @@ fn embeds_all_35_non_empty_unique_scripts_plus_voice_dll_and_22_menu_options() {
                 .contains("summonedCannibalLifetimeJitterMaxSec: 15.0")
             && cannibal_climb.source.contains("0x2555870")
             && cannibal_climb.source.contains("expireSummonedCannibal"),
-        "default cannibal climb script must prioritize <=30m walkable NavMesh with hysteresis (3000/3300 UU via 0x2C8E320), support low-obstacle lateral detour, and enforce 180s (+3-15s jitter) summoned cannibal max lifetime (0x2555870)"
+        "default cannibal climb script must prioritize <=20m walkable NavMesh with hysteresis (2000/2250 UU via 0x2C8E320), cap wide lateral detour & elevated trigger at 2000 UU, preserve Expanse climb height cap (6500 UU) and Warship broadphase (3600 UU), and enforce 180s (+3-15s jitter) summoned cannibal max lifetime (0x2555870)"
     );
     assert!(
         !cannibal_climb.source.contains("0x241FA20"),
@@ -291,8 +300,8 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
     assert!(
         intimidate_script
             .source
-            .contains("intimidateRadiusUU: 5000.0"),
-        "TS_Intimidate radius must be 50m (5000.0 UU)"
+            .contains("intimidateRadiusUU: 3000.0"),
+        "TS_Intimidate radius must be 30m (3000.0 UU)"
     );
     assert!(
         intimidate_script.source.contains("0x2AA7C70")
@@ -323,18 +332,27 @@ fn embeds_totem_spells_js_and_rust_voice_server_dll_and_orders_before_server_onl
     assert!(
         bomb_mice_script
             .source
-            .contains("bombMiceWalkableNavMaxDistUU: 3000.0")
+            .contains("bombMiceWalkableNavMaxDistUU: 2000.0")
             && bomb_mice_script
                 .source
-                .contains("bombMiceWalkableNavHysteresisUU: 300.0")
+                .contains("bombMiceWalkableNavHysteresisUU: 250.0")
+            && bomb_mice_script
+                .source
+                .contains("bombMiceLateralMaxRangeUU: 2000.0")
+            && bomb_mice_script
+                .source
+                .contains("bombMiceElevatedMaxXyUU: 2000.0")
             && bomb_mice_script.source.contains("0x2C8E320")
             && bomb_mice_script
                 .source
                 .contains("probeBombMouseLateralBypass")
             && bomb_mice_script
                 .source
-                .contains("bombMiceClimbMaxZGainUU: 6500.0"),
-        "TS_BombMice must prioritize <=30m walkable NavMesh with hysteresis via GetPathLength (0x2C8E320), support low-obstacle lateral detour, and support tall Expanse cliffs (6500 UU)"
+                .contains("bombMiceClimbMaxZGainUU: 6500.0")
+            && bomb_mice_script
+                .source
+                .contains("shipBroadphaseRadiusUU: 3600.0"),
+        "TS_BombMice must prioritize <=20m walkable NavMesh with hysteresis (2000/2250 UU via GetPathLength 0x2C8E320), cap lateral detour & elevated trigger at 2000 UU, preserve tall Expanse climb height cap (6500 UU) and Warship broadphase (3600 UU)"
     );
     assert!(
         teleport_script.source.contains("0xE3A3A0")

@@ -1,8 +1,8 @@
 /**
  * @file カスタムスペル「爆弾ネズミ（TS_BombMice_C）」実装パッチ。
  * バニラネズミ（BP_Prey_Rat）を召喚しつつ CDO を即座に野生ネズミ既定値へ復元し、
- * 純 JS 専用 AAIController による 4 段階 NavMesh 経路探索、30 m 以内の歩行可能 NavMesh 経路優先判定（ヒステリシス・1 秒キャッシュ・A* 予算制御付き）、
- * 30 m（3000 UU）レンジ対応・2 リング低障害物左右迂回バイパス（足元基準レイ・ヒステリシス・3 秒失敗側記憶・予算繰延付き）、
+ * 純 JS 専用 AAIController による 4 段階 NavMesh 経路探索、20 m 以内の歩行可能 NavMesh 経路優先判定（ヒステリシス・1 秒キャッシュ・A* 予算制御付き）、
+ * 20 m（2000 UU）レンジ対応・2 リング低障害物左右迂回バイパス（足元基準レイ・ヒステリシス・3 秒失敗側記憶・予算繰延付き）、
  * 78 度斜面踏破・実カプセル身長基準の段階的垂直登攀（<75 度傾角復帰・天面着地即終了・高崖加速対応）、3 層軍艦・舷梯登船防止ガード、
  * ゼロ CDO 改変の遅延爆発スポーン（Damage=7.5）、接近 0.4 秒起爆（撃破・死亡時は非起爆解除）、および個体別 90 秒＋3〜15 秒ランダム揺らぎによる自然死亡処理を行う。
  * 前提: カスタムスペル_基盤.js（globalThis.__dhTotemSpells）が先に読み込まれていること。
@@ -31,7 +31,7 @@
     // ホットパスの配列再確保を避ける固定探査テーブル（足元基準比率）
     var FORWARD_PROBE_HEIGHT_RATIOS = [0.30, 0.85];
 
-    // 爆弾ネズミ（TS_BombMice）パラメータ: 召喚ネズミ移動物理 + 純 JS 専用 NavMesh 経路探索 + 30 m 左右迂回 + 段階的登攀 + 軍艦ガード
+    // 爆弾ネズミ（TS_BombMice）パラメータ: 召喚ネズミ移動物理 + 純 JS 専用 NavMesh 経路探索 + 20 m 左右迂回 + 段階的登攀 + 軍艦ガード
     var CONFIG = {
         bombMiceCooldownSec: 300.0,
         // スペル本体の ActiveSpells 滞留上限（全個体スポーン完了時は bombMiceMinActiveSec 以降に即 Expire、EQS 停滞時の安全上限 6.0 秒）
@@ -77,16 +77,16 @@
         bombMiceStuckCheckIntervalSec: 0.65,
         bombMiceStuckMinProgressUU: 70.0,
         bombMiceWallClimbExemptDistUU: 160.0,
-        // 30 m（3000 UU）以内の完全歩行可能 NavMesh 経路優先（+300 UU ヒステリシス・1 秒キャッシュ・1 Tick 最大 1 回 A* 上限）
-        bombMiceWalkableNavMaxDistUU: 3000.0,
-        bombMiceWalkableNavHysteresisUU: 300.0,
+        // 20 m（2000 UU）以内の完全歩行可能 NavMesh 経路優先（+250 UU ヒステリシス [2250 UU、navCacheInvalidateMoveUU と整合]・1 秒キャッシュ・1 Tick 最大 1 回 A* 上限）
+        bombMiceWalkableNavMaxDistUU: 2000.0,
+        bombMiceWalkableNavHysteresisUU: 250.0,
         bombMiceWalkableNavHysteresisTtlSec: 4.0,
         bombMiceNavQueryFastRejectMarginUU: 600.0,
         bombMiceMaxNavQueriesPerTick: 1,
         bombMiceNavCacheTtlSec: 1.0,
         bombMiceNavCacheInvalidateMoveUU: 250.0,
-        // 30 m（3000 UU）レンジ対応・2 リング低障害物左右迂回バイパス設定（Gold 6133 2C4G 向け厳格予算: 1 Tick 最大 12 レイ）
-        bombMiceLateralMaxRangeUU: 3000.0,
+        // 20 m（2000 UU）レンジ対応・2 リング低障害物左右迂回バイパス設定（Gold 6133 2C4G 向け厳格予算: 1 Tick 最大 12 レイ）
+        bombMiceLateralMaxRangeUU: 2000.0,
         bombMiceMaxLateralTracesPerTick: 12,
         bombMiceLateralMinBudgetToStart: 9,
         bombMiceLateralMaxProbeTraces: 12,
@@ -120,7 +120,7 @@
         bombMiceLateralTallCliffFootDzUU: 180.0,
         // 足元基準高度差（footDz）閾値およびモデル身長基準の段階的登攀設定（Gold 6133 2C4G: 1 Tick 最大 4 検査）
         bombMiceElevatedFootDzUU: 85.0,
-        bombMiceElevatedMaxXyUU: 3000.0,
+        bombMiceElevatedMaxXyUU: 2000.0,
         bombMiceCloseWallXyUU: 900.0,
         bombMiceMinCloseProgressUU: 90.0,
         bombMiceMinZProgressUU: 45.0,
@@ -448,7 +448,7 @@
 
     /**
      * NavArea_Climb（氷壁・梯子用 NavLink_Climb）を除外する NavQuery_NoClimb_C を遅延取得してキャッシュする。
-     * 氷壁上の登攀リンクを「歩行可能な 30 m 以内経路」と誤認する不具合を防ぐ。
+     * 氷壁上の登攀リンクを「歩行可能な 20 m 以内経路」と誤認する不具合を防ぐ。
      * @returns {NativePointer} UNavQuery_NoClimb_C ポインタ（取得不可時は NULL）。
      */
     function getNoClimbNavFilterClass() {
@@ -1650,7 +1650,7 @@
     }
 
     /**
-     * スタック・停滞中の爆弾ネズミに対し 30 m（3000 UU）レンジ内の低障害物左右迂回を試行・開始する。
+     * スタック・停滞中の爆弾ネズミに対し 20 m（2000 UU）レンジ内の低障害物左右迂回を試行・開始する。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {NativePointer} ctrl - AAIController ポインタ。
@@ -1694,7 +1694,7 @@
         if (!heading) {
             return 0;
         }
-        // 左右迂回の計算レンジ上限: 30 m（3000 UU）以内を対象とする
+        // 左右迂回の計算レンジ上限: 20 m（2000 UU）以内を対象とする
         if (heading.distXY > CONFIG.bombMiceLateralMaxRangeUU) {
             return 0;
         }
@@ -2243,8 +2243,8 @@
     }
 
     /**
-     * ヒステリシス・1 秒個体キャッシュ・Tick あたり A* 上限（1 回/Tick）付きで 30 m 以内の完全歩行可能 NavMesh 経路を判定・更新する。
-     * 未優先時は 3000 UU（30 m）以内、優先継続中（4 秒以内）は 3300 UU（33 m）以内を許容して境界振動を抑止する。
+     * ヒステリシス・1 秒個体キャッシュ・Tick あたり A* 上限（1 回/Tick）付きで 20 m 以内の完全歩行可能 NavMesh 経路を判定・更新する。
+     * 未優先時は 2000 UU（20 m）以内、優先継続中（4 秒以内）は 2250 UU（22.5 m）以内を許容して境界振動を抑止する。
      * @param {NativePointer} worldPtr - UWorld ポインタ。
      * @param {Object} mEntry - 爆弾ネズミ追跡エントリ。
      * @param {{x: number, y: number, z: number}|null} fromLoc - 始点ワールド座標。
@@ -3104,7 +3104,7 @@
 
         var distToTarget = ratLoc ? core.distance3D(ratLoc, chosen.loc) : 9999.0;
 
-        // 0) 早期低速スタック監視（0.15 秒毎に水平速度のみ読み取り、0.30 秒以上停滞した時のみ 30 m 以内の低障害物左右迂回を探査）
+        // 0) 早期低速スタック監視（0.15 秒毎に水平速度のみ読み取り、0.30 秒以上停滞した時のみ 20 m 以内の低障害物左右迂回を探査）
         if (ratLoc && distToTarget > CONFIG.bombMiceTriggerRadiusUU &&
             mEntry.detourUntil <= nowTimeSec && nowTimeSec >= (mEntry.nextLowSpeedCheckAt || 0.0)) {
             mEntry.nextLowSpeedCheckAt = nowTimeSec + CONFIG.bombMiceLowSpeedCheckIntervalSec;
@@ -3172,13 +3172,13 @@
                     mEntry.stuckCount++;
                 }
 
-                // 登攀発動直前のみ 1 検査窓につき最大 1 回だけ 30 m 以内の歩行可能 NavMesh 経路（1 秒キャッシュ・A* 予算付き）を遅延照会する
+                // 登攀発動直前のみ 1 検査窓につき最大 1 回だけ 20 m 以内の歩行可能 NavMesh 経路（1 秒キャッシュ・A* 予算付き）を遅延照会する
                 var walkableNavChecked = false;
                 var walkableNavState = 0;
                 var climbRejectedInTick = false;
 
                 /**
-                 * 現在のスタック検査窓内で最大 1 回だけ 30 m 優先範囲の完全歩行可能 NavMesh 経路を照会する。
+                 * 現在のスタック検査窓内で最大 1 回だけ 20 m 優先範囲の完全歩行可能 NavMesh 経路を照会する。
                  * @returns {number} 1: 経路あり, 0: 経路なし, -1: Tick A* 予算上限により繰延。
                  */
                 function checkWalkableNavOnce() {
@@ -3205,8 +3205,8 @@
                     mEntry.nextStuckCheckAt = nowTimeSec + CONFIG.bombMiceLateralBudgetDeferSec;
                 }
 
-                // 条件 A: ターゲットが高所（足元基準 footDz >= 85 UU, 30 m 以内）で停滞・部分経路停止
-                // 30 m 以内の完全歩行可能 NavMesh 経路がある場合は通常 NavMesh 追尾へ復帰させる
+                // 条件 A: ターゲットが高所（足元基準 footDz >= 85 UU, 20 m 以内）で停滞・部分経路停止
+                // 20 m 以内の完全歩行可能 NavMesh 経路がある場合は通常 NavMesh 追尾へ復帰させる
                 var elevatedStalled = (footDz >= elevatedFootThresh && distXY <= CONFIG.bombMiceElevatedMaxXyUU &&
                     ((closedDist < CONFIG.bombMiceMinCloseProgressUU && zGainWin < CONFIG.bombMiceMinZProgressUU) ||
                      (distXY <= CONFIG.bombMiceCloseWallXyUU && (moveStatus !== 3 || partialPath))));
@@ -3243,7 +3243,7 @@
                         }
                         climbRejectedInTick = true;
                     } else {
-                        // 30 m 以内の完全歩行可能 NavMesh 経路が存在するため飛行登攀を禁止し、通常 NavMesh 追尾へ復帰させる
+                        // 20 m 以内の完全歩行可能 NavMesh 経路が存在するため飛行登攀を禁止し、通常 NavMesh 追尾へ復帰させる
                         forceRepath = true;
                     }
                 }
@@ -3267,7 +3267,7 @@
                     var shouldClimbStuck = false;
                     if (canClimbNow && !climbRejectedInTick) {
                         // 物理スタック時（stuckCount >= 2 / 入口混雑含む）も必ず NavMesh 到達性を確認し、
-                        // 30 m 以内の完全歩行可能経路が存在する場合は通常追尾を優先する
+                        // 20 m 以内の完全歩行可能経路が存在する場合は通常追尾を優先する
                         var stuckNavRes = checkWalkableNavOnce();
                         if (stuckNavRes === -1) {
                             deferStuckCheckOneTick();

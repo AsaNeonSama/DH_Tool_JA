@@ -1,6 +1,6 @@
 /**
  * @file カスタムスペル「威嚇（TS_Intimidate_C）」実装パッチ。
- * 半径 50m 以内の生存非傀儡船員へ丸腰化・暗視野カメラフェード・段階別スタミナ回復遅延を適用し、
+ * 半径 30m 以内の生存非傀儡船員へ丸腰化・暗視野カメラフェード・段階別スタミナ回復遅延を適用し、
  * COND_OwnerOnly 複製信号（SanityBoostRemaining = -1.0f）およびサーバー権威 replaceFast フック 8 種で
  * 武器・アイテム・素手を含む全攻撃と抜刀・照準・リロード・投擲を完全遮断する。
  * 前提: カスタムスペル_基盤.js（globalThis.__dhTotemSpells）が先に読み込まれていること。
@@ -22,10 +22,10 @@
     // 素手インベントリ種別（EInventoryType::CCT_FISTS = 0x23）
     var INVENTORY_TYPE_FISTS = 35;
 
-    // 威嚇パラメータ（通知なし・効果音のみ・即発動 / 半径 50m / 暗視野 + 段階別スタミナ回復遅延 + クライアント毎フレーム丸腰同期）
+    // 威嚇パラメータ（通知なし・効果音のみ・即発動 / 半径 30m = 3000 UU / 暗視野 + 段階別スタミナ回復遅延 + クライアント毎フレーム丸腰同期）
     var CONFIG = {
         intimidateCooldownSec: 240.0,
-        intimidateRadiusUU: 5000.0,
+        intimidateRadiusUU: 3000.0,
         intimidateDurationsByTier: { 2: 5.0, 3: 10.0, 4: 15.0 },
         intimidateStaminaRegenDelayByTier: { 2: 0.0, 3: 3.0, 4: 5.0 },
         intimidateNativeStaminaDelaySec: 5.0, // ADH_HumanCharacter::Tick（0xD74F44）のネイティブ 5.0 秒閾値

@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use dh_client_totem_spells::consts::grimoire::{GRIMOIRE_DETOUR_SPECS, GRIMOIRE_HELPER_SIGNATURES};
 use dh_client_totem_spells::consts::patch::{
     DETOUR_TOTEM_SPELL_IS_VALID_CASTING_TARGET, PE_OPT_SIZE_OF_IMAGE_OFFSET,
     PROLOGUE_TOTEM_SPELL_IS_VALID_CASTING_TARGET, RVA_TOTEM_SPELL_IS_VALID_CASTING_TARGET,
@@ -156,4 +157,32 @@ fn verifies_client_binary_rvas_and_prologues_when_reference_present() {
         SIG_HUMAN_CHARACTER_IS_THRALL,
         "ADH_HumanCharacter::IsThrall (0xDD7560) signature mismatch"
     );
+
+    for spec in GRIMOIRE_DETOUR_SPECS {
+        let off: usize = rva_to_file_offset(&bytes, spec.rva)
+            .unwrap_or_else(|| panic!("detour '{}' RVA 0x{:X} not in file", spec.name, spec.rva));
+        assert_eq!(
+            &bytes[off..off + spec.expected_prologue.len()],
+            spec.expected_prologue,
+            "Grimoire detour '{}' (0x{:X}) prologue mismatch",
+            spec.name,
+            spec.rva
+        );
+    }
+
+    for helper in GRIMOIRE_HELPER_SIGNATURES {
+        let off: usize = rva_to_file_offset(&bytes, helper.rva).unwrap_or_else(|| {
+            panic!(
+                "helper '{}' RVA 0x{:X} not in file",
+                helper.name, helper.rva
+            )
+        });
+        assert_eq!(
+            &bytes[off..off + helper.expected.len()],
+            helper.expected,
+            "Grimoire helper '{}' (0x{:X}) signature mismatch",
+            helper.name,
+            helper.rva
+        );
+    }
 }

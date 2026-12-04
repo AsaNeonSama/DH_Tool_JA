@@ -20,6 +20,10 @@ use crate::consts::ue4::{
 #[cfg(windows)]
 use crate::consts::win32::{INITIAL_MODULE_PATH_UTF16, MAX_MODULE_PATH_UTF16};
 #[cfg(windows)]
+use crate::grimoire::prepare_grimoire_detour_bindings;
+#[cfg(windows)]
+use crate::grimoire::ue4_ui::is_plausible_aligned_ptr;
+#[cfg(windows)]
 use crate::logger::log_line;
 #[cfg(windows)]
 use crate::patcher::{
@@ -111,24 +115,35 @@ fn install_once_impl() -> PatchReport {
         return report;
     };
 
-    if !verify_image_signature(
+    let mut bindings: Vec<DetourBinding> = Vec::with_capacity(7);
+
+    let is_thrall_ok: bool = verify_image_signature(
         module_base,
         image_size,
         RVA_HUMAN_CHARACTER_IS_THRALL,
         SIG_HUMAN_CHARACTER_IS_THRALL,
-    ) {
-        log_line("signature mismatch for ADH_HumanCharacter::IsThrall (0xDD7560); skipping");
+    );
+
+    if is_thrall_ok {
+        LOADED_MODULE_BASE.store(module_base, Ordering::Release);
+        bindings.push(DetourBinding {
+            spec: &DETOUR_TOTEM_SPELL_IS_VALID_CASTING_TARGET,
+            handler_addr: detour_is_valid_casting_target as *const () as usize,
+            register_orig: set_orig_is_valid_casting_target,
+        });
+    } else {
+        log_line(
+            "signature mismatch for ADH_HumanCharacter::IsThrall (0xDD7560); skipping custom spell target filter",
+        );
         report.skipped += 1;
-        return report;
     }
 
-    LOADED_MODULE_BASE.store(module_base, Ordering::Release);
+    if let Some(grimoire_bindings) = prepare_grimoire_detour_bindings(module_base, image_size) {
+        bindings.extend_from_slice(&grimoire_bindings);
+    } else {
+        report.skipped += 6;
+    }
 
-    let bindings: [DetourBinding; 1] = [DetourBinding {
-        spec: &DETOUR_TOTEM_SPELL_IS_VALID_CASTING_TARGET,
-        handler_addr: detour_is_valid_casting_target as *const () as usize,
-        register_orig: set_orig_is_valid_casting_target,
-    }];
     install_spell_detours(module_base, image_size, &bindings, &mut report);
 
     log_line(&format!(
@@ -169,13 +184,10 @@ extern "system" fn detour_is_valid_casting_target(spell: usize, target: usize) -
         .unwrap_or(vanilla_valid)
 }
 
-/// Applies custom totem-spell client targeting filters on top of a vanilla-valid candidate target.
+/// Applies the `TS_Transfer` client targeting filter on top of a vanilla-valid candidate target.
 #[cfg(windows)]
 fn filter_custom_spell_target(spell: usize, target: usize, vanilla_valid: u8) -> u8 {
-    if !is_plausible_user_addr(spell)
-        || (spell & (std::mem::align_of::<usize>() - 1)) != 0
-        || !is_plausible_user_addr(target)
-    {
+    if !is_plausible_aligned_ptr(spell) || !is_plausible_aligned_ptr(target) {
         return vanilla_valid;
     }
     if !spell_has_transfer_online_code(spell) {
@@ -191,7 +203,7 @@ fn filter_custom_spell_target(spell: usize, target: usize, vanilla_valid: u8) ->
     }
 
     let module_base: usize = LOADED_MODULE_BASE.load(Ordering::Acquire);
-    if !is_plausible_user_addr(module_base) {
+    if !is_plausible_aligned_ptr(module_base) {
         return vanilla_valid;
     }
 
