@@ -56,7 +56,7 @@
     </td>
   </tr>
   <tr>
-    <td><img src="./public/icons/collaborators.svg" width="16" height="16" alt=""> <b>協力者</b></td>
+    <td><img src="./public/icons/collaborators.svg" width="16" height="16" alt=""> <b>オリジナル品の協力者</b></td>
     <td align="center" width="460">
       <a href="https://x.com/0achad0">
         <img src="./public/collaborators/hinamon.png" width="56" height="56" alt="ひなもん"><br>
@@ -77,6 +77,8 @@
 
 > [!IMPORTANT]
 > **注記**：本ソフトウェアのパッケージ内には本ライセンスが含まれています。ソフトウェア本体のみを配布する場合、本ライセンスを別途配布する必要はありません。ダウンロードした時点で、本ライセンスの内容を承知し同意したものとみなされます。
+>
+> 本アプリはすべてがオリジナルではなく、「狂人モード」など、プレイヤーコミュニティによって作成された公開ファイルの一部を使用しています。ライセンスに記載の通り、本アプリではこれらに一部の改変および統合を行っています。権利者の方が必要と判断された場合は、クレジット表記または削除に対応いたしますので、本プロジェクトのメンテナーまでご連絡ください。
 
 <p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
