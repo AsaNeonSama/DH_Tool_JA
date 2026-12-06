@@ -4,13 +4,18 @@
 .top-bar {
   position: relative;
   z-index: 20;
-  height: var(--bar-top-h);
+  min-height: calc(var(--bar-top-h) + env(safe-area-inset-top, 0px));
+  height: auto;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 0 clamp(14px, 2.4vw, 32px);
+  padding:
+    env(safe-area-inset-top, 0px)
+    max(clamp(14px, 2.4vw, 32px), env(safe-area-inset-right, 0px))
+    0
+    max(clamp(14px, 2.4vw, 32px), env(safe-area-inset-left, 0px));
   background: rgba(10, 14, 18, 0.9);
   border-bottom: 1px solid rgba(202, 169, 107, 0.16);
 }
@@ -103,13 +108,18 @@
 .bottom-bar {
   position: relative;
   z-index: 20;
-  height: var(--bar-bottom-h);
+  min-height: calc(var(--bar-bottom-h) + env(safe-area-inset-bottom, 0px));
+  height: auto;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: clamp(12px, 2.4vw, 28px);
-  padding: 0 18px;
+  padding:
+    0
+    max(18px, env(safe-area-inset-right, 0px))
+    env(safe-area-inset-bottom, 0px)
+    max(18px, env(safe-area-inset-left, 0px));
   background: rgba(10, 14, 18, 0.9);
   border-top: 1px solid rgba(202, 169, 107, 0.16);
 }
@@ -187,12 +197,21 @@
    ===================================================================== */
 .lightbox {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--app-vh, 100dvh);
   z-index: 700;
   display: none;
   align-items: center;
   justify-content: center;
-  padding: 22px;
+  padding:
+    max(16px, env(safe-area-inset-top, 0px))
+    max(16px, env(safe-area-inset-right, 0px))
+    max(16px, env(safe-area-inset-bottom, 0px))
+    max(16px, env(safe-area-inset-left, 0px));
   background: rgba(6, 9, 12, 0.92);
 }
 
@@ -202,7 +221,7 @@
 
 .lightbox-box {
   max-width: min(1220px, 95vw);
-  max-height: 92vh;
+  max-height: calc(var(--app-vh, 100dvh) - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   background: #12171d;
@@ -238,7 +257,7 @@
 }
 
 .lightbox-body img {
-  max-height: calc(92vh - 70px);
+  max-height: calc(var(--app-vh, 100dvh) - 104px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   width: auto;
   margin: 0 auto;
 }
@@ -246,8 +265,10 @@
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 66px;
+  bottom: calc(var(--bar-bottom-h) + env(safe-area-inset-bottom, 0px) + 24px);
   z-index: 800;
+  max-width: calc(100vw - 24px);
+  text-align: center;
   transform: translate(-50%, 8px);
   padding: 8px 16px;
   background: #171d24;

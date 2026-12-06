@@ -118,8 +118,10 @@
   cursor: w-resize;
 }
 
-.edge-hit-prev:hover {
-  background: linear-gradient(90deg, rgba(64, 42, 18, 0.07), transparent);
+@media (hover: hover) and (pointer: fine) {
+  .edge-hit-prev:hover {
+    background: linear-gradient(90deg, rgba(64, 42, 18, 0.07), transparent);
+  }
 }
 
 .edge-hit-next {
@@ -127,8 +129,10 @@
   cursor: e-resize;
 }
 
-.edge-hit-next:hover {
-  background: linear-gradient(270deg, rgba(64, 42, 18, 0.07), transparent);
+@media (hover: hover) and (pointer: fine) {
+  .edge-hit-next:hover {
+    background: linear-gradient(270deg, rgba(64, 42, 18, 0.07), transparent);
+  }
 }
 
 /* 右下／左下角ホバーで大きく自然にめくれ上がる羊皮紙カールヒント */
@@ -196,11 +200,13 @@
   filter: drop-shadow(-9px -9px 14px rgba(32, 19, 6, 0.34));
 }
 
-.corner-peel-next:hover::before,
-.corner-peel-next:hover::after {
-  width: 108px;
-  height: 108px;
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .corner-peel-next:hover::before,
+  .corner-peel-next:hover::after {
+    width: 108px;
+    height: 108px;
+    opacity: 1;
+  }
 }
 
 /* 左下角カール（前へ：左右反転・同トーン古羊皮紙） */
@@ -238,11 +244,13 @@
   filter: drop-shadow(9px -9px 14px rgba(32, 19, 6, 0.34));
 }
 
-.corner-peel-prev:hover::before,
-.corner-peel-prev:hover::after {
-  width: 108px;
-  height: 108px;
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .corner-peel-prev:hover::before,
+  .corner-peel-prev:hover::after {
+    width: 108px;
+    height: 108px;
+    opacity: 1;
+  }
 }
 
 /* 右下／左下角からの斜めカールめくりアニメーション層 */
@@ -277,28 +285,101 @@
   filter: drop-shadow(0 0 14px rgba(20, 11, 3, 0.34));
 }
 
-/* 単ページモード専用の硬質ハードカバー 3D 蝶番開閉（紙カールにせず板として開閉） */
-.curl-layer.is-door-3d {
-  perspective: 1800px;
-  perspective-origin: 18% 50%;
+/* 単ページモード専用の純 GPU コンポジットめくり／表紙開閉（Android Chrome のタイルちらつき防止） */
+.single-turn-scrim {
+  position: absolute;
+  inset: 0;
+  background: #140d05;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition: opacity 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.single-turn-sheet {
+  position: absolute;
+  inset: 0;
   overflow: visible;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout style;
+  transition: transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.single-turn-sheet > .page {
+  width: 100%;
+  height: 100%;
+  clip-path: none !important;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.single-turn-sheet.is-next::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 28px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(20, 12, 4, 0.38) 0%, rgba(20, 12, 4, 0.14) 48%, transparent 100%);
+}
+
+.single-turn-sheet.is-prev::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 28px;
+  pointer-events: none;
+  background: linear-gradient(270deg, rgba(20, 12, 4, 0.38) 0%, rgba(20, 12, 4, 0.14) 48%, transparent 100%);
 }
 
 .single-cover-door {
   position: absolute;
   inset: 0;
-  transform-origin: left center;
-  transform-style: preserve-3d;
-  will-change: transform, opacity;
-  box-shadow: 12px 10px 28px rgba(0, 0, 0, 0.58);
-  transition:
-    transform 480ms cubic-bezier(0.24, 0.04, 0.16, 1),
-    opacity 480ms ease;
+  overflow: visible;
+  transform-style: flat;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout style;
+  transition: transform 360ms cubic-bezier(0.24, 0.04, 0.16, 1);
+}
+
+.single-cover-door::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 34px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.2) 48%, transparent 100%);
 }
 
 .single-cover-door .page-cover-closed {
   width: 100%;
   height: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.single-turn-scrim.is-cover {
+  transition-duration: 360ms;
+  transition-timing-function: cubic-bezier(0.24, 0.04, 0.16, 1);
+}
+
+.single-turn-scrim.is-no-anim,
+.single-turn-sheet.is-no-anim,
+.single-cover-door.is-no-anim {
+  transition: none !important;
 }
 
 .curl-canvas {

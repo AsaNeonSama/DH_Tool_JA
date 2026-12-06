@@ -11,6 +11,8 @@
   const NS = (root.DHWiki = root.DHWiki || {});
   const CURL_DURATION_MS = NS.CONSTS.CURL_DURATION_MS;
   const COVER_ANIM_MS = NS.CONSTS.COVER_ANIM_MS;
+  const SINGLE_TURN_MS = NS.CONSTS.SINGLE_TURN_MS;
+  const SINGLE_COVER_MS = NS.CONSTS.SINGLE_COVER_MS;
   const CURL_MAX_ANGLE_RAD = NS.CONSTS.CURL_MAX_ANGLE_RAD;
   const el = NS.dom.el;
 
@@ -168,7 +170,7 @@
    *   closeToCover: function(boolean): void,
    *   playSpreadCurl: function("next"|"prev", HTMLElement, HTMLElement, number): void,
    *   playSingleCoverDoor: function("open"|"close", number, boolean): void,
-   *   playSingleCurl: function("next"|"prev", HTMLElement, number): void
+   *   playSingleCurl: function("next"|"prev", HTMLElement, number, number, boolean): void
    * } 制御 API
    */
   function createFlipController(deps) {
@@ -194,11 +196,47 @@
     /** 進行中の 3D ハードカバー transitionend リスナー。 */
     let coverDoorEndHandler = null;
 
+    /** 単ページめくり／表紙開閉の rAF ID。 */
+    let singleAnimRafId = null;
+
+    /** 単ページめくり／表紙開閉の transitionend 監視対象要素とリスナー。 */
+    let singleEndTarget = null;
+    let singleEndHandler = null;
+
+  /**
+   * 進行中の単ページ用 transitionend / rAF 監視を解除する。
+   */
+  function clearSingleListeners() {
+    if (singleAnimRafId !== null) {
+      window.cancelAnimationFrame(singleAnimRafId);
+      singleAnimRafId = null;
+    }
+    if (singleEndTarget !== null && singleEndHandler !== null) {
+      singleEndTarget.removeEventListener("transitionend", singleEndHandler);
+    }
+    singleEndTarget = null;
+    singleEndHandler = null;
+  }
+
+  /**
+   * 次フレーム描画が確定してからコールバックを実行する（単ページ 0 フレーム閃光防止）。
+   * @param {function(): void} fn 実行関数
+   */
+  function afterNextPaint(fn) {
+    singleAnimRafId = window.requestAnimationFrame(function () {
+      singleAnimRafId = window.requestAnimationFrame(function () {
+        singleAnimRafId = null;
+        fn();
+      });
+    });
+  }
+
   /**
    * 進行中のカールおよび 3D 表紙開閉アニメーションを即時終了してクリアする。
    * 途中割り込み時は着地予定の見開きを DOM へ確定させ、ページ取りこぼしを防ぐ。
    */
   function cancelCurl() {
+    clearSingleListeners();
     if (coverDoorTimer !== null) {
       window.clearTimeout(coverDoorTimer);
       coverDoorTimer = null;
@@ -220,7 +258,7 @@
 
     bookRig.classList.remove("is-opening", "is-open-handoff", "is-closing", "is-closing-prep", "is-curling");
     coverBackSlot.replaceChildren();
-    curlLayer.classList.remove("is-active", "is-door-3d");
+    curlLayer.classList.remove("is-active");
     curlLayer.replaceChildren();
 
     if (interruptedPos !== null) {
@@ -467,42 +505,56 @@
   }
 
   /**
-   * 単ページモード専用の硬質ハードカバー 3D 蝶番開閉（紙のように曲げずに板として開閉）。
+   * 単ページモード専用の純 GPU ハードカバー開閉（ライブ DOM 再利用で再デコード閃光を防止）。
    * @param {"open"|"close"} action 開く／閉じる
    * @param {number} targetPos 完了後の正規位置
    * @param {boolean} shouldHash URL ハッシュを更新するか
    */
   function playSingleCoverDoor(action, targetPos, shouldHash) {
-    const door = el("div", "single-cover-door");
-    door.appendChild(deps.makeClosedCover());
+    const scrim = el("div", "single-turn-scrim is-cover is-no-anim");
+    const door = el("div", "single-cover-door is-no-anim");
+    let coverNode = null;
 
     if (action === "open") {
-      // 下層へ目的の本文ページを先に出し、上から硬質表紙を左背表紙軸で -108deg へ開く
+      // 表示済み表紙 DOM をそのまま再利用し、背景・ロゴ画像の再デコード閃光をゼロにする
+      const liveCover = spreadEl.children[0];
+      coverNode = liveCover && liveCover.classList.contains("page-cover-closed") ? liveCover : deps.makeClosedCover();
+      door.appendChild(coverNode);
+      door.style.transform = "translate3d(0, 0, 0)";
+      scrim.style.opacity = "0.26";
+      curlLayer.replaceChildren(scrim, door);
+      curlLayer.classList.add("is-active");
+
       deps.setCurrentPos(targetPos);
       deps.mountSpread(deps.getCurrentPos());
       deps.syncChrome();
       if (shouldHash) deps.syncHash(deps.getCurrentPos());
 
-      door.style.transform = "rotateY(0deg)";
-      door.style.opacity = "1";
-      curlLayer.replaceChildren(door);
-      curlLayer.classList.add("is-active", "is-door-3d");
-      void door.offsetWidth;
-      door.style.transform = "rotateY(-108deg)";
-      door.style.opacity = "0";
+      afterNextPaint(function () {
+        scrim.classList.remove("is-no-anim");
+        door.classList.remove("is-no-anim");
+        door.style.transform = "translate3d(-104%, 0, 0)";
+        scrim.style.opacity = "0";
+      });
     } else {
-      // 現在の本文ページを背面へ残したまま、硬質表紙を -108deg → 0deg へしっかり閉じる
+      // 現在の本文ページを下層に保持したまま、表紙ボードを左から滑らかに被せて閉じる
+      coverNode = deps.makeClosedCover();
+      door.appendChild(coverNode);
+      door.style.transform = "translate3d(-104%, 0, 0)";
+      scrim.style.opacity = "0";
+      curlLayer.replaceChildren(scrim, door);
+      curlLayer.classList.add("is-active");
+
       deps.setCurrentPos(0);
       deps.syncChrome();
       if (shouldHash) deps.syncHash(0);
 
-      door.style.transform = "rotateY(-108deg)";
-      door.style.opacity = "0.25";
-      curlLayer.replaceChildren(door);
-      curlLayer.classList.add("is-active", "is-door-3d");
-      void door.offsetWidth;
-      door.style.transform = "rotateY(0deg)";
-      door.style.opacity = "1";
+      afterNextPaint(function () {
+        scrim.classList.remove("is-no-anim");
+        door.classList.remove("is-no-anim");
+        door.style.transform = "translate3d(0, 0, 0)";
+        scrim.style.opacity = "0.28";
+      });
     }
 
     activeCurlTargetPos = targetPos;
@@ -510,111 +562,101 @@
     function finishSingleDoor() {
       if (done) return;
       done = true;
+      clearSingleListeners();
       if (coverDoorTimer !== null) {
         window.clearTimeout(coverDoorTimer);
         coverDoorTimer = null;
       }
       activeCurlTargetPos = null;
-      if (action === "close") deps.mountSpread(0);
-      curlLayer.classList.remove("is-active", "is-door-3d");
+      if (action === "close") {
+        // 描画済みの表紙ノードをそのまま本文スロットへ移し、暗転チラつきを防ぐ
+        bookRig.classList.add("is-closed");
+        spreadEl.replaceChildren(coverNode);
+      }
+      curlLayer.classList.remove("is-active");
       curlLayer.replaceChildren();
     }
 
-    door.addEventListener("transitionend", function (ev) {
+    singleEndTarget = door;
+    singleEndHandler = function (ev) {
       if (ev.target === door && ev.propertyName === "transform") finishSingleDoor();
-    });
-    coverDoorTimer = window.setTimeout(finishSingleDoor, 560);
+    };
+    door.addEventListener("transitionend", singleEndHandler);
+    coverDoorTimer = window.setTimeout(finishSingleDoor, SINGLE_COVER_MS + 180);
   }
 
   /**
-   * 単ページ（モバイル／閉じた表紙）用の右下角カールアニメーションを再生する。
+   * 単ページ（モバイル／タブレット）用の純 GPU スライドめくりアニメーションを再生する。
+   * clip-path 毎フレーム更新と Canvas 同期ズレを排し、高リフレッシュ Android Chrome のちらつきを防ぐ。
    * @param {"next"|"prev"} dir 進行方向
-   * @param {HTMLElement} outgoingClone めくられる元の単ページ（クローン）
+   * @param {HTMLElement} outgoingNode めくられる元の単ページ DOM（ライブ再利用）
+   * @param {number} savedScrollTop 元ページのスクロール位置 (px)
    * @param {number} targetPos 完了後の正規位置
+   * @param {boolean} shouldHash URL ハッシュを更新するか
    */
-  function playSingleCurl(dir, outgoingClone, targetPos) {
+  function playSingleCurl(dir, outgoingNode, savedScrollTop, targetPos, shouldHash) {
     const rect = spreadWrap.getBoundingClientRect();
-    const W = rect.width;
-    const H = rect.height;
-    if (W < 40 || H < 40) {
+    if (rect.width < 40 || rect.height < 40 || !outgoingNode) {
+      deps.setCurrentPos(targetPos);
       deps.mountSpread(targetPos);
+      deps.syncChrome();
+      if (shouldHash) deps.syncHash(targetPos);
       return;
     }
 
-    const keepSlot = el("div", "curl-slot");
-    keepSlot.style.left = "0px";
-    keepSlot.style.width = W + "px";
-    outgoingClone.style.width = W + "px";
-    outgoingClone.style.height = H + "px";
-    keepSlot.appendChild(outgoingClone);
+    const scrim = el("div", "single-turn-scrim is-no-anim");
+    scrim.style.opacity = "0.22";
 
-    const canvas = document.createElement("canvas");
-    canvas.className = "curl-canvas";
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.round(W * dpr));
-    canvas.height = Math.max(1, Math.round(H * dpr));
-    const ctx = canvas.getContext("2d");
-    if (ctx) ctx.scale(dpr, dpr);
+    const sheet = el("div", "single-turn-sheet is-no-anim " + (dir === "next" ? "is-next" : "is-prev"));
+    sheet.style.transform = "translate3d(0, 0, 0)";
+    sheet.appendChild(outgoingNode);
 
-    curlLayer.replaceChildren(keepSlot, canvas);
+    curlLayer.replaceChildren(scrim, sheet);
     curlLayer.classList.add("is-active");
-    activeCurlTargetPos = targetPos;
 
-    const box = [[0, 0], [W, 0], [W, H], [0, H]];
-    const startTime = performance.now();
-
-    function frame(now) {
-      const raw = Math.max(0, Math.min(1, (now - startTime) / (CURL_DURATION_MS * 0.85)));
-      const u = easeInOutCubic(raw);
-      const alpha = 0.66 * Math.pow(1 - u, 1.15);
-      const ax = dir === "next" ? W * (1 - 1.35 * u) : W * (1.35 * u);
-      const ay = H;
-      const nx = dir === "next" ? Math.cos(alpha) : -Math.cos(alpha);
-      const ny = Math.sin(alpha);
-
-      const keepPoly = clipPolygon(box, ax, ay, nx, ny, false);
-      const liftPoly = clipPolygon(box, ax, ay, nx, ny, true);
-      keepSlot.style.clipPath = toCssPolygon(keepPoly);
-
-      if (ctx) {
-        const reflected = liftPoly.map(function (pt) {
-          const dist = (pt[0] - ax) * nx + (pt[1] - ay) * ny;
-          return [pt[0] - 2 * dist * nx, pt[1] - 2 * dist * ny];
-        });
-        ctx.clearRect(0, 0, W, H);
-        // 巻き上がった古羊皮紙の裏面をページ色と同トーンのグラデーションで塗る
-        if (reflected.length >= 3) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(reflected[0][0], reflected[0][1]);
-          for (let i = 1; i < reflected.length; i += 1) ctx.lineTo(reflected[i][0], reflected[i][1]);
-          ctx.closePath();
-          const gBack = ctx.createLinearGradient(0, 0, W, H);
-          gBack.addColorStop(0, "#d7c39a");
-          gBack.addColorStop(0.55, "#ceb78c");
-          gBack.addColorStop(1, "#bfa579");
-          ctx.fillStyle = gBack;
-          ctx.fill();
-          ctx.restore();
-        }
-        const intensity = Math.sin(Math.PI * Math.pow(raw, 0.85));
-        drawCurlLighting(ctx, W, H, ax, ay, nx, ny, liftPoly, reflected, intensity, true);
-      }
-
-      if (raw < 1) {
-        curlRafId = window.requestAnimationFrame(frame);
-      } else {
-        curlRafId = null;
-        activeCurlTargetPos = null;
-        // 単ページは呼び出し前に mountSpread 済みのため再描画せずレイヤーだけ外す
-        if (spreadEl.children.length === 0) deps.mountSpread(targetPos);
-        curlLayer.classList.remove("is-active");
-        bookRig.classList.remove("is-curling");
-        curlLayer.replaceChildren();
-      }
+    // 表示層へ移した直後にスクロール位置を復元し、めくり開始時の先頭ジャンプを防止
+    if (savedScrollTop > 0) {
+      const outScroll = outgoingNode.querySelector(".page-scroll");
+      if (outScroll) outScroll.scrollTop = savedScrollTop;
     }
 
-    frame(startTime);
+    deps.setCurrentPos(targetPos);
+    deps.mountSpread(targetPos);
+    deps.syncChrome();
+    if (shouldHash) deps.syncHash(targetPos);
+
+    activeCurlTargetPos = targetPos;
+    const exitX = dir === "next" ? "-104%" : "104%";
+
+    afterNextPaint(function () {
+      scrim.classList.remove("is-no-anim");
+      sheet.classList.remove("is-no-anim");
+      sheet.style.transform = "translate3d(" + exitX + ", 0, 0)";
+      scrim.style.opacity = "0";
+    });
+
+    let done = false;
+    function finishSingleTurn() {
+      if (done) return;
+      done = true;
+      clearSingleListeners();
+      if (coverDoorTimer !== null) {
+        window.clearTimeout(coverDoorTimer);
+        coverDoorTimer = null;
+      }
+      activeCurlTargetPos = null;
+      if (spreadEl.children.length === 0) deps.mountSpread(targetPos);
+      curlLayer.classList.remove("is-active");
+      bookRig.classList.remove("is-curling");
+      curlLayer.replaceChildren();
+    }
+
+    singleEndTarget = sheet;
+    singleEndHandler = function (ev) {
+      if (ev.target === sheet && ev.propertyName === "transform") finishSingleTurn();
+    };
+    sheet.addEventListener("transitionend", singleEndHandler);
+    coverDoorTimer = window.setTimeout(finishSingleTurn, SINGLE_TURN_MS + 180);
   }
 
     return Object.freeze({

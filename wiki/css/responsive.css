@@ -21,11 +21,74 @@
     display: none !important;
   }
 
+  .board {
+    background:
+      radial-gradient(ellipse 90% 60% at 50% 0%, rgba(255, 224, 176, 0.06), transparent 65%),
+      linear-gradient(180deg, var(--leather-hi) 0%, var(--leather) 24%, var(--leather-lo) 100%);
+    background-size: 100% 100%, 100% 100%;
+  }
+
   .board-right {
     left: 0;
     width: 100%;
     border-left: 1px solid rgba(202, 169, 107, 0.26);
     border-radius: 6px;
+  }
+
+  /* モバイル／タブレットでは SVG feTurbulence・mix-blend-mode・多角形 clip-path を外し描画ちらつきを防止 */
+  .page {
+    clip-path: none !important;
+    border-radius: 1px;
+  }
+
+  .page-left::after,
+  .page-right::after {
+    mix-blend-mode: normal;
+    opacity: 0.34;
+    background-image:
+      repeating-linear-gradient(
+        0deg,
+        rgba(96, 62, 24, 0.025) 0px,
+        rgba(96, 62, 24, 0.025) 1px,
+        transparent 1px,
+        transparent 4px
+      ),
+      repeating-linear-gradient(
+        90deg,
+        rgba(120, 82, 34, 0.018) 0px,
+        rgba(120, 82, 34, 0.018) 1px,
+        transparent 1px,
+        transparent 5px
+      );
+    background-size: 4px 4px, 5px 5px;
+    background-position: 0 0, 0 0;
+  }
+
+  .page-cover-closed::after {
+    mix-blend-mode: normal;
+    opacity: 0.48;
+    background-image:
+      repeating-linear-gradient(
+        0deg,
+        rgba(255, 240, 210, 0.03) 0px,
+        rgba(255, 240, 210, 0.03) 1px,
+        transparent 1px,
+        transparent 3px
+      ),
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 240, 210, 0.024) 0px,
+        rgba(255, 240, 210, 0.024) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+    background-size: 3px 3px, 3px 3px;
+  }
+
+  .page-scroll {
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
   }
 
   .spine-binding,
@@ -90,7 +153,9 @@
     width: 72px;
     height: 72px;
   }
+}
 
+@media (max-width: 1020px) and (hover: hover) and (pointer: fine) {
   .corner-peel-next:hover::before,
   .corner-peel-next:hover::after,
   .corner-peel-prev:hover::before,
@@ -98,6 +163,21 @@
     width: 56px;
     height: 56px;
   }
+}
+
+/* タッチ端末ではホバー由来の角めくりや張り付きホバー演出を抑止 */
+@media (hover: none), (pointer: coarse) {
+  .corner-peel {
+    display: none !important;
+  }
+
+  .qs-card:hover,
+  .plate-btn:hover {
+    transform: none;
+  }
+
+  .folio-corner-btn.is-left { left: 4px; }
+  .folio-corner-btn.is-right { right: 4px; }
 }
 
 /* 小画面（章タブが切れ始める幅以下）は上部目次を省略してすっきり表示 */
@@ -109,39 +189,281 @@
 
 @media (max-width: 640px) {
   .top-bar {
-    padding: 0 12px;
+    padding:
+      env(safe-area-inset-top, 0px)
+      max(12px, env(safe-area-inset-right, 0px))
+      0
+      max(12px, env(safe-area-inset-left, 0px));
     gap: 8px;
   }
 
   .stage {
-    padding: 6px 6px;
+    padding: 5px 6px;
+  }
+
+  /* スマホ幅では透明な端ヒット領域を無効化し、コピーボタンやリンクの誤タップを防止 */
+  .edge-hit,
+  .corner-peel {
+    display: none !important;
   }
 
   .spine-binding,
   .book-rig.is-closed .spine-binding {
-    width: 12px;
+    width: 11px;
   }
 
   .spread-wrap {
     top: 5px;
     bottom: 5px;
     left: 10px;
-    right: 11px;
+    right: 10px;
   }
 
   .fore-stack-right,
   .book-rig.is-closed .fore-stack-right,
   .book-rig.is-closed:not(.is-closing) .fore-stack-right {
-    left: calc(100% - 11px);
+    left: calc(100% - 10px);
     top: 5px;
     bottom: 5px;
-    width: 7px;
+    width: 6px;
+  }
+
+  .page-running {
+    margin: 0 14px;
+    padding: 9px 2px 6px;
+    gap: 8px;
+    font-size: 0.69rem;
+    letter-spacing: 0.04em;
+  }
+
+  .page-running > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .page-running > span:first-child {
+    flex-shrink: 0;
+    max-width: 58%;
+  }
+
+  .page-running .run-en {
+    font-size: 0.71rem;
+    flex-shrink: 1;
+    text-align: right;
   }
 
   .page-left .page-scroll,
   .page-right .page-scroll {
-    padding: 13px 16px 9px;
-    font-size: 0.84rem;
+    padding: 12px 15px 22px;
+    font-size: 0.83rem;
+    line-height: 1.62;
+  }
+
+  .page-folio {
+    margin: 0 14px;
+    padding: 6px 2px 8px;
+    min-height: 36px;
+    font-size: 0.74rem;
+  }
+
+  .folio-corner-btn {
+    padding: 6px 8px;
+    min-height: 32px;
+    font-size: 0.73rem;
+  }
+
+  .folio-corner-btn.is-left { left: 0; }
+  .folio-corner-btn.is-right { right: 0; }
+
+  .p-kicker,
+  .step-badge {
+    font-size: 0.77rem;
+  }
+
+  .p-h1 {
+    font-size: 1.18rem;
+    letter-spacing: 0.04em;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+  }
+
+  .p-h2 {
+    font-size: 0.94rem;
+    margin: 13px 0 6px;
+  }
+
+  .p-lead {
+    font-size: 0.8rem;
+    line-height: 1.6;
+    margin-bottom: 10px;
+  }
+
+  .p-box {
+    padding: 10px 12px;
+    font-size: 0.8rem;
+    line-height: 1.58;
+  }
+
+  .p-note {
+    padding: 8px 10px;
+    font-size: 0.78rem;
+    line-height: 1.56;
+  }
+
+  .toc-book-group {
+    margin-bottom: 10px;
+  }
+
+  .toc-book-row {
+    padding: 6px 4px;
+    min-height: 34px;
+    font-size: 0.8rem;
+    line-height: 1.42;
+    align-items: center;
+  }
+
+  .toc-book-dots {
+    min-width: 10px;
+    margin: 0 6px;
+    transform: translateY(1px);
+  }
+
+  .toc-ext-links {
+    padding-top: 12px;
+    gap: 8px 16px;
+    font-size: 0.77rem;
+  }
+
+  .qs-grid {
+    gap: 8px;
+  }
+
+  .qs-card {
+    padding: 10px 12px;
+  }
+
+  .qs-card-title {
+    font-size: 0.88rem;
+  }
+
+  .qs-card-desc {
+    font-size: 0.77rem;
+    line-height: 1.52;
+  }
+
+  .entry {
+    padding: 9px 2px;
+  }
+
+  .entry.is-spell {
+    padding: 11px 2px;
+  }
+
+  .entry-head {
+    gap: 4px 6px;
+  }
+
+  .entry-title {
+    font-size: 0.9rem;
+  }
+
+  .entry-tag {
+    font-size: 0.65rem;
+  }
+
+  .copy-row {
+    gap: 8px;
+  }
+
+  .copy-row .copy-btn {
+    width: 100%;
+    justify-content: space-between;
+    min-height: 38px;
+    padding: 7px 11px;
+    font-size: 0.76rem;
+  }
+
+  .copy-btn .hint {
+    padding: 2px 7px;
+    border: 1px solid rgba(58, 39, 18, 0.24);
+    border-radius: 2px;
+    background: rgba(114, 77, 26, 0.08);
+    font-size: 0.67rem;
+    font-weight: 600;
+    color: var(--brass-ink);
+  }
+
+  /* 台帳テーブル・F10 コマンド早見表をスマホ幅では縦積みカード化し、文字とボタンの密着・縦折り返しを解消 */
+  table.p-table.is-stack-mobile,
+  table.p-table.is-stack-mobile tbody {
+    display: block;
+    width: 100%;
+  }
+
+  table.p-table.is-stack-mobile thead {
+    display: none;
+  }
+
+  table.p-table.is-stack-mobile tr {
+    display: block;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--ink-rule);
+  }
+
+  table.p-table.is-stack-mobile tbody tr:first-child {
+    border-top: 1px solid var(--ink-rule);
+  }
+
+  table.p-table.is-stack-mobile td {
+    display: block;
+    width: 100% !important;
+    padding: 0;
+    border-bottom: 0;
+    font-size: 0.8rem;
+    line-height: 1.58;
+  }
+
+  table.p-table.is-stack-mobile td + td {
+    margin-top: 3px;
+  }
+
+  table.p-table.is-net-table td:nth-child(2) {
+    margin-top: 3px;
+    font-size: 0.74rem;
+    color: var(--ink-muted);
+  }
+
+  table.p-table.is-net-table td:nth-child(3) {
+    margin-top: 4px;
+  }
+
+  table.p-table.is-cmd-table tr {
+    padding: 10px 0;
+  }
+
+  table.p-table.is-cmd-table .copy-btn {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 8px 11px;
+    font-size: 0.77rem;
+  }
+
+  table.p-table.is-cmd-table td:nth-child(2) {
+    margin-top: 6px;
+    padding: 0 2px;
+    font-size: 0.79rem;
+    line-height: 1.56;
+  }
+
+  .plate figcaption {
+    font-size: 0.72rem;
+    line-height: 1.46;
   }
 
   .pak-item,
@@ -154,21 +476,250 @@
     width: 100%;
   }
 
+  .colophon {
+    padding: 8px 4px 12px;
+  }
+
+  .colophon svg {
+    width: 28px;
+    height: 28px;
+    margin-bottom: 8px;
+  }
+
+  .colophon-title {
+    font-size: 1.22rem;
+  }
+
+  .colophon-ver {
+    font-size: 0.74rem;
+    margin-bottom: 12px;
+  }
+
+  .colophon-rule {
+    margin: 11px auto;
+  }
+
+  .colophon-note {
+    font-size: 0.75rem;
+    line-height: 1.72;
+    margin-bottom: 10px !important;
+  }
+
+  .colophon-btn {
+    margin-top: 16px;
+    min-height: 40px;
+    padding: 9px 22px;
+  }
+
+  /* 表紙の余白・タイポグラフィ・フッター改行バランス調整 */
+  .page-cover-closed {
+    padding: clamp(20px, 3vh, 32px) 22px clamp(16px, 2.4vh, 26px);
+  }
+
+  .cover-emboss-frame {
+    inset: 11px 11px 11px 13px;
+  }
+
+  .cover-top-row {
+    font-size: 0.72rem;
+    letter-spacing: 0.09em;
+    padding-bottom: 8px;
+    gap: 8px;
+  }
+
+  .cover-bottom-block {
+    margin: auto 0 clamp(14px, 3.6vh, 36px);
+  }
+
+  .cover-logo {
+    width: min(286px, 84%);
+    margin: 0 0 10px auto;
+  }
+
+  .cover-h1 {
+    font-size: clamp(1.24rem, 5.4vw, 1.56rem);
+    letter-spacing: 0.04em;
+    margin-bottom: 10px;
+  }
+
+  .cover-lead {
+    font-size: 0.82rem;
+    line-height: 1.72;
+    margin-bottom: 18px;
+  }
+
+  .cover-actions {
+    gap: 10px;
+  }
+
   .cover-btn-primary,
   .cover-btn-ghost {
     flex: 1 1 0;
     width: auto;
-    min-width: 124px;
+    min-width: 0;
+    height: 42px;
+    padding: 0 10px;
+    font-size: 0.82rem;
+  }
+
+  .cover-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 2px 0;
+    text-align: center;
+    padding-top: 10px;
+    font-size: 0.7rem;
+    line-height: 1.55;
+    letter-spacing: 0.02em;
+  }
+
+  .cover-meta-seg {
+    white-space: nowrap;
+  }
+
+  .cover-meta-sep.is-hide-sm {
+    display: none;
+  }
+
+  .cover-meta-seg.is-hint {
+    flex-basis: 100%;
+    white-space: normal;
+    word-break: keep-all;
+    color: #b5ab99;
+  }
+
+  /* 下部バー：Android ジェスチャーバーおよび X アプリ内ブラウザ底欄分の余白を確保 */
+  .bottom-bar {
+    gap: 8px;
+    min-height: calc(var(--bar-bottom-h) + 12px + env(safe-area-inset-bottom, 0px));
+    padding:
+      7px
+      max(10px, env(safe-area-inset-right, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px))
+      max(10px, env(safe-area-inset-left, 0px));
   }
 
   .nav-btn {
-    min-width: 84px;
+    min-width: 78px;
+    height: 36px;
     padding: 0 10px;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
+    flex-shrink: 0;
   }
 
   .progress-wrap {
-    min-width: 100px;
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 4px;
+  }
+
+  .progress-label {
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+
+  .toast {
+    bottom: calc(var(--bar-bottom-h) + env(safe-area-inset-bottom, 0px) + 30px);
+    font-size: 0.78rem;
+  }
+}
+
+/* Chrome 上部バー＋X アプリ内ブラウザ下部バー同時表示時の低縦幅スマホ最適化 */
+@media (max-width: 640px) and (max-height: 700px) {
+  :root {
+    --bar-top-h: 36px;
+    --bar-bottom-h: 40px;
+  }
+
+  .brand-btn {
+    font-size: 0.94rem;
+  }
+
+  .top-dl {
+    height: 28px;
+    padding: 0 11px;
+    font-size: 0.74rem;
+  }
+
+  .stage {
+    padding: 4px 5px;
+  }
+
+  .page-cover-closed {
+    padding: 18px 20px 14px;
+  }
+
+  .cover-logo {
+    width: min(234px, 76%);
+    margin-bottom: 8px;
+  }
+
+  .cover-h1 {
+    font-size: clamp(1.16rem, 5vw, 1.4rem);
+    margin-bottom: 8px;
+  }
+
+  .cover-lead {
+    font-size: 0.78rem;
+    line-height: 1.62;
+    margin-bottom: 14px;
+  }
+
+  .cover-bottom-block {
+    margin: auto 0 10px;
+  }
+
+  .cover-btn-primary,
+  .cover-btn-ghost {
+    height: 39px;
+    font-size: 0.8rem;
+  }
+
+  .cover-meta {
+    padding-top: 8px;
+    font-size: 0.67rem;
+  }
+
+  .bottom-bar {
+    min-height: calc(var(--bar-bottom-h) + 10px + env(safe-area-inset-bottom, 0px));
+    padding-top: 5px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .nav-btn {
+    height: 34px;
+  }
+}
+
+/* 狭幅スマートフォン (<= 380px) の余白微調整 */
+@media (max-width: 380px) {
+  .page-left .page-scroll,
+  .page-right .page-scroll {
+    padding: 11px 12px 20px;
+  }
+
+  .page-running,
+  .page-folio {
+    margin: 0 11px;
+  }
+
+  .cover-btn-primary,
+  .cover-btn-ghost {
+    font-size: 0.77rem;
+    padding: 0 8px;
+  }
+
+  .nav-btn {
+    min-width: 68px;
+    padding: 0 8px;
+    font-size: 0.72rem;
+  }
+
+  .progress-label {
+    font-size: 0.7rem;
   }
 }
 
@@ -180,6 +731,9 @@
   .fore-stack,
   .bottom-edge,
   .ribbon,
+  .single-turn-scrim,
+  .single-turn-sheet,
+  .single-cover-door,
   .corner-peel::before,
   .corner-peel::after {
     transition: none !important;
