@@ -14,8 +14,11 @@
 
 <p align="center">
   <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases"><img src="https://img.shields.io/badge/Releases-Windows_EXE-1e6bff?style=flat-square" alt="Releases"></a>
+  <a href="https://dh.asashishi.com/"><img src="https://img.shields.io/badge/Wiki-dh.asashishi.com-c8a45c?style=flat-square" alt="DH_Tool_JA ガイド Wiki"></a>
   <a href="#usage"><img src="https://img.shields.io/badge/Platform-Windows-0078d4?style=flat-square" alt="Windows"></a>
   <a href="#development"><img src="https://img.shields.io/badge/Language-Rust-dea584?style=flat-square" alt="Rust"></a>
+  <a href="./assets/patches"><img src="https://img.shields.io/badge/Language-JavaScript-f7df1e?style=flat-square" alt="JavaScript"></a>
+  <a href="https://frida.re/"><img src="https://img.shields.io/badge/Runtime-Frida-ef6456?style=flat-square" alt="Frida"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-DH__Tool__JA_Non--Commercial-e91e63?style=flat-square" alt="License"></a>
 </p>
 
@@ -25,7 +28,7 @@
   <a href="#notice"><img src="./public/icons/notice.svg" width="15" height="15" alt=""> ご利用上の注意</a> •
   <a href="#contents"><img src="./public/icons/package.svg" width="15" height="15" alt=""> 主な収録内容</a> •
   <a href="#voice-server"><img src="./public/icons/voice.svg" width="15" height="15" alt=""> 独自音声サーバーについて</a> •
-  <a href="#usage"><img src="./public/icons/rocket.svg" width="15" height="15" alt=""> 使い方</a> •
+  <a href="https://dh.asashishi.com/"><img src="./public/icons/rocket.svg" width="15" height="15" alt=""> 使い方</a> •
   <a href="#development"><img src="./public/icons/build.svg" width="15" height="15" alt=""> 開発・ビルド</a>
 </p>
 
@@ -160,45 +163,10 @@
 
 ## <img src="./public/icons/rocket.svg" width="20" height="20" alt=""> 使い方
 
-> [!WARNING]
-> **注意（旧コミュニティ版 `Patches` 付き MOD サーバーをご利用の場合）**：以前にコミュニティから配布された、`Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` 配下に `Patches` を含む MOD 版を使用している場合は、`Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` 内のファイルをバックアップしたうえで削除し、[公式オリジナルサーバーファイル（Google Drive）](https://drive.google.com/file/d/1Nkk0RSHosRKIn8dsu6OkkjQXerrHHebH/view?usp=sharing) をダウンロード・展開して、中に入っている 3 つのファイルを `Dread Hunger\WindowsServer\DreadHunger\Binaries\Win64` に配置してください。
-> この手順を行わずに起動すると、**バージョンの異なる 2 つの Frida が同時にインジェクションを競合し、サーバーがクラッシュする可能性があります**。なお、どうしてもこの手順を行いたくない場合は、[`assets/patches`](./assets/patches) および [`assets/advanced_content/server/totem_spells`](./assets/advanced_content/server/totem_spells) から互換ファイルを見つけることができますが、互換性については完全なテストを行っていないため、正常に機能しない場合があります。
-
-<table width="100%">
-<thead>
-  <tr>
-    <th width="20%" align="left">手順</th>
-    <th width="30%" align="left">対象ファイル</th>
-    <th width="50%" align="left">配置先・操作内容</th>
-  </tr>
-</thead>
-<tbody>
-  <tr>
-    <td><b>1. 配布物の取得</b></td>
-    <td><code>DH_ServerLauncher.exe</code><br><code>DH_ClientLauncher.exe</code></td>
-    <td><a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases">Releases</a> から <code>DH_ServerLauncher.exe</code> と <code>DH_ClientLauncher.exe</code> の2ファイルを直接ダウンロードします（ZIP 展開不要）。</td>
-  </tr>
-  <tr>
-    <td><b>2. クライアント起動</b></td>
-    <td><code>DH_ClientLauncher.exe</code></td>
-    <td><code>Dread Hunger</code> のゲームルートディレクトリに配置して起動します。</td>
-  </tr>
-  <tr>
-    <td><b>3. サーバー起動</b></td>
-    <td><code>DH_ServerLauncher.exe</code></td>
-    <td><code>Dread Hunger\WindowsServer</code> に配置して起動します。</td>
-  </tr>
-  <tr>
-    <td><b>4. 新スキル MOD</b><br><sub>（使用する場合）</sub></td>
-    <td><code>DH_ClientLauncher.exe</code><br><sub>「MOD管理」タブ</sub></td>
-    <td>クライアント用の <code>.pak</code> / <code>.sig</code> を手動配置する必要はありません。<code>DH_ClientLauncher.exe</code> の「MOD管理」タブからワンクリックでダウンロードすると、<code>DreadHunger\Content\Paks\~dh_tool_mods</code> へ自動配置・SHA-512 検証・内蔵公式署名の自動生成が行われます。サーバー側は <code>DH_ServerLauncher.exe</code> から対応する MOD を有効にしてください。</td>
-  </tr>
-</tbody>
-</table>
+導入手順（スクリーンショット付き）、旧コミュニティ版 MOD の確認・復元、セキュリティ警告の対処法、収録 MOD・新呪文一覧、F10 コンソールコマンドなどの詳細は、ガイド Wiki をご覧ください。
 
 > [!TIP]
-> - **ローカル環境（`127.0.0.1`）から出航する場合**：自分の PC 上で `DH_ServerLauncher.exe` を起動し、同じ PC から接続（ホスト自身の接続や動作確認など）する場合は、`127.0.0.1` と `DH_ServerLauncher.exe` に表示されたポートを組み合わせて（例：`127.0.0.1:7777`）、ゲーム内の出航に入力してゲームへ接続してください。
-> - **Hamachi を利用する場合**：[Hamachi](https://www.vpn.net/) を使用してプレイする場合、`DH_ServerLauncher.exe` でサーバーを起動した後、自身に割り当てられた Hamachi のプライベート仮想ネットワーク IP（通常は `25.x.x.x`）と、`DH_ServerLauncher.exe` に表示されたポートを、ゲーム内の出航で組み合わせて入力し、ゲームへ接続してください。
+> **DH_Tool_JA ガイド Wiki**：[https://dh.asashishi.com/](https://dh.asashishi.com/)
 
 <p align="right"><sub><a href="#top"><img src="./public/icons/arrow-up.svg" width="13" height="13" alt=""> トップへ戻る</a></sub></p>
 
