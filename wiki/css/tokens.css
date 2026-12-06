@@ -65,6 +65,7 @@ html, body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--desk);
   color: var(--cover-ink);
   font-family: var(--font-sans);
@@ -73,6 +74,11 @@ html, body {
 
 body {
   position: relative;
+  height: 100vh;
+  height: 100svh;
+  height: 100dvh;
+  height: var(--app-vh, 100dvh);
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background:
@@ -89,6 +95,12 @@ body {
   filter: grayscale(0.45) brightness(0.58);
   pointer-events: none;
   z-index: 0;
+}
+
+a,
+button,
+.progress-track {
+  -webkit-tap-highlight-color: transparent;
 }
 
 button {

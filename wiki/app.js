@@ -55,6 +55,12 @@
   let touchStartX = 0;
   let touchStartY = 0;
 
+  /** 直近に反映した可視ビューポート高 (px)。 */
+  let lastViewportH = 0;
+
+  /** ビューポート高同期の rAF ID。 */
+  let viewportRafId = null;
+
   /** ライトボックス・トースト・コピー制御器。 */
   const overlays = overlaysMod.createOverlays({
     lb: lb,
@@ -70,6 +76,31 @@
   /* ===================================================================
      2. ビュー制御・ナビゲーション関数
      =================================================================== */
+
+  /**
+   * Chrome 上部バーや X アプリ内ブラウザ下部バーの伸縮に合わせて `--app-vh` を同期する。
+   * ピンチズーム中は縮小させない。
+   */
+  function syncViewportHeight() {
+    const vv = window.visualViewport;
+    if (vv && typeof vv.scale === "number" && vv.scale > 1.01) return;
+    const rawH = vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : window.innerHeight;
+    const rounded = Math.round(rawH);
+    if (rounded <= 0 || rounded === lastViewportH) return;
+    lastViewportH = rounded;
+    document.documentElement.style.setProperty("--app-vh", rounded + "px");
+  }
+
+  /**
+   * 連続するリサイズ／ツールバー伸縮イベントを rAF へまとめてビューポート高を更新する。
+   */
+  function scheduleViewportSync() {
+    if (viewportRafId !== null) return;
+    viewportRafId = window.requestAnimationFrame(function () {
+      viewportRafId = null;
+      syncViewportHeight();
+    });
+  }
 
   /**
    * 閉じたハードカバー表紙 DOM を生成する。
@@ -269,7 +300,7 @@
       return;
     }
 
-    // 単ページモード（表紙の開閉は硬質ボード蝶番、本文同士のみ紙カール）
+    // 単ページモード（表紙・本文とも純 GPU スライド＋ライブ DOM 再利用でちらつき防止）
     if (isSingleMode) {
       if (prevPos === 0 && nextPos > 0) {
         flipCtrl.playSingleCoverDoor("open", nextPos, shouldHash);
@@ -279,12 +310,10 @@
         flipCtrl.playSingleCoverDoor("close", 0, shouldHash);
         return;
       }
-      const oldClone = spreadEl.children[0].cloneNode(true);
-      currentPos = nextPos;
-      mountSpread(currentPos);
-      syncChrome();
-      if (shouldHash) syncHash(currentPos);
-      flipCtrl.playSingleCurl(dir, oldClone, currentPos);
+      const livePage = spreadEl.children[0] || null;
+      const liveScroll = livePage ? livePage.querySelector(".page-scroll") : null;
+      const savedScrollTop = liveScroll ? liveScroll.scrollTop : 0;
+      flipCtrl.playSingleCurl(dir, livePage, savedScrollTop, nextPos, shouldHash);
       return;
     }
 
@@ -493,6 +522,7 @@
   }, { passive: true });
 
   window.addEventListener("resize", function () {
+    scheduleViewportSync();
     const nextSingle = window.innerWidth <= SINGLE_MODE_MAX_W;
     if (nextSingle !== isSingleMode) {
       isSingleMode = nextSingle;
@@ -503,11 +533,19 @@
     }
   });
 
+  window.addEventListener("orientationchange", scheduleViewportSync);
+  window.addEventListener("pageshow", scheduleViewportSync);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", scheduleViewportSync);
+    window.visualViewport.addEventListener("scroll", scheduleViewportSync);
+  }
+
   window.addEventListener("hashchange", function () {
     goToId(window.location.hash, false);
   });
 
   // 初期表示（ハッシュ未指定時は閉じた表紙）
+  syncViewportHeight();
   if (window.location.hash) {
     goToId(window.location.hash, false);
   } else {

@@ -26,6 +26,12 @@
   /** 3D 蝶番ハードカバー開閉アニメーション時間 (ms)。 */
   const COVER_ANIM_MS = 620;
 
+  /** 単ページ（モバイル）向け GPU スライドめくりアニメーション時間 (ms)。 */
+  const SINGLE_TURN_MS = 320;
+
+  /** 単ページ（モバイル）向けハードカバー開閉アニメーション時間 (ms)。 */
+  const SINGLE_COVER_MS = 360;
+
   /** カールの初期斜め角（ラジアン・約 41 度）。 */
   const CURL_MAX_ANGLE_RAD = 0.72;
 
@@ -209,7 +215,7 @@
     const b = el("button", "copy-btn");
     b.type = "button";
     b.setAttribute("data-copy", copyVal);
-    b.appendChild(el("span", "", label));
+    b.appendChild(el("span", "copy-label", label));
     b.appendChild(el("span", "hint", "コピー"));
     return b;
   }
@@ -289,6 +295,8 @@
     SINGLE_MODE_MAX_W: SINGLE_MODE_MAX_W,
     CURL_DURATION_MS: CURL_DURATION_MS,
     COVER_ANIM_MS: COVER_ANIM_MS,
+    SINGLE_TURN_MS: SINGLE_TURN_MS,
+    SINGLE_COVER_MS: SINGLE_COVER_MS,
     CURL_MAX_ANGLE_RAD: CURL_MAX_ANGLE_RAD,
     TOAST_MS: TOAST_MS,
     SWIPE_MIN_X: SWIPE_MIN_X,

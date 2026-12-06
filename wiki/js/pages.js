@@ -586,7 +586,7 @@
         frag.appendChild(edgeFill);
 
         frag.appendChild(el("h2", "p-h2", "その他の画面が出た場合"));
-        const tbl = el("table", "p-table");
+        const tbl = el("table", "p-table is-stack-mobile");
         const tbody = el("tbody");
         const rows = [
           ["Windows SmartScreen", "初回起動の青い画面で **「詳細情報」→「実行」**（次回以降は出ません）"],
@@ -637,7 +637,7 @@
 
         frag.appendChild(el("h2", "p-h2", "PC 内に作られるファイル"));
         frag.appendChild(rp("レジストリは使いません。不要になったら `.exe` と以下を消すだけで元通りです。"));
-        const tbl = el("table", "p-table");
+        const tbl = el("table", "p-table is-stack-mobile");
         const tbody = el("tbody");
         const files = [
           ["`./launcher_config.json`", "ランチャーの設定（パス・ポート・ON/OFF）"],
@@ -674,7 +674,7 @@
         frag.appendChild(el("h1", "p-h1", "発生するすべての通信先"));
         frag.appendChild(rp("実際のプログラムコード上で使用する通信先は、以下の 5 種類だけです。広告サーバーや謎の第三者サーバーへの通信はありません。", "p-lead"));
 
-        const tbl = el("table", "p-table");
+        const tbl = el("table", "p-table is-stack-mobile is-net-table");
         const thead = el("thead");
         const htr = el("tr");
         htr.appendChild(el("th", "", "通信先"));
@@ -1009,7 +1009,7 @@
         frag.appendChild(wrap);
 
         frag.appendChild(el("h2", "p-h2", "調整できる主な試合ルール"));
-        const tbl = el("table", "p-table");
+        const tbl = el("table", "p-table is-stack-mobile");
         const tbody = el("tbody");
         const specs = [
           ["最大人数 ／ 傀儡人数", "`1〜8` 人 ／ `0〜8` 人（既定 `8` / `2`）"],
@@ -1048,7 +1048,7 @@
         frag.appendChild(el("h1", "p-h1", "F10 コマンド早見表"));
         frag.appendChild(rp("ゲーム内で [[F10]]（推奨）または [[~]] を押して入力します。ボタンをクリックするとコピーできます。", "p-lead"));
 
-        const tbl = el("table", "p-table");
+        const tbl = el("table", "p-table is-stack-mobile is-cmd-table");
         const thead = el("thead");
         const htr = el("tr");
         htr.appendChild(el("th", "", "コマンド"));
@@ -1127,8 +1127,9 @@
         const collab = el("p");
         collab.style.fontSize = "0.84rem";
         collab.appendChild(document.createTextNode("オリジナル品の協力者："));
-        collab.appendChild(extLink("https://x.com/0achad0", "ひなもん"));
-        collab.appendChild(document.createTextNode(" ・ とまとざうるす"));
+        collab.appendChild(extLink("https://x.com/0achad0", "ひなもん", "colophon-nowrap"));
+        collab.appendChild(document.createTextNode(" ・ "));
+        collab.appendChild(el("span", "colophon-nowrap", "とまとざうるす"));
         box.appendChild(collab);
 
         box.appendChild(el("div", "colophon-rule"));
@@ -1227,7 +1228,11 @@
     div.appendChild(bottom);
 
     const meta = el("div", "cover-meta");
-    meta.textContent = "Windows 64-bit (Steam版) ・ 全 " + pageCount + " ページ ・ 「本を開く」または → キーで開く";
+    meta.appendChild(el("span", "cover-meta-seg", "Windows 64-bit (Steam版)"));
+    meta.appendChild(el("span", "cover-meta-sep", " ・ "));
+    meta.appendChild(el("span", "cover-meta-seg", "全 " + pageCount + " ページ"));
+    meta.appendChild(el("span", "cover-meta-sep is-hide-sm", " ・ "));
+    meta.appendChild(el("span", "cover-meta-seg is-hint", "「本を開く」または → キーで開く"));
     div.appendChild(meta);
     return div;
   }
