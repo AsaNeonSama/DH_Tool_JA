@@ -1,0 +1,187 @@
+/* =====================================================================
+   10. レスポンシブ（タブレット・スマホは単ページ羊皮紙めくり）
+   ===================================================================== */
+@media (max-width: 1020px) {
+  .book-rig,
+  .book-rig.is-closed {
+    width: min(620px, 100%);
+    transform: none !important;
+    transform-style: flat !important;
+  }
+
+  .board-left,
+  .fore-stack-left,
+  .bottom-edge-left,
+  .bottom-edge-right,
+  .under-sheet-left,
+  .spine-crease,
+  .ribbon,
+  .cover-door,
+  .key-hint {
+    display: none !important;
+  }
+
+  .board-right {
+    left: 0;
+    width: 100%;
+    border-left: 1px solid rgba(202, 169, 107, 0.26);
+    border-radius: 6px;
+  }
+
+  .spine-binding,
+  .book-rig.is-closed .spine-binding {
+    left: 0;
+    transform: none;
+    width: 16px;
+    z-index: 12;
+    border-radius: 6px 0 0 6px;
+  }
+
+  .spread-wrap {
+    top: 7px;
+    bottom: 7px;
+    left: 14px;
+    right: 16px;
+  }
+
+  .under-sheet-right {
+    left: 0;
+    width: 100%;
+    opacity: 1 !important;
+  }
+
+  .book-rig.is-closed .under-sheet-right {
+    opacity: 0 !important;
+  }
+
+  .spread {
+    grid-template-columns: 1fr;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+
+  .fore-stack-right,
+  .book-rig.is-closed .fore-stack-right,
+  .book-rig.is-closed:not(.is-closing) .fore-stack-right {
+    left: calc(100% - 16px);
+    top: 7px;
+    bottom: 7px;
+    width: 10px;
+  }
+
+  .fore-stack-right .fan-step {
+    display: none;
+  }
+
+  .page-left .page-scroll,
+  .page-right .page-scroll {
+    padding: 14px 22px 10px;
+  }
+
+  .page-running,
+  .page-folio {
+    margin: 0 18px;
+  }
+
+  .folio-corner-btn.is-left { left: 48px; }
+  .folio-corner-btn.is-right { right: 48px; }
+
+  .corner-peel {
+    width: 72px;
+    height: 72px;
+  }
+
+  .corner-peel-next:hover::before,
+  .corner-peel-next:hover::after,
+  .corner-peel-prev:hover::before,
+  .corner-peel-prev:hover::after {
+    width: 56px;
+    height: 56px;
+  }
+}
+
+/* 小画面（章タブが切れ始める幅以下）は上部目次を省略してすっきり表示 */
+@media (max-width: 860px) {
+  .chapter-tabs {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .top-bar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .stage {
+    padding: 6px 6px;
+  }
+
+  .spine-binding,
+  .book-rig.is-closed .spine-binding {
+    width: 12px;
+  }
+
+  .spread-wrap {
+    top: 5px;
+    bottom: 5px;
+    left: 10px;
+    right: 11px;
+  }
+
+  .fore-stack-right,
+  .book-rig.is-closed .fore-stack-right,
+  .book-rig.is-closed:not(.is-closing) .fore-stack-right {
+    left: calc(100% - 11px);
+    top: 5px;
+    bottom: 5px;
+    width: 7px;
+  }
+
+  .page-left .page-scroll,
+  .page-right .page-scroll {
+    padding: 13px 16px 9px;
+    font-size: 0.84rem;
+  }
+
+  .pak-item,
+  .tiers {
+    grid-template-columns: 1fr;
+  }
+
+  .entry-file {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .cover-btn-primary,
+  .cover-btn-ghost {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 124px;
+  }
+
+  .nav-btn {
+    min-width: 84px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+  }
+
+  .progress-wrap {
+    min-width: 100px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-rig,
+  .cover-door,
+  .board-left,
+  .spine-binding,
+  .fore-stack,
+  .bottom-edge,
+  .ribbon,
+  .corner-peel::before,
+  .corner-peel::after {
+    transition: none !important;
+  }
+}

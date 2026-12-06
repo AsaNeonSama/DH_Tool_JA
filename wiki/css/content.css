@@ -1,0 +1,699 @@
+/* =====================================================================
+   7. 羊皮紙ページ内のコンテンツスタイル
+   ===================================================================== */
+.page a {
+  color: var(--brass-ink);
+  text-decoration: underline;
+  text-decoration-color: rgba(114, 77, 26, 0.42);
+  text-underline-offset: 3px;
+}
+
+.page a:hover {
+  color: #4a310e;
+  text-decoration-color: #4a310e;
+}
+
+.page strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.page p {
+  margin: 0 0 10px;
+}
+
+.page p:last-child {
+  margin-bottom: 0;
+}
+
+.page ul,
+.page ol {
+  margin: 0 0 12px;
+  padding-left: 1.3em;
+}
+
+.page li + li {
+  margin-top: 5px;
+}
+
+.page code {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  padding: 0.09em 0.36em;
+  background: rgba(62, 42, 18, 0.11);
+  border: 1px solid rgba(62, 42, 18, 0.2);
+  border-radius: 2px;
+  color: #36210c;
+  word-break: break-word;
+}
+
+.page kbd {
+  font-family: var(--font-mono);
+  font-size: 0.81em;
+  padding: 0.07em 0.4em;
+  background: #f2e8d2;
+  border: 1px solid rgba(58, 39, 18, 0.38);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  color: var(--ink);
+}
+
+.p-kicker {
+  display: block;
+  font-family: var(--font-serif-en);
+  font-style: italic;
+  font-size: 0.81rem;
+  letter-spacing: 0.12em;
+  color: var(--brass-ink);
+  margin-bottom: 3px;
+}
+
+.p-h1 {
+  margin: 0 0 clamp(8px, calc(9px + (100vh - 900px) * 0.025), 14px);
+  padding-bottom: clamp(6px, 0.85vh, 10px);
+  border-bottom: 1px solid var(--ink-rule-strong);
+  font-family: var(--font-serif-jp);
+  font-size: clamp(1.3rem, calc(1.3rem + (100vh - 900px) * 0.017), 1.5rem);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.32;
+  color: var(--ink);
+}
+
+.p-h2 {
+  margin: clamp(10px, calc(12px + (100vh - 900px) * 0.035), 20px) 0 clamp(5px, 0.7vh, 9px);
+  font-family: var(--font-serif-jp);
+  font-size: clamp(0.98rem, calc(0.98rem + (100vh - 900px) * 0.01), 1.09rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.p-lead {
+  font-size: clamp(0.82rem, calc(0.82rem + (100vh - 900px) * 0.008), 0.91rem);
+  color: var(--ink-muted);
+  line-height: 1.64;
+  margin-bottom: clamp(9px, calc(10px + (100vh - 900px) * 0.03), 16px);
+}
+
+.step-badge {
+  font-family: var(--font-serif-en);
+  font-size: 0.88rem;
+  letter-spacing: 0.12em;
+  color: var(--brass-ink);
+  display: block;
+  margin-bottom: 2px;
+}
+
+/* 目次（ドットリーダー付き・画面高に合わせてゆとりを自動配分） */
+.toc-book-group {
+  margin-bottom: clamp(6px, calc(8px + (100vh - 900px) * 0.04), 18px);
+}
+
+.toc-book-chap {
+  font-family: var(--font-serif-jp);
+  font-size: clamp(0.84rem, calc(0.84rem + (100vh - 900px) * 0.009), 0.94rem);
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: clamp(2px, 0.4vh, 5px);
+}
+
+.toc-book-row {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  padding: clamp(2px, calc(2.5px + (100vh - 900px) * 0.015), 5.5px) 6px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  font-size: clamp(0.785rem, calc(0.785rem + (100vh - 900px) * 0.0085), 0.885rem);
+  line-height: 1.44;
+  color: var(--ink-body);
+  border-radius: 2px;
+  transition: background 0.14s, color 0.14s;
+}
+
+.toc-book-row:hover {
+  background: rgba(114, 77, 26, 0.13);
+  color: var(--ink);
+}
+
+.toc-book-dots {
+  flex: 1;
+  margin: 0 8px;
+  border-bottom: 1px dotted rgba(68, 48, 22, 0.4);
+  transform: translateY(-3px);
+  min-width: 16px;
+}
+
+.toc-book-pg {
+  font-family: var(--font-serif-en);
+  font-size: 0.79rem;
+  color: var(--brass-ink);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.toc-ext-links {
+  margin-top: auto;
+  padding-top: clamp(9px, 1.3vh, 14px);
+  border-top: 1px solid var(--ink-rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: clamp(0.76rem, 0.9vh, 0.83rem);
+}
+
+/* 囲み・注記 */
+.p-box {
+  padding: clamp(8px, calc(10px + (100vh - 900px) * 0.035), 17px) clamp(13px, 1.4vw, 18px);
+  margin: clamp(6px, calc(7px + (100vh - 900px) * 0.025), 12px) 0;
+  background: var(--paper-tint);
+  border: 1px solid var(--ink-rule);
+  border-radius: 2px;
+  font-size: clamp(0.81rem, calc(0.81rem + (100vh - 900px) * 0.008), 0.9rem);
+  line-height: 1.58;
+}
+
+.p-box + .p-box {
+  margin-top: clamp(6px, calc(8px + (100vh - 900px) * 0.028), 13px);
+}
+
+.p-box-label {
+  display: inline-block;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--brass-ink);
+  letter-spacing: 0.05em;
+  margin-bottom: 2px;
+}
+
+.p-box h3 {
+  margin: 0 0 2px;
+  font-family: var(--font-serif-jp);
+  font-size: 0.96rem;
+  color: var(--ink);
+}
+
+.p-box .mono {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.p-box ul {
+  margin: 0;
+  padding-left: 1.25em;
+}
+
+.p-box li + li {
+  margin-top: 3px;
+}
+
+.p-note {
+  margin: 9px 0;
+  padding: 8px 12px;
+  border-left: 2.5px solid var(--brass-ink);
+  background: rgba(114, 77, 26, 0.085);
+  font-size: 0.8rem;
+  line-height: 1.56;
+}
+
+.p-note.is-danger {
+  border-left-color: var(--crimson);
+  background: var(--crimson-bg);
+}
+
+.p-note.is-ok {
+  border-left-color: var(--pine);
+  background: var(--pine-bg);
+}
+
+.p-note-title {
+  display: block;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+
+.p-note.is-danger .p-note-title { color: #671a1a; }
+.p-note.is-ok .p-note-title { color: #1b4631; }
+
+/* 貼り込み図版（画像実幅にフィットさせて余計な黒帯を省き、拡大アイコンを右下に明示） */
+.plate {
+  margin: clamp(5px, 0.8vh, 10px) 0 clamp(3px, 0.45vh, 6px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.plate-btn {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  background: #1c1610;
+  border: 1px solid rgba(36, 24, 12, 0.52);
+  border-radius: 2px;
+  box-shadow: 0 4px 14px rgba(42, 26, 10, 0.28);
+  cursor: zoom-in;
+  transition: transform 0.18s, box-shadow 0.18s;
+}
+
+.plate-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(42, 26, 10, 0.36);
+}
+
+.plate-btn:hover .zoom-badge,
+.pak-thumb:hover .zoom-badge {
+  opacity: 1;
+  border-color: var(--brass-hover);
+  background: rgba(14, 18, 24, 0.94);
+  transform: scale(1.04);
+}
+
+.zoom-badge {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 6px;
+  background: rgba(12, 16, 22, 0.82);
+  border: 1px solid rgba(202, 169, 107, 0.62);
+  border-radius: 3px;
+  color: #f0e7d6;
+  font-family: var(--font-sans);
+  font-size: 0.67rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0.9;
+  transition: opacity 0.16s, border-color 0.16s, background 0.16s, transform 0.16s;
+}
+
+.zoom-badge svg {
+  width: 13px;
+  height: 13px;
+  color: var(--brass-hover);
+  flex-shrink: 0;
+}
+
+.zoom-badge.is-icon-only {
+  right: 6px;
+  bottom: 6px;
+  padding: 4px;
+}
+
+.plate.is-ok .plate-btn {
+  border-color: var(--pine);
+  background: #1c3829;
+}
+
+.plate.is-ng .plate-btn {
+  border-color: var(--crimson);
+  background: #471a1a;
+}
+
+.plate-btn img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: clamp(300px, calc(380px + (100vh - 900px) * 0.65), 540px);
+  object-fit: contain;
+  background: #141414;
+}
+
+/* 単体図版（配置例など）：左右の高さを揃えつつ最大限大きく表示 */
+.plate.is-hero {
+  margin: auto 0;
+}
+
+.plate.is-hero .plate-btn img {
+  max-height: clamp(320px, calc(410px + (100vh - 900px) * 0.72), 560px);
+}
+
+/* 中型図版（テキスト＋1枚スクリーンショット：Step02 / Google Drive） */
+.plate.is-medium .plate-btn img {
+  max-height: clamp(195px, calc(230px + (100vh - 900px) * 0.39), 360px);
+}
+
+/* 2枚比較図版（OK / NG 構成） */
+.plate.is-pair .plate-btn img {
+  max-height: clamp(150px, calc(177px + (100vh - 900px) * 0.34), 290px);
+}
+
+/* 2枚図版＋下部テーブル（Edge 2手順）：900px / 1080px とも 0 溢れで最大化 */
+.plate.is-compact .plate-btn img {
+  max-height: clamp(124px, calc(146px + (100vh - 900px) * 0.31), 248px);
+}
+
+.plate figcaption {
+  margin-top: 5px;
+  width: 100%;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+
+.ok-label { color: var(--pine); font-weight: 700; }
+.ng-label { color: var(--crimson); font-weight: 700; }
+
+/* ジャンプ・コピーボタン */
+.jump-link {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--brass-ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: rgba(114, 77, 26, 0.45);
+  text-underline-offset: 3px;
+}
+
+.jump-link:hover {
+  color: #462e0c;
+}
+
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 9px 0 11px;
+}
+
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.77rem;
+  color: var(--ink);
+  background: #f0e5ce;
+  border: 1px solid rgba(58, 39, 18, 0.34);
+  border-radius: 2px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.copy-btn:hover {
+  border-color: var(--brass-ink);
+  background: #f7efde;
+}
+
+.copy-btn .hint {
+  font-family: var(--font-sans);
+  font-size: 0.67rem;
+  color: var(--ink-muted);
+}
+
+/* 台帳テーブル */
+table.p-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.79rem;
+  line-height: 1.56;
+  margin: 8px 0 11px;
+}
+
+table.p-table th {
+  text-align: left;
+  padding: 6px 10px 6px 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--ink-rule-strong);
+  white-space: nowrap;
+}
+
+table.p-table td {
+  padding: clamp(6px, calc(6.5px + (100vh - 900px) * 0.025), 11px) 10px clamp(6px, calc(6.5px + (100vh - 900px) * 0.025), 11px) 0;
+  border-bottom: 1px solid var(--ink-rule);
+  vertical-align: top;
+}
+
+table.p-table td:last-child,
+table.p-table th:last-child {
+  padding-right: 0;
+}
+
+/* カタログ項目（catalog.js から自動描画・全ページ統一の自然な余白リズム） */
+.entry {
+  padding: clamp(7.5px, calc(8.5px + (100vh - 900px) * 0.036), 16px) 6px;
+  border-bottom: 1px solid var(--ink-rule);
+}
+
+.entry.is-spell {
+  padding: clamp(10px, calc(12px + (100vh - 900px) * 0.055), 22px) 6px;
+}
+
+.entry.is-compact-mod {
+  padding: clamp(6.5px, calc(7.5px + (100vh - 900px) * 0.032), 14px) 6px;
+}
+
+.entry:first-child {
+  border-top: 1px solid var(--ink-rule);
+}
+
+.entry-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 3px;
+}
+
+.entry-num {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--brass-ink);
+  min-width: 22px;
+}
+
+.entry-title {
+  margin: 0;
+  font-family: var(--font-serif-jp);
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.entry-tag {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border: 1px solid var(--ink-rule);
+  border-radius: 2px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.entry-tag.is-on {
+  color: var(--pine);
+  border-color: var(--pine-line);
+  background: var(--pine-bg);
+}
+
+.entry-tag.is-accent {
+  color: #54370c;
+  border-color: var(--ink-rule-strong);
+  background: rgba(186, 146, 78, 0.24);
+}
+
+.entry-tag.is-danger {
+  color: var(--crimson);
+  border-color: var(--crimson-line);
+  background: var(--crimson-bg);
+}
+
+.entry-file {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  color: var(--ink-faint);
+}
+
+.entry p {
+  font-size: clamp(0.795rem, calc(0.795rem + (100vh - 900px) * 0.007), 0.875rem);
+  line-height: 1.58;
+  margin: 0;
+}
+
+.entry-sub {
+  margin-top: 4px !important;
+  font-size: 0.735rem !important;
+  color: var(--ink-muted);
+}
+
+.tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 5px;
+  padding: 5px 8px;
+  background: rgba(62, 42, 18, 0.07);
+  border: 1px solid var(--ink-rule);
+  border-radius: 2px;
+  font-size: 0.725rem;
+  line-height: 1.38;
+}
+
+.tiers span {
+  display: block;
+  font-size: 0.65rem;
+  color: var(--ink-muted);
+}
+
+.tiers strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* PAK MOD カード（大画面ではプレビューサムネも大きく表示） */
+.pak-item {
+  display: grid;
+  grid-template-columns: clamp(180px, 15.8vw, 256px) minmax(0, 1fr);
+  gap: clamp(14px, 1.4vw, 20px);
+  align-items: center;
+  padding: clamp(12px, calc(14px + (100vh - 900px) * 0.05), 26px) 4px;
+  border-bottom: 1px solid var(--ink-rule);
+}
+
+.pak-item:first-child {
+  border-top: 1px solid var(--ink-rule);
+}
+
+.pak-item.no-thumb {
+  grid-template-columns: 1fr;
+}
+
+.pak-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 2px;
+  background: #1c1610;
+  border: 1px solid rgba(36, 24, 12, 0.45);
+  border-radius: 2px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.pak-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pak-item p {
+  font-size: clamp(0.79rem, calc(0.79rem + (100vh - 900px) * 0.0075), 0.88rem);
+  line-height: 1.64;
+  margin-top: 5px;
+}
+
+/* 奥付・余白ページ */
+.colophon {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 12px 16px;
+}
+
+.colophon svg {
+  width: 34px;
+  height: 34px;
+  color: var(--brass-ink);
+  margin-bottom: 14px;
+  opacity: 0.85;
+}
+
+.colophon-title {
+  font-family: var(--font-serif-en);
+  font-size: 1.38rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  margin: 0 0 4px;
+}
+
+.colophon-ver {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  margin-bottom: 20px;
+}
+
+.colophon-rule {
+  width: 84px;
+  height: 1px;
+  background: var(--ink-rule-strong);
+  margin: 16px auto;
+}
+
+.colophon-note {
+  max-width: 500px;
+  text-align: left;
+  text-indent: 1em;
+  font-size: 0.77rem;
+  line-height: 1.82;
+  color: var(--ink-muted);
+  margin: 0 auto 12px !important;
+}
+
+.colophon-rights {
+  max-width: 500px;
+  font-size: 0.72rem;
+  color: var(--ink-faint);
+  margin: 2px auto 0 !important;
+}
+
+.colophon-btn {
+  margin-top: 22px;
+  padding: 8px 20px;
+  background: transparent;
+  border: 1px solid var(--ink-rule-strong);
+  border-radius: 2px;
+  font-family: var(--font-serif-jp);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.colophon-btn:hover {
+  background: rgba(114, 77, 26, 0.14);
+}
+
+.lined-memo {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  color: var(--ink-faint);
+  font-family: var(--font-serif-en);
+  font-style: italic;
+  font-size: 0.88rem;
+  letter-spacing: 0.14em;
+  background: repeating-linear-gradient(
+    180deg,
+    transparent 0px,
+    transparent 31px,
+    rgba(58, 39, 18, 0.08) 31px,
+    rgba(58, 39, 18, 0.08) 32px
+  );
+}

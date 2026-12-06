@@ -1,0 +1,568 @@
+/* =====================================================================
+   4. ブックステージ ＆ 固定幅 3D ブックリグ（開閉リフロー・拡縮ゼロ）
+   ===================================================================== */
+.stage {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(5px, 0.7vh, 10px) clamp(10px, 1.4vw, 24px) clamp(18px, 2.2vh, 24px);
+  perspective: 2800px;
+  perspective-origin: 50% 48%;
+  overflow: hidden;
+}
+
+.book-rig {
+  position: relative;
+  width: min(1760px, 100%);
+  height: min(1060px, 100%);
+  transform: translateX(0);
+  transition: none;
+  will-change: transform;
+}
+
+/* 閉じた状態：幅は一切変えず GPU 平行移動のみで中央に配置 */
+.book-rig.is-closed {
+  transform: translateX(calc(-25% + 14px));
+}
+
+/* 3D 蝶番アニメーション中のみトランジションと preserve-3d を有効化（リサイズ時のズレ・遅延ゼロ） */
+.book-rig.is-opening,
+.book-rig.is-closing {
+  transform-style: preserve-3d;
+  transition: transform var(--cover-anim-ms) var(--cover-ease);
+}
+
+.book-rig.is-closing-prep {
+  transform-style: preserve-3d;
+}
+
+.book-rig.is-closing-prep,
+.book-rig.is-closing-prep .cover-door,
+.book-rig.is-closing-prep .board-left,
+.book-rig.is-closing-prep .fore-stack-left,
+.book-rig.is-closing-prep .bottom-edge-left,
+.book-rig.is-closing-prep .spine-binding {
+  transition: none !important;
+}
+
+/* 左右の革装ハードカバーボード（シボ革テクスチャ付き） */
+.board {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' seed='11'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23l)' opacity='0.14'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse 90% 60% at 50% 0%, rgba(255, 224, 176, 0.06), transparent 65%),
+    linear-gradient(180deg, var(--leather-hi) 0%, var(--leather) 24%, var(--leather-lo) 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%;
+  border: 1px solid rgba(202, 169, 107, 0.26);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.board::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid rgba(202, 169, 107, 0.14);
+  pointer-events: none;
+}
+
+.board-left {
+  left: 0;
+  border-right: 0;
+  border-radius: 6px 0 0 6px;
+  box-shadow:
+    -10px 28px 66px rgba(0, 0, 0, 0.78),
+    0 12px 28px rgba(0, 0, 0, 0.62),
+    inset 1px 1px 0 rgba(255, 236, 200, 0.08);
+  opacity: 1;
+  transition: opacity 240ms ease;
+}
+
+.board-left::after {
+  border-right: 0;
+  border-radius: 3px 0 0 3px;
+}
+
+.board-right {
+  left: 50%;
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  box-shadow:
+    14px 30px 72px rgba(0, 0, 0, 0.84),
+    0 12px 28px rgba(0, 0, 0, 0.64),
+    inset -1px 1px 0 rgba(255, 236, 200, 0.08);
+}
+
+.board-right::after {
+  border-left: 0;
+  border-radius: 0 3px 3px 0;
+}
+
+.book-rig.is-closed .board-left {
+  opacity: 0;
+}
+
+.book-rig.is-opening .board-left {
+  transition: opacity 260ms ease 290ms;
+}
+
+.book-rig.is-closing .board-left {
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+/* 中央革背表紙（left: 50% 固定でウィンドウ幅変化時の横ズレを完全防止） */
+.spine-binding {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 30px;
+  transform: translateX(-15px);
+  z-index: 3;
+  border-radius: 4px;
+  pointer-events: none;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' seed='5'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23s)' opacity='0.18'/%3E%3C/svg%3E"),
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      transparent 16.5%,
+      rgba(202, 169, 107, 0.34) 17.2%,
+      rgba(0, 0, 0, 0.56) 18.8%,
+      transparent 19.8%,
+      transparent 48.3%,
+      rgba(202, 169, 107, 0.34) 49%,
+      rgba(0, 0, 0, 0.56) 50.6%,
+      transparent 51.6%,
+      transparent 79.3%,
+      rgba(202, 169, 107, 0.34) 80%,
+      rgba(0, 0, 0, 0.56) 81.6%,
+      transparent 82.6%,
+      transparent 100%
+    ),
+    linear-gradient(
+      90deg,
+      #0c0806 0%,
+      #2a1e16 26%,
+      #3a2a1f 46%,
+      #221912 76%,
+      #0c0806 94%,
+      #070503 100%
+    );
+  background-size: 120px 120px, 100% 100%, 100% 100%;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 232, 194, 0.1),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.7);
+  transition: none;
+}
+
+.book-rig.is-opening .spine-binding,
+.book-rig.is-closing .spine-binding {
+  transition:
+    transform var(--cover-anim-ms) var(--cover-ease),
+    border-radius var(--cover-anim-ms) var(--cover-ease),
+    box-shadow var(--cover-anim-ms) var(--cover-ease);
+}
+
+.book-rig.is-closed .spine-binding {
+  transform: translateX(-28px);
+  border-radius: 10px 2px 2px 10px;
+  box-shadow:
+    -6px 18px 34px rgba(0, 0, 0, 0.56),
+    inset -2px 0 6px rgba(0, 0, 0, 0.75),
+    inset 2px 0 3px rgba(255, 228, 184, 0.08);
+}
+
+.book-rig.is-closed:not(.is-opening):not(.is-closing) .spine-binding {
+  z-index: 30;
+}
+
+/* 暗紅の布製しおりリボン（背表紙上部から下端をはみ出して垂れるグログラン織） */
+.ribbon {
+  position: absolute;
+  top: -2px;
+  bottom: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 10px;
+  background-color: #6d1b1b;
+  background-image:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 226, 214, 0.09) 0px,
+      rgba(255, 226, 214, 0.09) 1px,
+      rgba(20, 4, 4, 0.15) 1px,
+      rgba(20, 4, 4, 0.15) 2.2px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1 0.35' numOctaves='2' seed='9'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='64' height='64' filter='url(%23r)' opacity='0.22'/%3E%3C/svg%3E"),
+    linear-gradient(
+      90deg,
+      #3b0d0d 0%,
+      rgba(222, 174, 152, 0.28) 10%,
+      #772020 26%,
+      #962b2b 50%,
+      #721e1e 74%,
+      rgba(222, 174, 152, 0.22) 90%,
+      #340b0b 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(0, 0, 0, 0.34) 0%,
+      rgba(0, 0, 0, 0.05) 5%,
+      rgba(255, 228, 212, 0.06) 50%,
+      rgba(0, 0, 0, 0.24) 94%,
+      rgba(0, 0, 0, 0.06) 100%
+    );
+  background-size: 100% 2.2px, 64px 64px, 100% 100%, 100% 100%;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 8px), 0 100%);
+  filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.62));
+  z-index: 14;
+  pointer-events: none;
+  opacity: 0.94;
+  transition: opacity 220ms ease 260ms;
+}
+
+.book-rig.is-closed .ribbon,
+.book-rig.is-opening .ribbon,
+.book-rig.is-closing .ribbon,
+.book-rig.is-curling .ribbon {
+  opacity: 0;
+  transition: opacity 110ms ease;
+}
+
+/* 開いた本文エリア（常時 2 ページ固定寸法） */
+.paper-zone {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  transform: translateZ(0);
+}
+
+/* ==================== 立体小口・段差ファン（めくり済み／未読の厚み） ==================== */
+.fore-stack {
+  position: absolute;
+  top: 11px;
+  bottom: 18px;
+  pointer-events: none;
+  z-index: 5;
+  overflow: visible;
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.fore-stack-left {
+  right: calc(100% - var(--stack-gutter));
+  width: var(--stack-left);
+  border-radius: 4px 0 0 4px;
+  background:
+    linear-gradient(180deg, rgba(64, 42, 18, 0.36) 0%, rgba(255, 244, 218, 0.08) 12%, transparent 50%, rgba(56, 36, 14, 0.16) 86%, rgba(36, 22, 8, 0.48) 100%),
+    linear-gradient(90deg, #8b734e 0%, #b59e77 26%, #cfb992 68%, #9f865e 100%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(240, 226, 194, 0.55) 0px,
+      rgba(240, 226, 194, 0.55) 1px,
+      rgba(74, 48, 20, 0.42) 1px,
+      rgba(74, 48, 20, 0.42) 2.2px
+    );
+  background-blend-mode: normal, multiply, normal;
+  box-shadow:
+    -5px 8px 14px rgba(0, 0, 0, 0.55),
+    inset -4px 0 8px rgba(48, 30, 12, 0.45),
+    inset 1px 0 2px rgba(255, 245, 224, 0.25);
+}
+
+.fore-stack-right {
+  left: calc(100% - var(--stack-gutter));
+  width: var(--stack-right);
+  border-radius: 0 4px 4px 0;
+  background:
+    linear-gradient(180deg, rgba(64, 42, 18, 0.36) 0%, rgba(255, 244, 218, 0.08) 12%, transparent 50%, rgba(56, 36, 14, 0.16) 86%, rgba(36, 22, 8, 0.48) 100%),
+    linear-gradient(90deg, #9f865e 0%, #cfb992 32%, #b59e77 74%, #876e49 100%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(240, 226, 194, 0.55) 0px,
+      rgba(240, 226, 194, 0.55) 1px,
+      rgba(74, 48, 20, 0.42) 1px,
+      rgba(74, 48, 20, 0.42) 2.2px
+    );
+  background-blend-mode: normal, multiply, normal;
+  box-shadow:
+    5px 8px 14px rgba(0, 0, 0, 0.58),
+    inset 4px 0 8px rgba(48, 30, 12, 0.45),
+    inset -1px 0 2px rgba(255, 245, 224, 0.22);
+}
+
+/* ページ束の段差ステップ（何枚もふわっと重なって開いている立体感） */
+.fan-step {
+  position: absolute;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      #d8c59f 0px,
+      #d8c59f 1.2px,
+      #9d845c 1.2px,
+      #9d845c 2.4px
+    );
+  pointer-events: none;
+}
+
+.fan-l1 {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 34%;
+  border-radius: 2px 0 0 2px;
+  box-shadow: -2px 0 4px rgba(34, 20, 6, 0.38);
+  filter: brightness(1.06);
+}
+
+.fan-l2 {
+  top: 2px;
+  bottom: -2px;
+  right: 0;
+  width: 68%;
+  border-radius: 3px 0 0 3px;
+  box-shadow: -2px 2px 5px rgba(30, 18, 6, 0.42);
+  filter: brightness(0.95);
+}
+
+.fan-l3 {
+  top: 4px;
+  bottom: -4px;
+  right: 0;
+  width: 100%;
+  border-radius: 4px 0 0 4px;
+  box-shadow: -4px 4px 9px rgba(0, 0, 0, 0.52);
+  filter: brightness(0.84);
+}
+
+.fan-r1 {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  border-radius: 0 2px 2px 0;
+  box-shadow: 2px 0 4px rgba(34, 20, 6, 0.38);
+  filter: brightness(1.06);
+}
+
+.fan-r2 {
+  top: 2px;
+  bottom: -2px;
+  left: 0;
+  width: 68%;
+  border-radius: 0 3px 3px 0;
+  box-shadow: 2px 2px 5px rgba(30, 18, 6, 0.42);
+  filter: brightness(0.95);
+}
+
+.fan-r3 {
+  top: 4px;
+  bottom: -4px;
+  left: 0;
+  width: 100%;
+  border-radius: 0 4px 4px 0;
+  box-shadow: 4px 4px 9px rgba(0, 0, 0, 0.52);
+  filter: brightness(0.84);
+}
+
+.book-rig.is-closed .fore-stack-left,
+.book-rig.is-closing .fore-stack-left {
+  opacity: 0;
+}
+
+.book-rig.is-opening .fore-stack-left {
+  transition: width 320ms ease, opacity 240ms ease 320ms;
+}
+
+.book-rig.is-closed:not(.is-closing) .fore-stack-right {
+  top: 7px;
+  bottom: 7px;
+  width: 24px;
+  border-radius: 0 3px 3px 0;
+  box-shadow:
+    inset 5px 0 9px rgba(0, 0, 0, 0.6),
+    2px 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+.book-rig.is-closed:not(.is-closing) .fore-stack-right .fan-step {
+  display: none;
+}
+
+/* ==================== 下端の立体アーチ小口（双弧ページ束） ==================== */
+.bottom-edge {
+  position: absolute;
+  top: calc(100% - 19px);
+  pointer-events: none;
+  z-index: 4;
+  transition: height 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.bottom-edge-left {
+  left: calc(var(--stack-gutter) - var(--stack-left) * 0.85);
+  right: 50%;
+  height: var(--bottom-left-h);
+  border-radius: 0 0 42% 6px / 0 0 5px 3px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(56, 36, 14, 0.45) 0%,
+      rgba(255, 245, 222, 0.14) 24%,
+      rgba(255, 248, 228, 0.24) 68%,
+      rgba(44, 26, 10, 0.48) 93%,
+      rgba(16, 9, 3, 0.78) 100%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      #cfba92 0px,
+      #cfba92 1px,
+      #9a8159 1px,
+      #9a8159 2.2px
+    );
+  box-shadow:
+    0 4px 9px rgba(0, 0, 0, 0.52),
+    inset 0 2px 3px rgba(32, 18, 6, 0.36);
+}
+
+.bottom-edge-right {
+  left: 50%;
+  right: calc(var(--stack-gutter) - var(--stack-right) * 0.85);
+  height: var(--bottom-right-h);
+  border-radius: 0 0 6px 42% / 0 0 3px 5px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(16, 9, 3, 0.78) 0%,
+      rgba(44, 26, 10, 0.48) 7%,
+      rgba(255, 248, 228, 0.24) 32%,
+      rgba(255, 245, 222, 0.14) 76%,
+      rgba(56, 36, 14, 0.45) 100%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      #cfba92 0px,
+      #cfba92 1px,
+      #9a8159 1px,
+      #9a8159 2.2px
+    );
+  box-shadow:
+    0 4px 9px rgba(0, 0, 0, 0.52),
+    inset 0 2px 3px rgba(32, 18, 6, 0.36);
+}
+
+.book-rig.is-closed .bottom-edge-left,
+.book-rig.is-closing .bottom-edge-left,
+.book-rig.is-closed:not(.is-closing) .bottom-edge-right {
+  opacity: 0;
+}
+
+.book-rig.is-opening .bottom-edge-left {
+  transition: height 320ms ease, opacity 240ms ease 320ms;
+}
+
+/* ==================== 実見開きコンテナ（固定位置・リフローゼロ） ==================== */
+.spread-wrap {
+  position: absolute;
+  top: 10px;
+  bottom: 18px;
+  left: var(--stack-gutter);
+  right: var(--stack-gutter);
+  z-index: 6;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* ランダムな縁破れ・欠けの下から覗く2枚目の古い羊皮紙層 */
+.under-sheet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 220ms ease;
+}
+
+.under-sheet-left {
+  left: 0;
+  background:
+    linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
+  box-shadow:
+    inset 4px 0 8px rgba(40, 24, 8, 0.42),
+    inset 0 4px 7px rgba(40, 24, 8, 0.34),
+    inset 0 -4px 7px rgba(32, 18, 6, 0.44);
+}
+
+.under-sheet-right {
+  left: 50%;
+  background:
+    linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
+  box-shadow:
+    inset -4px 0 8px rgba(40, 24, 8, 0.42),
+    inset 0 4px 7px rgba(40, 24, 8, 0.34),
+    inset 0 -4px 7px rgba(32, 18, 6, 0.44);
+}
+
+.book-rig.is-closed .under-sheet-left,
+.book-rig.is-opening:not(.is-open-handoff) .under-sheet-left,
+.book-rig.is-closing .under-sheet-left,
+.book-rig.is-closed:not(.is-closing) .under-sheet-right {
+  opacity: 0;
+}
+
+.spread {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+/* 蝶番開閉中は左ページを coverBackSlot に任せて二重表示を防ぐ（閉じる最中は右ページを維持！） */
+.book-rig.is-closed .spread > .page-left,
+.book-rig.is-opening:not(.is-open-handoff) .spread > .page-left,
+.book-rig.is-closing .spread > .page-left {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.book-rig.is-closed:not(.is-closing) .spread {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 開いた見開きの中央折り目シャドウ（各ページ自身の円筒グラデと重ねて控えめに保ち、めくり終了時の段差ゼロ） */
+.spine-crease {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 56px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(36, 22, 8, 0.05) 24%,
+    rgba(24, 14, 5, 0.16) 46%,
+    rgba(12, 7, 2, 0.28) 50%,
+    rgba(24, 14, 5, 0.16) 54%,
+    rgba(36, 22, 8, 0.05) 76%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 8;
+}
+
+.book-rig.is-closed:not(.is-closing) .spine-crease,
+.book-rig.is-opening:not(.is-open-handoff) .spine-crease,
+.book-rig.is-closing .spine-crease {
+  opacity: 0;
+}

@@ -1,0 +1,393 @@
+/* =====================================================================
+   5. 古びた羊皮紙ページ（立体円筒アーチ陰影・固有染み・ランダム破損）
+   ===================================================================== */
+.page {
+  --sx1: 18%;
+  --sy1: 20%;
+  --so1: 0.08;
+  --sx2: 76%;
+  --sy2: 80%;
+  --so2: 0.07;
+  --sx3: 32%;
+  --sy3: 68%;
+  --nx: 0px;
+  --ny: 0px;
+  --fx: 0px;
+  --fy: 0px;
+  --age-tint: 0.008;
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink-body);
+  line-break: strict;
+  overflow: hidden;
+  background-color: var(--paper-base);
+}
+
+/* 左ページ：左右完全対称トーン（外縁ロールオフ → 緩やかな山 69% → 深い綴じ谷 100%） */
+.page-left {
+  background-image:
+    linear-gradient(180deg, rgba(110, 72, 26, var(--age-tint)), rgba(92, 58, 20, var(--age-tint))),
+    radial-gradient(ellipse 36% 28% at var(--sx1) var(--sy1), rgba(144, 98, 42, var(--so1)), transparent 74%),
+    radial-gradient(ellipse 40% 30% at var(--sx2) var(--sy2), rgba(124, 82, 34, var(--so2)), transparent 76%),
+    radial-gradient(circle 88px at var(--sx3) var(--sy3), rgba(112, 74, 30, 0.065), rgba(112, 74, 30, 0.02) 56%, transparent 72%),
+    radial-gradient(ellipse 52% 44% at 62% 36%, rgba(255, 248, 232, 0.3), transparent 76%),
+    linear-gradient(180deg, rgba(108, 70, 26, 0.14) 0%, transparent 8.5%, transparent 90%, rgba(88, 56, 20, 0.19) 100%),
+    linear-gradient(
+      90deg,
+      #c6ae84 0%,
+      #d6c199 2.8%,
+      #e3d3b1 11%,
+      #eadcc0 44%,
+      #f2e7ce 69%,
+      #e6d6b5 83%,
+      #ccb58a 92%,
+      #aa8f63 97%,
+      #896e47 100%
+    );
+  box-shadow:
+    inset 14px 0 24px rgba(78, 48, 16, 0.19),
+    inset 0 11px 22px rgba(84, 52, 18, 0.14),
+    inset 0 -14px 24px rgba(68, 40, 12, 0.2);
+}
+
+/* 右ページ：左ページと完全対称の明度・色味（左右で不自然な色差を出さない） */
+.page-right {
+  background-image:
+    linear-gradient(180deg, rgba(110, 72, 26, var(--age-tint)), rgba(92, 58, 20, var(--age-tint))),
+    radial-gradient(ellipse 36% 28% at var(--sx1) var(--sy1), rgba(144, 98, 42, var(--so1)), transparent 74%),
+    radial-gradient(ellipse 40% 30% at var(--sx2) var(--sy2), rgba(124, 82, 34, var(--so2)), transparent 76%),
+    radial-gradient(circle 88px at var(--sx3) var(--sy3), rgba(112, 74, 30, 0.065), rgba(112, 74, 30, 0.02) 56%, transparent 72%),
+    radial-gradient(ellipse 52% 44% at 38% 36%, rgba(255, 248, 232, 0.3), transparent 76%),
+    linear-gradient(180deg, rgba(108, 70, 26, 0.14) 0%, transparent 8.5%, transparent 90%, rgba(88, 56, 20, 0.19) 100%),
+    linear-gradient(
+      90deg,
+      #896e47 0%,
+      #aa8f63 3%,
+      #ccb58a 8%,
+      #e6d6b5 17%,
+      #f2e7ce 31%,
+      #eadcc0 56%,
+      #e3d3b1 89%,
+      #d6c199 97.2%,
+      #c6ae84 100%
+    );
+  box-shadow:
+    inset -14px 0 24px rgba(78, 48, 16, 0.19),
+    inset 0 11px 22px rgba(84, 52, 18, 0.14),
+    inset 0 -14px 24px rgba(68, 40, 12, 0.2);
+}
+
+/* 羊皮紙の細かい斑点（フォクシング／古いシミ：ページごとにオフセット変動） */
+.page-left::before,
+.page-right::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.76;
+  background-size: 420px 420px;
+  background-position: var(--fx) var(--fy);
+  background-image:
+    radial-gradient(circle 2.5px at 14% 34%, rgba(104, 64, 24, 0.3), transparent),
+    radial-gradient(circle 4.2px at 88% 48%, rgba(116, 74, 30, 0.22), transparent),
+    radial-gradient(circle 1.9px at 22% 86%, rgba(92, 56, 20, 0.34), transparent),
+    radial-gradient(circle 3.6px at 64% 14%, rgba(110, 70, 26, 0.23), transparent),
+    radial-gradient(circle 1.8px at 41% 62%, rgba(98, 62, 22, 0.27), transparent),
+    radial-gradient(circle 5.2px at 9% 66%, rgba(106, 66, 24, 0.2), transparent),
+    radial-gradient(circle 2.2px at 78% 91%, rgba(94, 58, 20, 0.3), transparent),
+    radial-gradient(circle 3.1px at 31% 11%, rgba(114, 72, 28, 0.23), transparent),
+    radial-gradient(circle 2.4px at 56% 79%, rgba(108, 68, 26, 0.24), transparent),
+    radial-gradient(circle 1.6px at 73% 28%, rgba(96, 60, 22, 0.28), transparent);
+}
+
+/* SVG フラクタルノイズによる羊皮紙の繊維・雑色テクスチャ（ページごとに位置変動） */
+.page-left::after,
+.page-right::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  mix-blend-mode: multiply;
+  opacity: 0.135;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.04 0.045' numOctaves='4' seed='7' result='cloud'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='2' seed='19' result='grain'/%3E%3CfeBlend mode='multiply' in='cloud' in2='grain'/%3E%3CfeColorMatrix type='matrix' values='0.95 0 0 0 0.04  0 0.86 0 0 0.02  0 0 0.72 0 0  0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23p)'/%3E%3C/svg%3E");
+  background-size: 320px 320px;
+  background-position: var(--nx) var(--ny);
+}
+
+.page-running {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(10px, 1.45vh, 18px) 4px clamp(6px, 0.85vh, 10px);
+  font-size: clamp(0.71rem, 0.88vh, 0.78rem);
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+  border-bottom: 1px solid var(--ink-rule);
+  margin: 0 clamp(28px, 2.5vw, 42px);
+}
+
+.page-running .run-en {
+  font-family: var(--font-serif-en);
+  font-style: italic;
+  font-size: clamp(0.76rem, 0.94vh, 0.84rem);
+  color: var(--brass-ink);
+}
+
+.page-scroll {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(12px, calc(12px + (100vh - 900px) * 0.055), 24px) clamp(32px, 2.7vw, 46px) clamp(8px, calc(9px + (100vh - 900px) * 0.045), 20px);
+  font-size: clamp(0.845rem, calc(0.845rem + (100vh - 900px) * 0.008), 0.945rem);
+  line-height: 1.62;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(112, 76, 30, 0.3) transparent;
+}
+
+@media (min-height: 980px) {
+  .page-scroll {
+    line-height: 1.7;
+  }
+}
+
+.page-scroll > * {
+  flex-shrink: 0;
+}
+
+/* 伸縮コンテナ：項目が十分なページのみ自然に広げ、項目が少ないページは上限ギャップで調和を保つ */
+.page-fill {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(6px, calc(7px + (100vh - 900px) * 0.03), 16px);
+}
+
+.page-fill.is-even {
+  justify-content: space-evenly;
+}
+
+.page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, calc(10px + (100vh - 900px) * 0.045), 18px);
+}
+
+.page-bottom {
+  margin-top: auto !important;
+}
+
+.page-scroll > :last-child {
+  margin-bottom: 0;
+}
+
+/* カタログ項目リスト：少ないページを無理に引き伸ばさず均一な書物リズムで配置 */
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+/* 図版自動フィット領域：残り縦幅へ自動伸縮し、どのデスクトップ高さでもスクロールを出さない */
+.plate-zone {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: clamp(5px, 0.8vh, 12px);
+  margin-top: clamp(4px, 0.6vh, 8px);
+}
+
+@media (min-width: 1021px) and (min-height: 680px) {
+  .page-scroll {
+    overflow: hidden;
+  }
+
+  .plate-zone {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .plate-zone .plate {
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 0;
+    justify-content: center;
+  }
+
+  .plate-zone .plate-btn {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: calc(100% - 26px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .plate-zone .plate-btn img {
+    max-height: 100% !important;
+    max-width: 100%;
+    width: auto;
+    height: auto;
+  }
+
+  .plate-zone .plate figcaption {
+    flex-shrink: 0;
+  }
+
+  /* p.05 / p.06 の見開き左右でスクリーンショット位置を 0.0px 完全水平揃え */
+  .plate-intro {
+    min-height: 3.35em;
+  }
+
+  .plate-foot {
+    min-height: 3.4em;
+    display: flex;
+    align-items: center;
+  }
+}
+
+@media (min-width: 1021px) and (max-width: 1380px) {
+  .plate-intro {
+    min-height: 4.95em;
+  }
+}
+
+.page-left .page-scroll {
+  padding-left: clamp(32px, 2.8vw, 48px);
+  padding-right: clamp(36px, 3vw, 52px);
+}
+
+.page-right .page-scroll {
+  padding-left: clamp(36px, 3vw, 52px);
+  padding-right: clamp(32px, 2.8vw, 48px);
+}
+
+.page-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.page-scroll::-webkit-scrollbar-thumb {
+  background: rgba(112, 76, 30, 0.3);
+  border-radius: 2px;
+}
+
+.page-folio {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 clamp(28px, 2.5vw, 42px);
+  padding: clamp(5px, 0.8vh, 10px) 4px clamp(9px, 1.3vh, 16px);
+  border-top: 1px solid var(--ink-rule);
+  font-family: var(--font-serif-en);
+  font-size: 0.76rem;
+  letter-spacing: 0.14em;
+  color: var(--ink-muted);
+}
+
+.folio-corner-btn {
+  position: absolute;
+  background: transparent;
+  border: 0;
+  padding: 4px 6px;
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+  transition: color 0.16s;
+}
+
+.folio-corner-btn:hover {
+  color: var(--brass-ink);
+}
+
+.folio-corner-btn.is-left { left: 86px; }
+.folio-corner-btn.is-right { right: 86px; }
+
+/* 同一見開き内の右側ページへリンク移動した際の控えめな真鍮ハイライト */
+@keyframes pageFlash {
+  0% { box-shadow: inset 0 0 0 2px rgba(176, 132, 54, 0.7), inset 0 0 36px rgba(176, 132, 54, 0.25); }
+  100% { box-shadow: inset 0 0 0 0 rgba(176, 132, 54, 0), inset 0 0 0 rgba(176, 132, 54, 0); }
+}
+
+.page.is-flash {
+  animation: pageFlash 700ms ease-out;
+}
+
+/* 目的別クイック案内カード（p.02：左の目次と底辺の高さを揃えて均等配置） */
+.qs-grid {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(6px, calc(6px + (100vh - 900px) * 0.052), 16px);
+  margin: clamp(6px, 1vh, 14px) 0 clamp(7px, 1.3vh, 16px);
+}
+
+.qs-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: clamp(7px, calc(7px + (100vh - 900px) * 0.048), 16px) 16px;
+  background: var(--paper-tint);
+  border: 1px solid var(--ink-rule);
+  border-left: 3px solid var(--brass-ink);
+  border-radius: 2px;
+  text-align: left;
+  transition: background 0.16s, border-color 0.16s, transform 0.14s;
+}
+
+.qs-card:hover {
+  background: rgba(114, 77, 26, 0.13);
+  border-color: var(--ink-rule-strong);
+  border-left-color: var(--brass-ink);
+  transform: translateX(2px);
+}
+
+.qs-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.qs-card-title {
+  font-family: var(--font-serif-jp);
+  font-size: clamp(0.92rem, calc(0.92rem + (100vh - 900px) * 0.009), 1.02rem);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.qs-card-pg {
+  font-family: var(--font-serif-en);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--brass-ink);
+  white-space: nowrap;
+}
+
+.qs-card-desc {
+  font-size: clamp(0.78rem, calc(0.78rem + (100vh - 900px) * 0.0065), 0.86rem);
+  line-height: 1.54;
+  color: var(--ink-muted);
+}

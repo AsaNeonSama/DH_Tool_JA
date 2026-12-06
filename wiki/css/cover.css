@@ -1,0 +1,211 @@
+/* =====================================================================
+   6. 閉じたハードカバー表紙（単冊・革装・探検艦アート融合）
+   ===================================================================== */
+.page-cover-closed {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(28px, 4.2vh, 46px) clamp(28px, 4vw, 52px);
+  background: #10151b;
+  color: var(--cover-ink);
+  overflow: hidden;
+}
+
+.cover-closed-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 26% 32%;
+  filter: sepia(0.2) saturate(0.66) brightness(0.54) contrast(1.1);
+  pointer-events: none;
+}
+
+.page-cover-closed::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    /* 左背表紙わきのフレンチグルーヴ（硬質ハードカバーの押し溝） */
+    linear-gradient(
+      90deg,
+      rgba(4, 6, 9, 0.88) 0px,
+      rgba(12, 16, 20, 0.42) 8px,
+      rgba(0, 0, 0, 0.68) 11px,
+      rgba(255, 232, 190, 0.14) 13px,
+      rgba(10, 14, 19, 0.18) 18px,
+      transparent 34%
+    ),
+    radial-gradient(ellipse 86% 72% at 54% 40%, transparent 45%, rgba(6, 8, 12, 0.56) 100%),
+    linear-gradient(180deg, rgba(9, 13, 18, 0.7) 0%, rgba(9, 13, 18, 0.18) 34%, rgba(9, 13, 18, 0.68) 62%, rgba(7, 10, 14, 0.93) 82%, rgba(5, 8, 11, 0.98) 100%);
+}
+
+/* 硬質ハードカバー用のシボ革・布クロス（ブッククロス）質感フィルター */
+.page-cover-closed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  mix-blend-mode: overlay;
+  opacity: 0.34;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 240, 210, 0.04) 0px,
+      rgba(255, 240, 210, 0.04) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 240, 210, 0.035) 0px,
+      rgba(255, 240, 210, 0.035) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.06 0.06' numOctaves='3' seed='3' result='mottle'/%3E%3CfeTurbulence type='turbulence' baseFrequency='0.82 0.78' numOctaves='2' seed='29' result='pebble'/%3E%3CfeBlend mode='soft-light' in='pebble' in2='mottle'/%3E%3CfeColorMatrix type='matrix' values='0.96 0 0 0 0.03  0 0.89 0 0 0.01  0 0 0.78 0 0  0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 3px 3px, 3px 3px, 240px 240px;
+}
+
+/* 型押し真鍮ダブル枠 */
+.cover-emboss-frame {
+  position: absolute;
+  inset: 16px 18px 16px 22px;
+  border: 1px solid rgba(202, 169, 107, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cover-emboss-frame::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid rgba(202, 169, 107, 0.16);
+}
+
+.cover-top-row {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-serif-en);
+  font-style: italic;
+  font-size: 0.8rem;
+  letter-spacing: 0.13em;
+  color: var(--brass);
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(202, 169, 107, 0.24);
+}
+
+.cover-bottom-block {
+  position: relative;
+  z-index: 4;
+  text-align: right;
+  margin: auto 0 clamp(24px, 6.8vh, 74px);
+}
+
+.cover-logo {
+  width: min(370px, 88%);
+  margin: 0 -10px 12px auto;
+  filter: invert(1) sepia(0.18) brightness(0.96) drop-shadow(0 8px 22px rgba(0, 0, 0, 0.92));
+}
+
+.cover-logo-fallback {
+  display: none;
+  font-family: var(--font-serif-en);
+  font-size: 2.15rem;
+  letter-spacing: 0.1em;
+  color: var(--cover-ink);
+  margin-bottom: 10px;
+}
+
+.cover-h1 {
+  margin: 0 0 14px;
+  font-family: var(--font-serif-jp);
+  font-size: clamp(1.48rem, 2.5vw, 1.94rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.38;
+  color: var(--cover-ink);
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.85);
+}
+
+.cover-lead {
+  margin: 0 0 26px auto;
+  max-width: 396px;
+  text-align: left;
+  text-indent: 1em;
+  font-size: 0.89rem;
+  line-height: 1.88;
+  color: var(--cover-muted);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+
+.cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.cover-btn-primary,
+.cover-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 192px;
+  height: 45px;
+  padding: 0 16px;
+  font-size: 0.89rem;
+  line-height: 1;
+  border-radius: 2px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.16s, border-color 0.16s, color 0.16s;
+}
+
+.cover-btn-primary {
+  font-weight: 700;
+  color: #12171d;
+  background: var(--brass);
+  border: 1px solid var(--brass);
+}
+
+.cover-btn-primary:hover {
+  background: var(--brass-hover);
+  border-color: var(--brass-hover);
+}
+
+.cover-btn-ghost {
+  font-weight: 500;
+  color: var(--cover-ink);
+  background: rgba(12, 16, 21, 0.52);
+  border: 1px solid rgba(236, 229, 216, 0.36);
+}
+
+.cover-btn-ghost:hover {
+  color: var(--brass-hover);
+  border-color: var(--brass);
+}
+
+.cover-meta {
+  position: relative;
+  z-index: 4;
+  text-align: right;
+  padding-top: 12px;
+  border-top: 1px solid rgba(202, 169, 107, 0.28);
+  font-size: 0.74rem;
+  color: #c2b8a6;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.96);
+}
