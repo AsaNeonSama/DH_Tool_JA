@@ -495,7 +495,7 @@
 
         const q2 = el("div", "p-box");
         q2.appendChild(el("h3", "", "Q. 新呪文がロビーの馬車に出てこない"));
-        q2.appendChild(rp("新呪文は魔導書ではなく、**ロビーにある馬車**から選択・装備します。表示されない場合はクライアント「MOD管理」タブで `DH_TotemSpells_Client_p.pak` が検証済みか確認し、サーバー側でも「カスタムスペル」を ON にしてください。"));
+        q2.appendChild(rp("新呪文は**ロビーにある馬車**から選択・装備します。表示されない場合はクライアント「MOD管理」タブで `DH_TotemSpells_Client_p.pak` が検証済みか確認し、サーバー側でも「カスタムスペル」を ON にしてください。"));
         faqFill.appendChild(q2);
 
         const q3 = el("div", "p-box");
