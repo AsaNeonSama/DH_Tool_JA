@@ -1,0 +1,109 @@
+/* =====================================================================
+   1. デザイン・トークン（古びた羊皮紙 × 革装丁 × 暗色船室デスク）
+   ===================================================================== */
+:root {
+  --desk: #0b0e12;
+  --leather: #1d1611;
+  --leather-hi: #2b2119;
+  --leather-lo: #120d0a;
+
+  /* 温かみのある古羊皮紙トーン（鉄胆インクと高コントラスト維持） */
+  --paper-base: #e3d4b4;
+  --paper-light: #ebdec2;
+  --paper-aged: #d5c19a;
+  --paper-under: #9f8760;
+  --paper-tint: rgba(74, 50, 22, 0.032);
+
+  --ink: #20160d;
+  --ink-body: #302216;
+  --ink-muted: #5d4b38;
+  --ink-faint: #7b6751;
+  --ink-rule: rgba(58, 39, 18, 0.2);
+  --ink-rule-strong: rgba(112, 76, 30, 0.42);
+
+  --brass: #caa96b;
+  --brass-hover: #e2c488;
+  --brass-ink: #724d1a;
+
+  --crimson: #882626;
+  --crimson-bg: rgba(136, 38, 38, 0.09);
+  --crimson-line: rgba(136, 38, 38, 0.36);
+
+  --pine: #275840;
+  --pine-bg: rgba(39, 88, 64, 0.095);
+  --pine-line: rgba(39, 88, 64, 0.36);
+
+  --cover-bg: #12171d;
+  --cover-ink: #ece5d8;
+  --cover-muted: #cdc3b2;
+
+  --font-serif-jp: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  --font-serif-en: "Bodoni Moda", "Noto Serif", Georgia, serif;
+  --font-sans: "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+
+  --bar-top-h: 40px;
+  --bar-bottom-h: 42px;
+  --stack-left: 0px;
+  --stack-right: 22px;
+  --bottom-left-h: 0px;
+  --bottom-right-h: 11px;
+  --stack-gutter: 34px;
+  --cover-anim-ms: 620ms;
+  --cover-ease: cubic-bezier(0.24, 0.04, 0.16, 1);
+}
+
+/* =====================================================================
+   2. ベース・船室デスク背景
+   ===================================================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--desk);
+  color: var(--cover-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse 76% 70% at 50% 48%, rgba(84, 62, 36, 0.24) 0%, rgba(14, 19, 24, 0.78) 58%, #080a0d 100%);
+}
+
+.desk-bg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.075;
+  filter: grayscale(0.45) brightness(0.58);
+  pointer-events: none;
+  z-index: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DH_Tool_JA — Dread Hunger 日本語ガイド Wiki | 個人サーバー・MOD・ランチャー導入手順</title>
+  <meta name="description" content="Dread Hunger（ドレッドハンガー）サービス終了後も個人用サーバーで仲間と遊べる非商用コミュニティツール DH_Tool_JA の日本語ガイド Wiki。クライアント／サーバーランチャーの導入手順、安全警告の理由と対処法、通信先・個人情報方針、全 20 種以上の MOD・新呪文 5 種・クエスト日本語化・F10 コンソールコマンドをわかりやすく解説。">
+  <meta name="keywords" content="Dread Hunger,ドレッドハンガー,DH_Tool_JA,MOD,個人サーバー,専用サーバー,ランチャー,日本語化,カスタムスペル,新呪文,再接続修正,EOS修復,独自VC,F10コマンド,導入手順,Wiki">
+  <meta name="author" content="アサネオン">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#0b0e12">
+  <meta name="application-name" content="DH_Tool_JA ガイド Wiki">
+  <!-- 独自ドメインを割り当てた場合は canonical を設定: <link rel="canonical" href="https://your-domain.example/"> -->
+
+  <!-- Open Graph / SNS シェアメタ -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:site_name" content="DH_Tool_JA — Dread Hunger ガイド Wiki">
+  <meta property="og:title" content="DH_Tool_JA — Dread Hunger 日本語ガイド Wiki">
+  <meta property="og:description" content="Dread Hunger 向け非商用コミュニティツール DH_Tool_JA の導入手順・安全警告の対処・通信先の透明性・収録 MOD ＆ 新呪文 5 種の効果一覧。">
+  <meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:alt" content="極海に停泊する Dread Hunger の探検艦">
+
+  <!-- X (Twitter) Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DH_Tool_JA — Dread Hunger 日本語ガイド Wiki">
+  <meta name="twitter:description" content="Dread Hunger 個人サーバー向けランチャー＆MOD ツール DH_Tool_JA の日本語ガイド。導入手順・安全警告対処・通信一覧・全 MOD 解説。">
+  <meta name="twitter:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta name="twitter:image:alt" content="極海に停泊する Dread Hunger の探検艦">
+
+  <!-- Favicon（Dread Hunger ゲームアイコン） -->
+  <link rel="icon" href="./public/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="./public/favicon.png" sizes="256x256">
+  <link rel="apple-touch-icon" href="./public/favicon.png">
+
+  <!-- 構造化データ (JSON-LD: WebSite / SoftwareApplication / TechArticle / FAQPage) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "DH_Tool_JA — Dread Hunger 日本語ガイド Wiki",
+        "alternateName": ["DH_Tool_JA Wiki", "ドレッドハンガー 日本語ガイド"],
+        "inLanguage": "ja",
+        "description": "Dread Hunger（ドレッドハンガー）個人用サーバー向け非商用コミュニティツール DH_Tool_JA の日本語ガイド Wiki。"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "DH_Tool_JA",
+        "softwareVersion": "2.1.2",
+        "operatingSystem": "Windows 64-bit",
+        "applicationCategory": "GameApplication",
+        "inLanguage": "ja",
+        "isAccessibleForFree": true,
+        "author": {
+          "@type": "Person",
+          "name": "アサネオン"
+        },
+        "downloadUrl": "https://github.com/AsaNeonSama/DH_Tool_JA/releases",
+        "softwareHelp": "https://github.com/AsaNeonSama/DH_Tool_JA",
+        "license": "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE",
+        "description": "Dread Hunger（Steam 版）の個人サーバー起動・MOD 管理・EOS 再接続修正・F10 デバッグコンソール・独自 3D 近接ボイスチャット・新呪文 5 種およびクエスト日本語化 PAK 導入をまとめた非商用ランチャー。"
+      },
+      {
+        "@type": "TechArticle",
+        "headline": "DH_Tool_JA — Dread Hunger 導入手順・MOD・新呪文 ガイド Wiki",
+        "inLanguage": "ja",
+        "about": {
+          "@type": "VideoGame",
+          "name": "Dread Hunger",
+          "alternateName": "ドレッドハンガー",
+          "gamePlatform": "PC (Windows / Steam)"
+        },
+        "keywords": "Dread Hunger, ドレッドハンガー, DH_Tool_JA, 個人サーバー, MOD, 新呪文, 日本語化, EOS修復, ランチャー"
+      },
+      {
+        "@type": "FAQPage",
+        "inLanguage": "ja",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "ブラウザや Windows で「安全ではない可能性があります」と警告が出るのはなぜですか？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "非商用の個人制作ツールで高額な企業向け電子署名（コードサイニング証明書）を取得していないこと、および起動中のゲームメモリ上へ MOD を読み込む方式のため警告が表示される場合があります。必ず GitHub Releases から取得し、公開ソースコードと SHA-256 / SHA-512 検証で安全性を確認できます。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "新呪文（カスタムスペル）はどこで選択できますか？出てこない場合は？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "新呪文 5 種はロビーにある馬車から選択・装備します。表示されない場合はクライアント「MOD管理」タブで DH_TotemSpells_Client_p.pak が検証済みになっているか確認し、サーバー側でも「カスタムスペル(新呪文5種)」を ON にしてください。"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "DreadHungerServer-Win64-Shipping.pdb は必要ですか？",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "DreadHungerServer-Win64-Shipping.pdb は、あってもなくても問題なく動作します。Steam の整合性確認で戻る 4 ファイル構成、簡易 ZIP の 3 ファイル構成のどちらも正常に起動できます。"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <!-- 原版ゲーム収録フォント (Bodoni Moda / Noto Serif / Noto Sans JP) 準拠 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,400;1,6..96,600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif:ital,wght@0,600;0,700;1,400&family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <img
+    class="desk-bg"
+    src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/page_bg_raw.jpg"
+    alt=""
+    aria-hidden="true"
+    onerror="this.style.display='none'"
+  >
+
+  <!-- ==================== 上部スリムバー ==================== -->
+  <header class="top-bar">
+    <button type="button" id="brandBtn" class="brand-btn" title="本を閉じる（表紙へ）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="5" r="2.2"/>
+        <path d="M12 7.2V21M8 11h8M5 14c0 4.2 3.1 7 7 7s7-2.8 7-7"/>
+      </svg>
+      <span>DH_Tool_JA</span>
+    </button>
+
+    <nav id="chapterTabs" class="chapter-tabs" aria-label="章インデックス"></nav>
+
+    <div class="top-actions">
+      <a class="top-dl" href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+    </div>
+  </header>
+
+  <!-- ==================== ブックステージ（固定幅リグ：拡縮なし） ==================== -->
+  <main class="stage" aria-label="DH_Tool_JA ガイドブック">
+    <div id="bookRig" class="book-rig is-closed">
+      <!-- 左右の革装ボード（閉じた時は左ボードが非表示・右ボードだけ見える） -->
+      <div class="board board-left" aria-hidden="true"></div>
+      <div class="board board-right" aria-hidden="true"></div>
+      <!-- 中央革背表紙（閉じた時は左端の丸背表紙として機能） -->
+      <div class="spine-binding" aria-hidden="true"></div>
+      <!-- 暗紅の布製しおりリボン -->
+      <div class="ribbon" aria-hidden="true"></div>
+
+      <!-- 開いた本文エリア（常時フル2ページ幅を保持しリフローなし） -->
+      <div id="paperZone" class="paper-zone">
+        <!-- 立体ページ厚み：左右の段差・小口ブロック（めくり済み／未読量で自動変化） -->
+        <div class="fore-stack fore-stack-left" aria-hidden="true">
+          <div class="fan-step fan-l3"></div>
+          <div class="fan-step fan-l2"></div>
+          <div class="fan-step fan-l1"></div>
+        </div>
+        <div class="fore-stack fore-stack-right" aria-hidden="true">
+          <div class="fan-step fan-r3"></div>
+          <div class="fan-step fan-r2"></div>
+          <div class="fan-step fan-r1"></div>
+        </div>
+
+        <!-- 下端の立体アーチ小口（ページがふわっと浮いて重なる厚み表現） -->
+        <div class="bottom-edge bottom-edge-left" aria-hidden="true"></div>
+        <div class="bottom-edge bottom-edge-right" aria-hidden="true"></div>
+
+        <!-- 実見開きコンテナ -->
+        <div id="spreadWrap" class="spread-wrap">
+          <!-- 破れ・欠けの下から覗く2枚目の古い羊皮紙層 -->
+          <div class="under-sheet under-sheet-left" aria-hidden="true"></div>
+          <div class="under-sheet under-sheet-right" aria-hidden="true"></div>
+
+          <div id="spread" class="spread"></div>
+          <div class="spine-crease" aria-hidden="true"></div>
+
+          <button type="button" id="edgePrev" class="edge-hit edge-hit-prev" aria-label="前のページへめくる" title="前のページへ (←)"></button>
+          <button type="button" id="edgeNext" class="edge-hit edge-hit-next" aria-label="次のページへめくる" title="次のページへ (→)"></button>
+          <button type="button" id="cornerPrev" class="corner-peel corner-peel-prev" aria-label="左下角から前のページへ" title="前のページへ (←)"></button>
+          <button type="button" id="cornerNext" class="corner-peel corner-peel-next" aria-label="右下角から次のページへ" title="次のページへ (→)"></button>
+
+          <!-- 右下／左下角からの斜めカールめくり演出レイヤー -->
+          <div id="curlLayer" class="curl-layer" aria-hidden="true"></div>
+        </div>
+      </div>
+
+      <!-- 3D 蝶番ハードカバー表紙（中央背表紙を軸に 0deg ↔ -180deg で開閉） -->
+      <div id="coverDoor" class="cover-door">
+        <div class="cover-face cover-front" id="coverFrontSlot"></div>
+        <div class="cover-face cover-back" id="coverBackSlot"></div>
+      </div>
+    </div>
+  </main>
+
+  <noscript>
+    <article style="position:fixed;inset:0;overflow:auto;background:#0b0e12;color:#ece5d8;padding:36px 24px;line-height:1.8;z-index:999;max-width:760px;margin:0 auto;">
+      <h1>DH_Tool_JA — Dread Hunger 日本語ガイド Wiki</h1>
+      <p>公式サーバー終了後も仲間と手軽に遊ぶための、非商用・ソース公開の日本語ランチャー＆MOD ツール（Windows 64-bit Steam 版対応）の解説ガイドです。ページめくり表示には JavaScript を有効にしてください。</p>
+      <ul>
+        <li><strong>導入手順</strong>：<code>DH_ClientLauncher.exe</code> を <code>Dread Hunger\</code> 直下、ホスト用 <code>DH_ServerLauncher.exe</code> を <code>WindowsServer\</code> 直下へ配置。</li>
+        <li><strong>主な機能</strong>：EOS 再接続バグ修正、F10 デバッグコンソール、独自 3D 近接ボイスチャット、カスタムスペル（新呪文 5 種：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）、クエスト日本語化、旧広漠マップ、実用系 13 種・バラエティ 9 種 MOD。</li>
+        <li><strong>配布・資料</strong>：<a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" style="color:#caa96b;">GitHub Releases</a> / <a href="https://github.com/AsaNeonSama/DH_Tool_JA" style="color:#caa96b;">ソースコード</a> / <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md" style="color:#caa96b;">F10 コマンド完全版</a> / <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE" style="color:#caa96b;">ライセンス</a></li>
+      </ul>
+    </article>
+  </noscript>
+
+  <!-- ==================== 下部ページめくりバー ==================== -->
+  <footer class="bottom-bar">
+    <button type="button" id="prevBtn" class="nav-btn">‹ 前のページ</button>
+    <div class="progress-wrap">
+      <span id="progressLabel" class="progress-label">表紙</span>
+      <div id="progressTrack" class="progress-track" role="slider" tabindex="0" aria-label="ページ位置" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+    </div>
+    <button type="button" id="nextBtn" class="nav-btn">次のページ ›</button>
+    <span class="key-hint">← → めくる · 右下/左下角クリック · 画像クリックで拡大</span>
+  </footer>
+
+  <!-- ==================== 画像拡大ライトボックス ==================== -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-labelledby="lbCap" aria-hidden="true">
+    <div class="lightbox-box">
+      <div class="lightbox-bar">
+        <span id="lbCap">画像プレビュー</span>
+        <button type="button" id="lbClose" class="lightbox-close">閉じる (Esc)</button>
+      </div>
+      <div class="lightbox-body">
+        <img id="lbImg" src="" alt="">
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- 可変カタログ設定・用途別モジュール（読込順を維持） -->
+  <script src="./js/catalog.js"></script>
+  <script src="./js/dom.js"></script>
+  <script src="./js/parchment.js"></script>
+  <script src="./js/curl.js"></script>
+  <script src="./js/pages.js"></script>
+  <script src="./js/overlays.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
