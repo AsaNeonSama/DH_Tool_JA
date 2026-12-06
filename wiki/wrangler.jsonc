@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers Static Assets 設定（Workers Builds の Root directory に `wiki` を指定）
+  // 注意: Cloudflare ダッシュボード側の Worker プロジェクト名と `name` を一致させてください
+  "name": "dh-tool-ja-wiki",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "."
+  }
+}
