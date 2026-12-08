@@ -8,7 +8,7 @@
   <meta name="keywords" content="Dread Hunger,ドレッドハンガー,DH_Tool_JA,MOD,個人サーバー,専用サーバー,ランチャー,日本語化,カスタムスペル,新呪文,再接続修正,EOS修復,独自VC,F10コマンド,導入手順,Wiki">
   <meta name="author" content="アサネオン">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="theme-color" content="#0b0e12">
+  <meta name="theme-color" content="#07090d">
   <meta name="application-name" content="DH_Tool_JA ガイド Wiki">
   <link rel="canonical" href="https://dh.asashishi.com/">
 
@@ -132,21 +132,14 @@
     onerror="this.style.display='none'"
   >
 
-  <!-- ==================== 上部スリムバー ==================== -->
+  <!-- ==================== 上部バー ==================== -->
   <header class="top-bar">
     <button type="button" id="brandBtn" class="brand-btn" title="本を閉じる（表紙へ）">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-        <circle cx="12" cy="5" r="2.2"/>
-        <path d="M12 7.2V21M8 11h8M5 14c0 4.2 3.1 7 7 7s7-2.8 7-7"/>
-      </svg>
+      <img class="brand-icon" src="./public/favicon.png" alt="" width="24" height="24" decoding="async" aria-hidden="true">
       <span>DH_Tool_JA</span>
     </button>
 
     <nav id="chapterTabs" class="chapter-tabs" aria-label="章インデックス"></nav>
-
-    <div class="top-actions">
-      <a class="top-dl" href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">Releases</a>
-    </div>
   </header>
 
   <!-- ==================== ブックステージ（固定幅リグ：拡縮なし） ==================== -->
@@ -155,10 +148,11 @@
       <!-- 左右の革装ボード（閉じた時は左ボードが非表示・右ボードだけ見える） -->
       <div class="board board-left" aria-hidden="true"></div>
       <div class="board board-right" aria-hidden="true"></div>
-      <!-- 中央革背表紙（閉じた時は左端の丸背表紙として機能） -->
-      <div class="spine-binding" aria-hidden="true"></div>
-      <!-- 暗紅の布製しおりリボン -->
-      <div class="ribbon" aria-hidden="true"></div>
+      <!-- 中央革背表紙（閉時は左端の丸背表紙。開閉を独立レイヤーの opacity で滑らかにクロスフェード） -->
+      <div class="spine-binding" aria-hidden="true">
+        <div class="spine-open-cap" aria-hidden="true"></div>
+        <div class="spine-closed-barrel" aria-hidden="true"></div>
+      </div>
 
       <!-- 開いた本文エリア（常時フル2ページ幅を保持しリフローなし） -->
       <div id="paperZone" class="paper-zone">
@@ -186,6 +180,7 @@
 
           <div id="spread" class="spread"></div>
           <div class="spine-crease" aria-hidden="true"></div>
+          <div class="cover-cast-shadow" aria-hidden="true"></div>
 
           <button type="button" id="edgePrev" class="edge-hit edge-hit-prev" aria-label="前のページへめくる" title="前のページへ (←)"></button>
           <button type="button" id="edgeNext" class="edge-hit edge-hit-next" aria-label="次のページへめくる" title="次のページへ (→)"></button>
@@ -197,10 +192,12 @@
         </div>
       </div>
 
-      <!-- 3D 蝶番ハードカバー表紙（中央背表紙を軸に 0deg ↔ -180deg で開閉） -->
+      <!-- 専用 rAF 蝶番ハードカバー表紙（中央背表紙軸・Z 平面干渉ゼロ・動的厚みエッジ付き） -->
       <div id="coverDoor" class="cover-door">
         <div class="cover-face cover-front" id="coverFrontSlot"></div>
         <div class="cover-face cover-back" id="coverBackSlot"></div>
+        <!-- 開閉スイング中のみ投影外縁へ追従するハードカバーボード厚み側面 -->
+        <div class="cover-edge-strip" id="coverEdgeStrip" aria-hidden="true"></div>
       </div>
     </div>
   </main>

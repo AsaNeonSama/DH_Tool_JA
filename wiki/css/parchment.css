@@ -159,7 +159,7 @@
   scrollbar-color: rgba(112, 76, 30, 0.3) transparent;
 }
 
-@media (min-height: 980px) {
+@media (min-height: 1180px) {
   .page-scroll {
     line-height: 1.7;
   }
@@ -214,7 +214,8 @@
 
 @media (min-width: 1021px) and (min-height: 680px) {
   .page-scroll {
-    overflow: hidden;
+    overflow-y: auto;
+    overflow-x: hidden;
   }
 
   .plate-zone {
@@ -256,14 +257,14 @@
 
   .plate-foot {
     min-height: 3.4em;
-    display: flex;
-    align-items: center;
+    display: block;
+    align-content: center;
   }
 }
 
-@media (min-width: 1021px) and (max-width: 1380px) {
+@media (min-width: 1021px) and (max-width: 1580px) {
   .plate-intro {
-    min-height: 4.95em;
+    min-height: 4.55em;
   }
 }
 
@@ -331,14 +332,25 @@
   animation: pageFlash 700ms ease-out;
 }
 
+/* デスクトップ見開きでは外周・下端の固定小口リザーブぶんを余白確保し、本文幅と高さを完全維持 */
+@media (min-width: 1021px) {
+  .page-left {
+    padding: 0 0 var(--stack-reserve-bot) var(--stack-reserve-x);
+  }
+
+  .page-right {
+    padding: 0 var(--stack-reserve-x) var(--stack-reserve-bot) 0;
+  }
+}
+
 /* 目的別クイック案内カード（p.02：左の目次と底辺の高さを揃えて均等配置） */
 .qs-grid {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: clamp(6px, calc(6px + (100vh - 900px) * 0.052), 16px);
-  margin: clamp(6px, 1vh, 14px) 0 clamp(7px, 1.3vh, 16px);
+  gap: clamp(5px, calc(5px + (100vh - 900px) * 0.032), 11px);
+  margin: clamp(5px, 0.8vh, 10px) 0 clamp(6px, 0.9vh, 10px);
 }
 
 .qs-card {
@@ -346,7 +358,7 @@
   flex-direction: column;
   align-items: flex-start;
   width: 100%;
-  padding: clamp(7px, calc(7px + (100vh - 900px) * 0.048), 16px) 16px;
+  padding: clamp(6px, calc(6px + (100vh - 900px) * 0.028), 11px) 16px;
   background: var(--paper-tint);
   border: 1px solid var(--ink-rule);
   border-left: 3px solid var(--brass-ink);
@@ -390,4 +402,110 @@
   font-size: clamp(0.78rem, calc(0.78rem + (100vh - 900px) * 0.0065), 0.86rem);
   line-height: 1.54;
   color: var(--ink-muted);
+}
+
+/* 1080p 帯デスクトップ見開き（高さ 981〜1160px）で拡充ヘッダー／フッター＋引き締め書幅と調和させ、ゼロ溢れを維持 */
+@media (min-width: 1021px) and (min-height: 981px) and (max-height: 1160px) {
+  .page-scroll {
+    padding-top: 13px;
+    padding-bottom: 10px;
+    font-size: 0.855rem;
+    line-height: 1.54;
+  }
+
+  .page-fill {
+    gap: 8px;
+  }
+
+  .page-stack {
+    gap: 10px;
+  }
+}
+
+/* 1080p 未満のデスクトップ見開き（高さ <= 980px）で本文・クイック案内が下端クリップされないよう末尾で上書き */
+@media (min-width: 1021px) and (max-height: 980px) {
+  .page-running {
+    margin: 0 clamp(20px, 2vw, 34px);
+    padding: clamp(6px, 0.95vh, 12px) 2px clamp(4px, 0.55vh, 7px);
+    font-size: clamp(0.64rem, 0.8vh, 0.73rem);
+  }
+
+  .page-running .run-en {
+    font-size: clamp(0.68rem, 0.86vh, 0.78rem);
+  }
+
+  .page-folio {
+    margin: 0 clamp(20px, 2vw, 34px);
+    padding: clamp(3px, 0.5vh, 7px) 2px clamp(5px, 0.75vh, 11px);
+    font-size: clamp(0.68rem, 0.85vh, 0.75rem);
+  }
+
+  .folio-corner-btn {
+    font-size: clamp(0.65rem, 0.8vh, 0.71rem);
+  }
+
+  .folio-corner-btn.is-left { left: 50px; }
+  .folio-corner-btn.is-right { right: 50px; }
+
+  .page-scroll {
+    padding-top: clamp(7px, calc(7px + (100vh - 720px) * 0.028), 13px);
+    padding-bottom: clamp(5px, calc(5px + (100vh - 720px) * 0.022), 10px);
+    font-size: clamp(0.715rem, calc(11.4px + (100vh - 720px) * 0.0098), 0.84rem);
+    line-height: 1.5;
+  }
+
+  .page-left .page-scroll {
+    padding-left: clamp(20px, 2vw, 36px);
+    padding-right: clamp(24px, 2.3vw, 40px);
+  }
+
+  .page-right .page-scroll {
+    padding-left: clamp(24px, 2.3vw, 40px);
+    padding-right: clamp(20px, 2vw, 36px);
+  }
+
+  .page-fill {
+    gap: clamp(3px, calc(3px + (100vh - 720px) * 0.02), 8px);
+  }
+
+  .page-stack {
+    gap: clamp(5px, calc(5px + (100vh - 720px) * 0.025), 10px);
+  }
+
+  .qs-grid {
+    gap: clamp(3px, calc(3px + (100vh - 720px) * 0.025), 7px);
+    margin: clamp(2px, 0.4vh, 6px) 0 clamp(3px, 0.5vh, 8px);
+  }
+
+  .qs-card {
+    padding: clamp(4px, calc(4px + (100vh - 720px) * 0.022), 8px) clamp(9px, 0.95vw, 14px);
+  }
+
+  .qs-card-top {
+    margin-bottom: 1px;
+  }
+
+  .qs-card-title {
+    font-size: clamp(0.75rem, calc(12px + (100vh - 720px) * 0.013), 0.9rem);
+    line-height: 1.28;
+  }
+
+  .qs-card-pg {
+    font-size: clamp(0.66rem, 0.82vh, 0.76rem);
+  }
+
+  .qs-card-desc {
+    font-size: clamp(0.64rem, calc(10.2px + (100vh - 720px) * 0.01), 0.77rem);
+    line-height: 1.34;
+  }
+}
+
+@media (min-width: 1021px) and (max-height: 780px) {
+  .page-scroll {
+    line-height: 1.43;
+  }
+
+  .plate-foot {
+    min-height: 2.6em;
+  }
 }

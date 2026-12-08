@@ -2,10 +2,17 @@
    1. デザイン・トークン（古びた羊皮紙 × 革装丁 × 暗色船室デスク）
    ===================================================================== */
 :root {
-  --desk: #0b0e12;
-  --leather: #1d1611;
-  --leather-hi: #2b2119;
-  --leather-lo: #120d0a;
+  --desk: #07090d;
+  /* 深みのある燻製エスプレッソ／暗色オイルレザー（極海の暗紺カバーアート・古羊皮紙の双方と調和） */
+  --leather: #15120f;
+  --leather-hi: #1f1a15;
+  --leather-mid: #191511;
+  --leather-lo: #0c0a08;
+  --leather-join: #0f0d0a;
+  --leather-core: #060504;
+  --leather-ridge: #241e18;
+  --leather-bevel: rgba(255, 232, 198, 0.1);
+  --leather-brass-rim: rgba(202, 169, 107, 0.28);
 
   /* 温かみのある古羊皮紙トーン（鉄胆インクと高コントラスト維持） */
   --paper-base: #e3d4b4;
@@ -42,15 +49,84 @@
   --font-sans: "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif;
   --font-mono: "IBM Plex Mono", Consolas, monospace;
 
-  --bar-top-h: 40px;
-  --bar-bottom-h: 42px;
+  --bar-top-h: 52px;
+  --bar-bottom-h: 58px;
+  --stage-pad-top: clamp(10px, 1.2vh, 18px);
+  --stage-pad-bottom: clamp(20px, 2.4vh, 30px);
+  --stage-pad-x: clamp(22px, 3vw, 56px);
+  --stage-pad-v-est: 38px;
+  /* 1080p 以上・未満ともに書籍らしい縦横比（内寸 spreadW/H ≈ 1.49〜1.56、単頁 ≈ 0.74〜0.78） */
+  --book-spread-ratio: 1.58;
   --stack-left: 0px;
-  --stack-right: 22px;
+  --stack-right: 28px;
   --bottom-left-h: 0px;
-  --bottom-right-h: 11px;
-  --stack-gutter: 34px;
-  --cover-anim-ms: 620ms;
-  --cover-ease: cubic-bezier(0.24, 0.04, 0.16, 1);
+  --bottom-right-h: 0px;
+  --stack-scale: 1;
+  --stack-gutter: 42px;
+  --paper-rim-x: 14px;
+  --paper-rim-bot: 10px;
+  --stack-reserve-x: calc(var(--stack-gutter) - var(--paper-rim-x));
+  --stack-reserve-bot: calc(var(--board-pad-bottom) - var(--paper-rim-bot));
+  --stack-left-vis: calc(var(--stack-left) * var(--stack-scale));
+  --stack-right-vis: calc(var(--stack-right) * var(--stack-scale));
+  --door-inset: 28px;
+  --closed-stack-w: 28px;
+  --board-pad-top: 14px;
+  --board-pad-bottom: 22px;
+  --cover-slab-depth: 13px;
+  --spine-closed-w: 36px;
+  --spine-closed-shift: 36px;
+  --spine-open-w: 48px;
+  --cover-anim-ms: 820ms;
+  --cover-ease: cubic-bezier(0.46, 0.02, 0.18, 1);
+  --stack-anim-ms: 280ms;
+  --stack-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 1440p 以上の大型ディスプレイでは上下バー・ボタン・本サイズを余裕を持って引き上げる */
+@media (min-width: 2200px) and (min-height: 1180px) {
+  :root {
+    --bar-top-h: 64px;
+    --bar-bottom-h: 72px;
+    --stage-pad-top: 18px;
+    --stage-pad-bottom: 32px;
+    --stage-pad-v-est: 50px;
+  }
+}
+
+/* 1080p 未満のデスクトップ幅では見開き縦横比を引き締め、左右にゆとりあるデスク余白を確保 */
+@media (min-width: 1021px) and (max-width: 1919px) {
+  :root {
+    --book-spread-ratio: 1.55;
+  }
+}
+
+/* 中〜小型デスクトップ幅では外周ガターを最適化し、本文幅と重厚な革縁を両立 */
+@media (min-width: 1021px) and (max-width: 1439px) {
+  :root {
+    --stack-scale: 0.86;
+    --stack-gutter: 37px;
+    --paper-rim-x: 12px;
+    --door-inset: 24px;
+    --closed-stack-w: 24px;
+    --spine-closed-w: 32px;
+    --spine-closed-shift: 32px;
+    --spine-open-w: 44px;
+  }
+}
+
+/* 低縦幅デスクトップ (720p / 768p) では上下バーと天地ボード余白を詰めて本文高を確保 */
+@media (min-width: 1021px) and (max-height: 820px) {
+  :root {
+    --bar-top-h: 44px;
+    --bar-bottom-h: 48px;
+    --stage-pad-top: 6px;
+    --stage-pad-bottom: 16px;
+    --stage-pad-v-est: 22px;
+    --board-pad-top: 11px;
+    --board-pad-bottom: 18px;
+    --paper-rim-bot: 8px;
+  }
 }
 
 /* =====================================================================
@@ -81,20 +157,51 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(ellipse 76% 70% at 50% 48%, rgba(84, 62, 36, 0.24) 0%, rgba(14, 19, 24, 0.78) 58%, #080a0d 100%);
+  background: #07090d;
 }
 
+/* 既存の極海背景アート (.desk-bg) の情景をしっかり生かしつつ、本の暗色トーンと調和させる */
 .desk-bg {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.075;
-  filter: grayscale(0.45) brightness(0.58);
+  opacity: 0.28;
+  filter: grayscale(0.44) contrast(1.12) brightness(0.6);
   pointer-events: none;
   z-index: 0;
+}
+
+/* 背景画像の上に掛ける透過度の高い暗色・微青灰フィルタ層（左右の氷壁アートを隠さず色味だけ整える） */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(
+      ellipse 68% 66% at 50% 48%,
+      rgba(36, 32, 28, 0.1) 0%,
+      rgba(10, 15, 28, 0.24) 56%,
+      rgba(5, 7, 12, 0.5) 100%
+    ),
+    linear-gradient(180deg, rgba(6, 10, 20, 0.14) 0%, rgba(7, 11, 20, 0.18) 54%, rgba(5, 7, 12, 0.28) 100%);
+}
+
+/* 背景画像を透かしながら繊細な布の織り目だけを添える薄手の透過クロスフィルタ層（静的 GPU 負荷ゼロ） */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M0 0h5v1H0zm5 2.5h5v1H5zM0 5h5v1H0zm5 2.5h5v1H5z' fill='%23a4b4cf' fill-opacity='0.02'/%3E%3Cpath d='M0 1h1v4H0zm2.5 5h1v4h-1zM7.5 2.5h1v4h-1zM5 0h1v4H5z' fill='%23020306' fill-opacity='0.16'/%3E%3Cpath d='M1.5 0h1v10h-1zm6.5 0h1v10h-1z' fill='%236c82aa' fill-opacity='0.012'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85 0.22' numOctaves='2' seed='7'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='64' height='64' filter='url(%23f)' opacity='0.022'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse 86% 84% at 50% 49%, transparent 52%, rgba(3, 4, 8, 0.38) 100%);
+  background-size: 10px 10px, 64px 64px, 100% 100%;
 }
 
 a,

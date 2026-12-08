@@ -1,5 +1,5 @@
 /* =====================================================================
-   3. 上部スリムバー（章インデックス・Releases のみ）
+   3. 上部バー（ファビコンロゴ＋中央章インデックス）
    ===================================================================== */
 .top-bar {
   position: relative;
@@ -7,48 +7,91 @@
   min-height: calc(var(--bar-top-h) + env(safe-area-inset-top, 0px));
   height: auto;
   flex-shrink: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   padding:
     env(safe-area-inset-top, 0px)
-    max(clamp(14px, 2.4vw, 32px), env(safe-area-inset-right, 0px))
+    max(clamp(16px, 2.6vw, 38px), env(safe-area-inset-right, 0px))
     0
-    max(clamp(14px, 2.4vw, 32px), env(safe-area-inset-left, 0px));
-  background: rgba(10, 14, 18, 0.9);
-  border-bottom: 1px solid rgba(202, 169, 107, 0.16);
+    max(clamp(16px, 2.6vw, 38px), env(safe-area-inset-left, 0px));
+  /* 暗色クロス背景へ自然に溶け込む半透明グラデーション（硬い帯境界を排除） */
+  background: linear-gradient(
+    180deg,
+    rgba(6, 8, 12, 0.72) 0%,
+    rgba(8, 11, 16, 0.42) 68%,
+    rgba(8, 11, 16, 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+.top-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(202, 169, 107, 0.1) 18%,
+    rgba(202, 169, 107, 0.24) 50%,
+    rgba(202, 169, 107, 0.1) 82%,
+    transparent 100%
+  );
 }
 
 .brand-btn {
+  justify-self: start;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   background: transparent;
   border: 0;
-  padding: 4px 2px;
+  padding: 5px 4px;
   color: var(--cover-ink);
   font-family: var(--font-serif-en);
-  font-size: 1rem;
+  font-size: 1.12rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.065em;
   white-space: nowrap;
   flex-shrink: 0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  transition: color 0.16s, transform 0.16s;
 }
 
-.brand-btn svg {
-  width: 18px;
-  height: 18px;
-  color: var(--brass);
+.brand-btn:hover {
+  color: var(--brass-hover);
+}
+
+.brand-icon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 6px rgba(202, 169, 107, 0.22));
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+
+.brand-btn:hover .brand-icon {
+  transform: scale(1.06);
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 8px rgba(226, 196, 136, 0.4));
 }
 
 .chapter-tabs {
+  grid-column: 2;
+  justify-self: center;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
   min-width: 0;
+  max-width: 100%;
 }
 
 .chapter-tabs::-webkit-scrollbar {
@@ -56,54 +99,98 @@
 }
 
 .chap-tab {
-  padding: 6px 12px;
+  position: relative;
+  padding: 8px 16px;
   background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
   font-family: var(--font-serif-jp);
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   font-weight: 600;
-  letter-spacing: 0.03em;
-  color: #9e9688;
+  letter-spacing: 0.04em;
+  color: #b5b0a6;
   white-space: nowrap;
-  transition: color 0.16s, border-color 0.16s;
+  transition: color 0.18s, border-color 0.18s, background 0.18s, box-shadow 0.18s, text-shadow 0.18s;
+}
+
+/* 選択中・ホバー時に浮かび上がる四隅彫刻花紋と淡い金唐草パターン */
+.chap-tab::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 2px;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M0.8 10V1.8C0.8 1.2 1.2 0.8 1.8 0.8H10' fill='none' stroke='%23e8cc90' stroke-width='1.15'/%3E%3Ccircle cx='3.1' cy='3.1' r='0.95' fill='%23f6e2b0'/%3E%3C/svg%3E") left top / 9px 9px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M11.2 10V1.8C11.2 1.2 10.8 0.8 10.2 0.8H2' fill='none' stroke='%23e8cc90' stroke-width='1.15'/%3E%3Ccircle cx='8.9' cy='3.1' r='0.95' fill='%23f6e2b0'/%3E%3C/svg%3E") right top / 9px 9px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M0.8 2V10.2C0.8 10.8 1.2 11.2 1.8 11.2H10' fill='none' stroke='%23e8cc90' stroke-width='1.15'/%3E%3Ccircle cx='3.1' cy='8.9' r='0.95' fill='%23f6e2b0'/%3E%3C/svg%3E") left bottom / 9px 9px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M11.2 2V10.2C11.2 10.8 10.8 11.2 10.2 11.2H2' fill='none' stroke='%23e8cc90' stroke-width='1.15'/%3E%3Ccircle cx='8.9' cy='8.9' r='0.95' fill='%23f6e2b0'/%3E%3C/svg%3E") right bottom / 9px 9px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='16' viewBox='0 0 24 16'%3E%3Cpath d='M0 8C4 3 8 3 12 8C16 13 20 13 24 8' fill='none' stroke='%23e2c488' stroke-opacity='0.14' stroke-width='0.8'/%3E%3Cpath d='M0 8C4 13 8 13 12 8C16 3 20 3 24 8' fill='none' stroke='%23caa96b' stroke-opacity='0.11' stroke-width='0.8'/%3E%3C/svg%3E") center / 24px 16px repeat;
+  transition: opacity 0.2s ease;
+}
+
+/* 選択中タブ下端の発光真鍮ライン */
+.chap-tab::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(226, 196, 136, 0.88) 20%, #f7e4b2 50%, rgba(226, 196, 136, 0.88) 80%, transparent 100%);
+  box-shadow:
+    0 0 8px rgba(226, 196, 136, 0.65),
+    0 -2px 10px rgba(202, 169, 107, 0.36);
+  transition: opacity 0.2s ease;
 }
 
 .chap-tab:hover {
   color: var(--cover-ink);
+  background: radial-gradient(ellipse 88% 92% at 50% 100%, rgba(202, 169, 107, 0.12) 0%, transparent 100%);
+  text-shadow: 0 0 10px rgba(202, 169, 107, 0.28);
+}
+
+.chap-tab:hover::before {
+  opacity: 0.42;
 }
 
 .chap-tab.is-active {
-  color: var(--brass-hover);
-  border-bottom-color: var(--brass);
+  color: #f6e1ae;
+  border-color: rgba(202, 169, 107, 0.34);
+  background:
+    radial-gradient(ellipse 96% 110% at 50% 100%, rgba(218, 178, 100, 0.26) 0%, rgba(186, 142, 68, 0.11) 56%, rgba(202, 169, 107, 0.04) 100%),
+    linear-gradient(180deg, rgba(202, 169, 107, 0.06) 0%, rgba(202, 169, 107, 0.14) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.18),
+    inset 0 -1px 8px rgba(218, 178, 100, 0.18),
+    0 2px 10px rgba(0, 0, 0, 0.36),
+    0 0 14px rgba(202, 169, 107, 0.14);
+  text-shadow: 0 0 12px rgba(236, 206, 142, 0.48);
 }
 
-.top-actions {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
+.chap-tab.is-active::before,
+.chap-tab.is-active::after {
+  opacity: 1;
 }
 
-.top-dl {
-  display: inline-flex;
-  align-items: center;
-  height: 31px;
-  padding: 0 13px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #12171d;
-  background: var(--brass);
-  border-radius: 2px;
-  text-decoration: none;
-  white-space: nowrap;
-}
+@media (min-width: 861px) and (max-width: 1120px) {
+  .top-bar {
+    display: flex;
+    justify-content: space-between;
+  }
 
-.top-dl:hover {
-  background: var(--brass-hover);
+  .chap-tab {
+    padding: 8px 11px;
+    font-size: 0.84rem;
+  }
 }
 
 /* =====================================================================
-   8. 下部デスクコントロールバー
+   8. 下部デスクコントロールバー（装飾枠・立体厚みボタン＆ゲージ）
    ===================================================================== */
 .bottom-bar {
   position: relative;
@@ -114,82 +201,316 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(12px, 2.4vw, 28px);
+  gap: clamp(16px, 2.6vw, 34px);
   padding:
-    0
-    max(18px, env(safe-area-inset-right, 0px))
-    env(safe-area-inset-bottom, 0px)
-    max(18px, env(safe-area-inset-left, 0px));
-  background: rgba(10, 14, 18, 0.9);
-  border-top: 1px solid rgba(202, 169, 107, 0.16);
+    5px
+    max(20px, env(safe-area-inset-right, 0px))
+    calc(6px + env(safe-area-inset-bottom, 0px))
+    max(20px, env(safe-area-inset-left, 0px));
+  /* 背景クロスと自然に馴染む半透明ボトムベール（上下バーの突兀な切り離し感を解消） */
+  background: linear-gradient(
+    0deg,
+    rgba(6, 8, 12, 0.76) 0%,
+    rgba(8, 11, 16, 0.44) 70%,
+    rgba(8, 11, 16, 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
 }
 
+.bottom-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(202, 169, 107, 0.1) 18%,
+    rgba(202, 169, 107, 0.22) 50%,
+    rgba(202, 169, 107, 0.1) 82%,
+    transparent 100%
+  );
+}
+
+/* 彫刻入り真鍮コーナー装飾＋立体厚みと多層シャドウを備えた操作ボタン */
 .nav-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 118px;
-  height: 33px;
-  padding: 0 14px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(202, 169, 107, 0.28);
-  border-radius: 2px;
-  font-size: 0.81rem;
+  min-width: 136px;
+  height: 39px;
+  padding: 0 18px;
+  background: linear-gradient(180deg, rgba(30, 30, 34, 0.92) 0%, rgba(19, 19, 22, 0.95) 54%, rgba(11, 11, 14, 0.98) 100%);
+  border: 1px solid rgba(202, 169, 107, 0.5);
+  border-radius: 3px;
+  font-family: var(--font-serif-jp);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--cover-ink);
-  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 206, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 3px 0 #060608,
+    0 4px 0 rgba(202, 169, 107, 0.16),
+    0 6px 13px rgba(0, 0, 0, 0.62);
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    color 0.16s,
+    transform 0.12s,
+    box-shadow 0.14s,
+    opacity 0.15s;
   white-space: nowrap;
 }
 
+.nav-btn::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(202, 169, 107, 0.22);
+  border-radius: 1px;
+  pointer-events: none;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M0.8 11V1.8C0.8 1.2 1.2 0.8 1.8 0.8H11' fill='none' stroke='%23e2c488' stroke-width='1.2'/%3E%3Cpath d='M3.2 7.2V3.2H7.2' fill='none' stroke='%23e2c488' stroke-width='0.9' opacity='0.78'/%3E%3Ccircle cx='3.2' cy='3.2' r='1.1' fill='%23f3dca4'/%3E%3C/svg%3E") left top / 10px 10px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M11.2 11V1.8C11.2 1.2 10.8 0.8 10.2 0.8H1' fill='none' stroke='%23e2c488' stroke-width='1.2'/%3E%3Cpath d='M8.8 7.2V3.2H4.8' fill='none' stroke='%23e2c488' stroke-width='0.9' opacity='0.78'/%3E%3Ccircle cx='8.8' cy='3.2' r='1.1' fill='%23f3dca4'/%3E%3C/svg%3E") right top / 10px 10px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M0.8 1V10.2C0.8 10.8 1.2 11.2 1.8 11.2H11' fill='none' stroke='%23e2c488' stroke-width='1.2'/%3E%3Cpath d='M3.2 4.8V8.8H7.2' fill='none' stroke='%23e2c488' stroke-width='0.9' opacity='0.78'/%3E%3Ccircle cx='3.2' cy='8.8' r='1.1' fill='%23f3dca4'/%3E%3C/svg%3E") left bottom / 10px 10px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M11.2 1V10.2C11.2 10.8 10.8 11.2 10.2 11.2H1' fill='none' stroke='%23e2c488' stroke-width='1.2'/%3E%3Cpath d='M8.8 4.8V8.8H4.8' fill='none' stroke='%23e2c488' stroke-width='0.9' opacity='0.78'/%3E%3Ccircle cx='8.8' cy='8.8' r='1.1' fill='%23f3dca4'/%3E%3C/svg%3E") right bottom / 10px 10px no-repeat;
+}
+
 .nav-btn:hover:not(:disabled) {
-  background: rgba(202, 169, 107, 0.14);
+  background: linear-gradient(180deg, rgba(44, 42, 42, 0.95) 0%, rgba(28, 26, 28, 0.96) 52%, rgba(16, 15, 18, 0.98) 100%);
   border-color: var(--brass-hover);
+  color: #fff6e2;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 218, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.6),
+    0 4px 0 #060608,
+    0 5px 0 rgba(226, 196, 136, 0.26),
+    0 9px 18px rgba(0, 0, 0, 0.68),
+    0 0 14px rgba(202, 169, 107, 0.16);
+}
+
+.nav-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    0 1px 0 #050a18,
+    0 2px 6px rgba(0, 0, 0, 0.58);
 }
 
 .nav-btn:disabled {
-  opacity: 0.3;
+  opacity: 0.36;
   cursor: default;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 206, 0.1),
+    0 2px 0 #050a18,
+    0 3px 6px rgba(0, 0, 0, 0.42);
 }
 
 .progress-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  min-width: 180px;
-  max-width: 300px;
-  flex: 0 1 260px;
+  gap: 7px;
+  padding: 0 8px;
+  min-width: 210px;
+  max-width: 340px;
+  flex: 0 1 300px;
 }
 
 .progress-label {
   font-family: var(--font-serif-en);
-  font-size: 0.8rem;
+  font-size: 0.88rem;
+  font-weight: 600;
   letter-spacing: 0.08em;
-  color: var(--cover-muted);
+  color: #ddd4c3;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
 }
 
+/* 凹み真鍮フレーム・絡み合う唐草スクロール花紋・両端ダイヤ飾りを備えた立体プログレスゲージ */
 .progress-track {
+  position: relative;
   width: 100%;
-  height: 4px;
-  background: rgba(236, 229, 216, 0.12);
-  border-radius: 2px;
-  overflow: hidden;
+  height: 11px;
+  padding: 1.5px;
+  background:
+    /* 連続して絡み合う真鍮の唐草・組紐（ギョーシェ）花紋 */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='10' viewBox='0 0 32 10'%3E%3Cpath d='M0 5C4 1.2 12 1.2 16 5C20 8.8 28 8.8 32 5' fill='none' stroke='%23d9ba7a' stroke-opacity='0.34' stroke-width='0.9'/%3E%3Cpath d='M0 5C4 8.8 12 8.8 16 5C20 1.2 28 1.2 32 5' fill='none' stroke='%23b68f4a' stroke-opacity='0.26' stroke-width='0.85'/%3E%3Ccircle cx='8' cy='5' r='0.95' fill='%23f0d8a0' fill-opacity='0.32'/%3E%3Ccircle cx='24' cy='5' r='0.95' fill='%23f0d8a0' fill-opacity='0.32'/%3E%3C/svg%3E") left center / 32px 100% repeat-x,
+    linear-gradient(180deg, #06070a 0%, #0e1016 54%, #151820 100%);
+  border: 1px solid rgba(202, 169, 107, 0.56);
+  border-radius: 5px;
+  overflow: visible;
   cursor: pointer;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.88),
+    inset 0 -1px 0 rgba(255, 236, 194, 0.14),
+    0 2px 0 #040507,
+    0 3px 0 rgba(202, 169, 107, 0.16),
+    0 5px 11px rgba(0, 0, 0, 0.62);
+}
+
+/* ゲージ両端の絡み唐草キャップ＋真鍮フィニアル */
+.progress-track::before,
+.progress-track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #f5e0ac 0%, #c8a25b 52%, #72501e 100%);
+  border: 1px solid rgba(38, 22, 5, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.8),
+    0 0 0 1.5px rgba(202, 169, 107, 0.22),
+    0 2px 5px rgba(0, 0, 0, 0.76);
+  transform: translateY(-50%) rotate(45deg);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.progress-track::before {
+  left: -5px;
+}
+
+.progress-track::after {
+  right: -5px;
 }
 
 .progress-fill {
+  position: relative;
+  z-index: 1;
   height: 100%;
   width: 0%;
-  background: var(--brass);
+  border-radius: 3px;
+  background:
+    /* 金バー上にも繊細に絡む彫刻スクロール花紋を重ねる */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='10' viewBox='0 0 32 10'%3E%3Cpath d='M0 5C4 1.6 12 1.6 16 5C20 8.4 28 8.4 32 5' fill='none' stroke='%23fff6dd' stroke-opacity='0.34' stroke-width='0.9'/%3E%3Cpath d='M0 5C4 8.4 12 8.4 16 5C20 1.6 28 1.6 32 5' fill='none' stroke='%235a380c' stroke-opacity='0.28' stroke-width='0.85'/%3E%3C/svg%3E") left center / 32px 100% repeat-x,
+    linear-gradient(180deg, #f4dea8 0%, #d8b46d 42%, #b2873f 84%, #876024 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 251, 236, 0.84),
+    inset 0 -1px 1px rgba(66, 40, 10, 0.7),
+    0 0 8px rgba(212, 175, 102, 0.44);
   transition: width 0.28s ease;
 }
 
 .key-hint {
   position: absolute;
-  right: 26px;
-  font-size: 0.72rem;
-  color: #7c756a;
+  right: 28px;
+  font-size: 0.76rem;
+  color: #939aa8;
   letter-spacing: 0.03em;
+}
+
+@media (min-width: 1021px) and (max-width: 1320px) {
+  .key-hint {
+    display: none;
+  }
+}
+
+/* 1440p 以上の大型ディスプレイ向けヘッダー／フッター／ゲージ拡充 */
+@media (min-width: 2200px) and (min-height: 1180px) {
+  .brand-btn {
+    font-size: 1.28rem;
+    gap: 12px;
+  }
+
+  .brand-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .chap-tab {
+    padding: 9px 20px;
+    font-size: 1rem;
+  }
+
+  .nav-btn {
+    min-width: 156px;
+    height: 45px;
+    padding: 0 22px;
+    font-size: 0.96rem;
+  }
+
+  .nav-btn::before {
+    background-size: 11px 11px;
+  }
+
+  .progress-wrap {
+    min-width: 260px;
+    max-width: 400px;
+    flex-basis: 360px;
+    gap: 8px;
+  }
+
+  .progress-label {
+    font-size: 0.96rem;
+  }
+
+  .progress-track {
+    height: 13px;
+  }
+
+  .progress-track::before,
+  .progress-track::after {
+    width: 9px;
+    height: 9px;
+  }
+
+  .key-hint {
+    font-size: 0.84rem;
+    right: 36px;
+  }
+}
+
+@media (min-width: 1021px) and (max-height: 820px) {
+  .brand-btn {
+    font-size: 1.02rem;
+    gap: 8px;
+  }
+
+  .brand-icon {
+    width: 21px;
+    height: 21px;
+  }
+
+  .chap-tab {
+    padding: 5px 12px;
+    font-size: 0.83rem;
+  }
+
+  .nav-btn {
+    height: 33px;
+    min-width: 118px;
+    padding: 0 14px;
+    font-size: 0.81rem;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 206, 0.22),
+      0 2px 0 #050a18,
+      0 3px 0 rgba(202, 169, 107, 0.18),
+      0 4px 10px rgba(0, 0, 0, 0.56);
+  }
+
+  .progress-wrap {
+    gap: 4px;
+  }
+
+  .progress-label {
+    font-size: 0.8rem;
+  }
+
+  .progress-track {
+    height: 9px;
+  }
 }
 
 /* =====================================================================
@@ -242,12 +563,29 @@
 }
 
 .lightbox-close {
-  padding: 4px 10px;
-  background: transparent;
-  border: 1px solid rgba(236, 229, 216, 0.25);
-  border-radius: 2px;
-  font-size: 0.77rem;
+  position: relative;
+  padding: 5px 14px;
+  background: linear-gradient(180deg, rgba(32, 32, 36, 0.94) 0%, rgba(16, 16, 20, 0.98) 100%);
+  border: 1px solid rgba(202, 169, 107, 0.48);
+  border-radius: 3px;
+  font-size: 0.79rem;
+  font-weight: 600;
   color: var(--cover-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 206, 0.18),
+    0 2px 0 #060608,
+    0 4px 8px rgba(0, 0, 0, 0.52);
+  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+}
+
+.lightbox-close:hover {
+  background: linear-gradient(180deg, rgba(48, 46, 46, 0.96) 0%, rgba(24, 24, 28, 0.98) 100%);
+  border-color: var(--brass-hover);
+  transform: translateY(-1px);
+}
+
+.lightbox-close:active {
+  transform: translateY(1px);
 }
 
 .lightbox-body {

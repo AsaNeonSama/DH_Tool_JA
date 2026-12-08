@@ -1,89 +1,222 @@
-/* ==================== 3D 蝶番ハードカバー表紙（0deg ↔ -180deg） ==================== */
+/* ==================== 専用 rAF 蝶番ハードカバー表紙（Z 干渉・GPU 破棄チラつきゼロ） ==================== */
 .cover-door {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: calc(50% - 28px);
-  transform-origin: left center;
-  transform-style: preserve-3d;
-  transform: translateZ(4px) rotateY(0deg);
-  transition: transform var(--cover-anim-ms) var(--cover-ease);
+  inset: 0;
   z-index: 28;
-  will-change: transform;
+  pointer-events: none;
+  overflow: visible;
 }
 
-.book-rig.is-closed:not(.is-opening):not(.is-closing):not(.is-closing-prep) .cover-door {
-  transform: none;
-}
-
-.book-rig:not(.is-closed) .cover-door {
-  transform: translateZ(4px) rotateY(-180deg);
-}
-
+/* デスクトップ開帳時は display:none を使わず GPU テクスチャを保持し、開閉時の再ラスタライズ閃光を防止 */
 .cover-door.is-door-hidden {
-  display: none;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cover-door.is-door-hidden .cover-front,
+.cover-door.is-door-hidden .cover-back,
+.cover-door.is-door-hidden .cover-edge-strip {
+  visibility: hidden;
   pointer-events: none;
 }
 
 .cover-face {
   position: absolute;
-  inset: 0;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  top: 0;
+  bottom: 0;
   overflow: hidden;
+  will-change: transform, opacity;
+  contain: layout style paint;
 }
 
 .cover-front {
-  border-radius: 0 5px 5px 0;
-  border: 1px solid rgba(202, 169, 107, 0.3);
+  left: 50%;
+  width: calc(50% - var(--door-inset));
+  transform-origin: left center;
+  pointer-events: auto;
+  z-index: 2;
+  border-radius: 0 7px 7px 0;
+  border-top: 1px solid var(--leather-brass-rim);
+  border-right: 1px solid var(--leather-brass-rim);
+  border-bottom: 1px solid rgba(6, 5, 4, 0.94);
   border-left: 0;
+  background: var(--leather-lo);
   box-shadow:
-    inset 1px 0 0 rgba(255, 236, 200, 0.06);
-  background: #10151b;
+    /* 分厚い表板が右小口（羊皮紙束）へ落とす多段ベベル＆重量シャドウ */
+    1px 0 0 rgba(33, 27, 22, 1),
+    3px 0 0 rgba(17, 14, 11, 1),
+    5px 1px 0 rgba(8, 6, 5, 1),
+    6px 2px 0 rgba(4, 3, 2, 1),
+    10px 3px 16px rgba(0, 0, 0, 0.82),
+    2px 4px 10px rgba(0, 0, 0, 0.68),
+    inset 0 1px 1px rgba(255, 232, 198, 0.09),
+    inset 0 -4px 6px rgba(0, 0, 0, 0.76);
+  transform: none;
+  opacity: 1;
 }
 
-/* 表紙裏面：border 1px を差し引いた padding で #spread の左ページと 0.0px 完全一致（二重外影なし） */
+.book-rig.is-opening .cover-front,
+.book-rig.is-closing .cover-front {
+  pointer-events: none;
+}
+
+/* 開閉スイング中に光源角が変わる柔らかな陰影ベール（rAF から --door-front-shade で直接駆動） */
+.cover-front::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(
+    90deg,
+    rgba(6, 4, 3, 0.14) 0%,
+    rgba(255, 232, 198, 0.04) 38%,
+    rgba(4, 3, 2, 0.48) 100%
+  );
+  opacity: var(--door-front-shade, 0);
+}
+
+/* 開閉スイング中のみ投影外縁へ追従する 2.5D ハードカバー厚み側面（下端の黒帯追従ゼロ） */
+.cover-edge-strip {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: 50%;
+  width: 0;
+  z-index: 3;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transform-origin: left center;
+  will-change: transform, width, opacity;
+  border-radius: 1px;
+  background: linear-gradient(
+    90deg,
+    #2a231c 0%,
+    #1e1914 16%,
+    #100d0a 36%,
+    #1d1712 52%,
+    #0c0907 70%,
+    #18130f 86%,
+    #26201a 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 198, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
+    inset 1px 0 0 rgba(202, 169, 107, 0.24),
+    inset -1px 0 0 rgba(202, 169, 107, 0.18);
+}
+
+/* 表紙裏面：.board-left (left:0, width:50%) と 0.0px 完全一致・外周ドロップ影は着地時に board-left へ委譲 */
 .cover-back {
-  transform: rotateY(180deg);
-  border-radius: 6px 0 0 6px;
+  left: 0;
+  width: 50%;
+  transform-origin: right center;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  z-index: 1;
+  border-radius: 7px 0 0 7px;
   background:
-    linear-gradient(180deg, var(--leather-hi) 0%, var(--leather) 24%, var(--leather-lo) 100%);
-  padding: 9px 0 17px 5px;
-  border: 1px solid rgba(202, 169, 107, 0.24);
+    radial-gradient(ellipse 92% 55% at 50% 0%, rgba(255, 232, 198, 0.055), transparent 64%),
+    linear-gradient(180deg, var(--leather-hi) 0%, var(--leather-mid) 18%, var(--leather) 56%, var(--leather-lo) 100%);
+  padding:
+    calc(var(--board-pad-top) - 1px)
+    0
+    calc(var(--paper-rim-bot) - 1px)
+    calc(var(--paper-rim-x) - 1px);
+  border: 1px solid var(--leather-brass-rim);
   border-right: 0;
   box-shadow:
-    inset 4px 0 10px rgba(0, 0, 0, 0.45);
+    inset 0 0 0 3px transparent,
+    inset 0 0 0 4px rgba(202, 169, 107, 0.16),
+    inset 2px 1px 2px rgba(255, 232, 198, 0.09),
+    inset 7px 0 10px rgba(4, 3, 2, 0.42),
+    inset 0 -4px 6px rgba(0, 0, 0, 0.74);
 }
 
-/* 破れ欠けの奥にライブ表示と同じ下層羊皮紙色を敷き、着地時のチラつきを防止 */
+/* 破れ欠けの奥にライブ表示と同じ下層羊皮紙色・内側影を敷き、着地時のチラつきを防止 */
 .cover-back::before {
   content: "";
   position: absolute;
-  top: 9px;
-  bottom: 17px;
-  left: 5px;
+  top: calc(var(--board-pad-top) - 1px);
+  bottom: calc(var(--paper-rim-bot) - 1px);
+  left: calc(var(--paper-rim-x) - 1px);
   right: 0;
   background: linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
+  box-shadow:
+    inset 4px 0 8px rgba(40, 24, 8, 0.46),
+    inset 0 4px 7px rgba(40, 24, 8, 0.36),
+    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
   pointer-events: none;
   z-index: 0;
 }
 
-/* 左半分の折り目シャドウを裏面にも重ねて、開閉ハンドオフ時の明度ジャンプを除去 */
+/* 表紙裏へ引き継いだ左ページ小口・下端小口（開閉スイングに 3D 連動し、瞬間消失を防止） */
+.cover-back-fore-left {
+  position: absolute;
+  top: calc(var(--board-pad-top) - 1px);
+  bottom: calc(var(--paper-rim-bot) - 1px);
+  left: calc(var(--paper-rim-x) - 1px);
+  width: calc(var(--door-back-stack, 0px) * var(--stack-scale));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--door-back-bot-h, 0px)), 0 100%);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.cover-back-bot-left {
+  position: absolute;
+  bottom: calc(var(--paper-rim-bot) - 1px);
+  left: calc(var(--paper-rim-x) - 1px);
+  right: 0;
+  height: var(--door-back-bot-h, 0px);
+  clip-path: polygon(calc(var(--door-back-stack, 0px) * var(--stack-scale) - 0.5px) 0, 100% 0, 100% 100%, 0 100%);
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* 裏面スイング時の柔らかな環境光ベール（rAF から --door-back-shade で駆動） */
 .cover-back::after {
   content: "";
   position: absolute;
-  top: 9px;
-  bottom: 17px;
-  right: 0;
-  width: 28px;
+  inset: 0;
   background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(36, 22, 8, 0.05) 48%,
-    rgba(24, 14, 5, 0.16) 92%,
-    rgba(12, 7, 2, 0.28) 100%
+    270deg,
+    rgba(10, 6, 3, 0.24) 0%,
+    rgba(24, 15, 7, 0.08) 42%,
+    rgba(10, 6, 3, 0.36) 100%
   );
+  opacity: var(--door-back-shade, 0);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* 左半分の折り目シャドウと綴じ糸を裏面ページにも重ねて、着地ハンドオフ時の明度ジャンプを除去 */
+.cover-back-crease {
+  position: absolute;
+  top: calc(var(--board-pad-top) - 1px);
+  bottom: calc(var(--paper-rim-bot) - 1px);
+  right: 0;
+  width: 33px;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 34px,
+      rgba(220, 194, 146, 0.08) 34px,
+      rgba(220, 194, 146, 0.08) 40px,
+      transparent 40px,
+      transparent 96px
+    ) 100% 0 / 1px 96px repeat-y,
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(36, 22, 8, 0.05) 44%,
+      rgba(24, 14, 5, 0.19) 86%,
+      rgba(10, 6, 2, 0.4) 100%
+    );
   pointer-events: none;
   z-index: 4;
 }
@@ -95,17 +228,42 @@
   height: 100%;
 }
 
-/* 外側端のワンクリックめくり領域 */
+/* ハードカバー開閉時に右ページ上へ落ちる連動キャストシャドウ（rAF で 0..90deg 区間のみ投影） */
+.cover-cast-shadow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  right: 0;
+  z-index: 11;
+  pointer-events: none;
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    rgba(10, 6, 3, 0.44) 0%,
+    rgba(14, 9, 4, 0.22) 34%,
+    rgba(18, 12, 5, 0.07) 68%,
+    transparent 100%
+  );
+  opacity: 0;
+  transform: scaleX(0.08);
+  will-change: transform, opacity;
+}
+
+/* 外側端のワンクリックめくり領域（デスクトップ時は上面ページの実際の外縁に追従） */
 .edge-hit {
   position: absolute;
   top: 0;
   bottom: 128px;
   width: 24px;
-  z-index: 12;
+  z-index: 22;
   background: transparent;
   border: 0;
   padding: 0;
-  transition: background 0.2s;
+  transition:
+    background 0.2s,
+    left var(--stack-anim-ms) var(--stack-ease),
+    right var(--stack-anim-ms) var(--stack-ease);
 }
 
 .edge-hit:disabled {
@@ -141,11 +299,41 @@
   bottom: 0;
   width: 128px;
   height: 128px;
-  z-index: 15;
+  z-index: 23;
   padding: 0;
   border: 0;
   background: transparent;
   overflow: hidden;
+  transition:
+    left var(--stack-anim-ms) var(--stack-ease),
+    right var(--stack-anim-ms) var(--stack-ease),
+    bottom var(--stack-anim-ms) var(--stack-ease);
+}
+
+/* デスクトップ見開きでは偽の CSS 角三角形を抑止し、実ページカール層 (.curl-layer) による本物の角めくりへ統一 */
+@media (min-width: 1021px) {
+  .corner-peel::before,
+  .corner-peel::after {
+    display: none;
+  }
+
+  .edge-hit-prev {
+    left: var(--stack-left-vis);
+  }
+
+  .edge-hit-next {
+    right: var(--stack-right-vis);
+  }
+
+  .corner-peel-prev {
+    left: var(--stack-left-vis);
+    bottom: var(--bottom-left-h);
+  }
+
+  .corner-peel-next {
+    right: var(--stack-right-vis);
+    bottom: var(--bottom-right-h);
+  }
 }
 
 .corner-peel:disabled {
@@ -253,11 +441,11 @@
   }
 }
 
-/* 右下／左下角からの斜めカールめくりアニメーション層 */
+/* 右下／左下角からの斜めカールめくりアニメーション層（小口層 z-index:20 の直下で自然に収束） */
 .curl-layer {
   position: absolute;
   inset: 0;
-  z-index: 22;
+  z-index: 18;
   pointer-events: none;
   overflow: hidden;
   display: none;
@@ -282,7 +470,87 @@
   transform-origin: 0 0;
   overflow: hidden;
   will-change: transform, clip-path;
-  filter: drop-shadow(0 0 14px rgba(20, 11, 3, 0.34));
+}
+
+.curl-slot > .page,
+.curl-flap > .page {
+  position: relative;
+  z-index: 1;
+}
+
+/* カール中ページ背面の羊皮紙下敷き層（破れ欠け奥の明暗フラッシュを防止） */
+.curl-under {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
+}
+
+.curl-under-left {
+  box-shadow:
+    inset 4px 0 8px rgba(40, 24, 8, 0.46),
+    inset 0 4px 7px rgba(40, 24, 8, 0.36),
+    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
+}
+
+.curl-under-right {
+  box-shadow:
+    inset -4px 0 8px rgba(40, 24, 8, 0.46),
+    inset 0 4px 7px rgba(40, 24, 8, 0.36),
+    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
+}
+
+/* カール中ページの中央綴じ谷シャドウ（.spine-crease の左右半分と完全一致させ、開始／ホバー／着地時の跳びを除去） */
+.curl-crease {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 33px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.curl-crease-left {
+  right: 0;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 34px,
+      rgba(220, 194, 146, 0.08) 34px,
+      rgba(220, 194, 146, 0.08) 40px,
+      transparent 40px,
+      transparent 96px
+    ) 100% 0 / 1px 96px repeat-y,
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(36, 22, 8, 0.05) 44%,
+      rgba(24, 14, 5, 0.19) 86%,
+      rgba(10, 6, 2, 0.4) 100%
+    );
+}
+
+.curl-crease-right {
+  left: 0;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 34px,
+      rgba(220, 194, 146, 0.08) 34px,
+      rgba(220, 194, 146, 0.08) 40px,
+      transparent 40px,
+      transparent 96px
+    ) 0 0 / 1px 96px repeat-y,
+    linear-gradient(
+      90deg,
+      rgba(10, 6, 2, 0.4) 0%,
+      rgba(24, 14, 5, 0.19) 14%,
+      rgba(36, 22, 8, 0.05) 56%,
+      transparent 100%
+    );
 }
 
 /* 単ページモード専用の純 GPU コンポジットめくり／表紙開閉（Android Chrome のタイルちらつき防止） */

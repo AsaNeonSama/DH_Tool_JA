@@ -21,10 +21,10 @@
   const SINGLE_MODE_MAX_W = 1020;
 
   /** 斜めカールめくりアニメーション時間 (ms)。 */
-  const CURL_DURATION_MS = 580;
+  const CURL_DURATION_MS = 640;
 
-  /** 3D 蝶番ハードカバー開閉アニメーション時間 (ms)。 */
-  const COVER_ANIM_MS = 620;
+  /** 専用 rAF 蝶番ハードカバー開閉アニメーション時間 (ms)。CSS `--cover-anim-ms` と一致させる。 */
+  const COVER_ANIM_MS = 820;
 
   /** 単ページ（モバイル）向け GPU スライドめくりアニメーション時間 (ms)。 */
   const SINGLE_TURN_MS = 320;

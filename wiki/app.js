@@ -12,6 +12,17 @@
   const NS = root.DHWiki;
   const SINGLE_MODE_MAX_W = NS.CONSTS.SINGLE_MODE_MAX_W;
   const SWIPE_MIN_X = NS.CONSTS.SWIPE_MIN_X;
+
+  /** 閉じた状態の右小口ページ束幅 (px)。p.01 の右小口 (24px) より厚くして開く時に自然減少させる。 */
+  const CLOSED_STACK_RIGHT_PX = 28;
+
+  /** 見開き時の左右ページ束の最小幅・可変幅 (px)。左右合計は常に 28px で一定（外縁固定・上面側へ増厚）。 */
+  const OPEN_STACK_MIN_PX = 4;
+  const OPEN_STACK_SPAN_PX = 20;
+
+  /** 見開き時の下端小口の最小高・可変高 (px)。底辺固定で上方向へ控えめに積み上げる（左右合計 11px 一定）。 */
+  const BOTTOM_EDGE_MIN_PX = 3;
+  const BOTTOM_EDGE_SPAN_PX = 5;
   const pad2 = NS.dom.pad2;
   const pagesMod = NS.pages;
   const curlMod = NS.curl;
@@ -21,6 +32,7 @@
   const coverDoor = document.getElementById("coverDoor");
   const coverFrontSlot = document.getElementById("coverFrontSlot");
   const coverBackSlot = document.getElementById("coverBackSlot");
+  const coverEdgeStrip = document.getElementById("coverEdgeStrip");
   const spreadWrap = document.getElementById("spreadWrap");
   const spreadEl = document.getElementById("spread");
   const curlLayer = document.getElementById("curlLayer");
@@ -157,7 +169,7 @@
    */
   function mountSpread(pos) {
     const cover = pos === 0;
-    bookRig.classList.remove("is-opening", "is-open-handoff", "is-closing", "is-closing-prep", "is-curling");
+    bookRig.classList.remove("is-opening", "is-open-handoff", "is-closing", "is-closing-prep", "is-curling", "is-corner-peeling");
     bookRig.classList.toggle("is-closed", cover);
     coverBackSlot.replaceChildren();
 
@@ -183,9 +195,94 @@
   }
 
   /**
-   * 上部タブ・下部進捗・左右の立体ページ束厚み・めくりボタンの有効状態を同期する。
+   * 指定ビュー位置に対応する左右ページ束幅・下端アーチ高を算出する。
+   * @param {number} pos 0=表紙, 1..max=本文
+   * @returns {{ left: number, right: number, bottomLeft: number, bottomRight: number }} 小口寸法
    */
-  function syncChrome() {
+  function computeStackMetrics(pos) {
+    if (pos <= 0) {
+      return {
+        left: 0,
+        right: CLOSED_STACK_RIGHT_PX,
+        bottomLeft: 0,
+        bottomRight: 0,
+      };
+    }
+    const max = maxPos();
+    const openRatio = max > 1 ? Math.max(0, Math.min(1, (pos - 1) / (max - 1))) : 0;
+    const totalSide = OPEN_STACK_MIN_PX * 2 + OPEN_STACK_SPAN_PX;
+    const totalBot = BOTTOM_EDGE_MIN_PX * 2 + BOTTOM_EDGE_SPAN_PX;
+    const left = Math.round(OPEN_STACK_MIN_PX + openRatio * OPEN_STACK_SPAN_PX);
+    const bottomLeft = Math.round(BOTTOM_EDGE_MIN_PX + openRatio * BOTTOM_EDGE_SPAN_PX);
+    return {
+      left: left,
+      right: totalSide - left,
+      bottomLeft: bottomLeft,
+      bottomRight: totalBot - bottomLeft,
+    };
+  }
+
+  /**
+   * 左右ページ束および下端アーチ小口の CSS カスタムプロパティを更新する。
+   * @param {{ left: number, bottomLeft: number }} leftM 左側寸法
+   * @param {{ right: number, bottomRight: number }} rightM 右側寸法
+   * @param {boolean} [snap] true の場合はトランジションなしで即時反映
+   */
+  function applyStackVars(leftM, rightM, snap) {
+    const rootStyle = document.documentElement.style;
+    if (snap) bookRig.classList.add("is-stack-snap");
+    rootStyle.setProperty("--stack-left", leftM.left + "px");
+    rootStyle.setProperty("--stack-right", rightM.right + "px");
+    rootStyle.setProperty("--bottom-left-h", leftM.bottomLeft + "px");
+    rootStyle.setProperty("--bottom-right-h", rightM.bottomRight + "px");
+    if (snap) {
+      void bookRig.offsetWidth;
+      bookRig.classList.remove("is-stack-snap");
+    }
+  }
+
+  /**
+   * めくり方向に応じたタイミングで左右ページ束の厚みを同期する。
+   * - `sync`（既定）: 左右ともに `pos` へ同期
+   * - `keep`: rAF 側で毎フレーム補間するため小口変数を変更しない
+   * - `defer-left`: 次へめくり開始時。右束のみ即時減少し、左束は `prevPos` のまま保持
+   * - `defer-right`: 前へめくり開始時。左束のみ即時減少し、右束は `prevPos` のまま保持
+   * @param {number} pos 目標正規位置
+   * @param {{ mode?: "sync"|"keep"|"defer-left"|"defer-right", prevPos?: number, snap?: boolean }} [opts] オプション
+   */
+  function syncStack(pos, opts) {
+    const cfg = opts || {};
+    const mode = cfg.mode || "sync";
+    if (mode === "keep") return;
+    const snap = Boolean(cfg.snap);
+    const targetM = computeStackMetrics(pos);
+    if (mode === "defer-left" && typeof cfg.prevPos === "number") {
+      applyStackVars(computeStackMetrics(cfg.prevPos), targetM, snap);
+      return;
+    }
+    if (mode === "defer-right" && typeof cfg.prevPos === "number") {
+      applyStackVars(targetM, computeStackMetrics(cfg.prevPos), snap);
+      return;
+    }
+    applyStackVars(targetM, targetM, snap);
+  }
+
+  /**
+   * アニメーション完了時に保留していた着地側のページ束厚みを確定する。
+   * @param {number} targetPos 完了した目標正規位置
+   * @param {boolean} [snap] true の場合は即時スナップ
+   */
+  function commitStack(targetPos, snap) {
+    if (targetPos !== currentPos) return;
+    syncStack(targetPos, { mode: "sync", snap: Boolean(snap) });
+  }
+
+  /**
+   * 上部タブ・下部進捗・左右の立体ページ束厚み・めくりボタンの有効状態を同期する。
+   * @param {{ stackMode?: "sync"|"keep"|"defer-left"|"defer-right", prevPos?: number, snap?: boolean }} [opts] 厚み同期オプション
+   */
+  function syncChrome(opts) {
+    const cfg = opts || {};
     const max = maxPos();
     const atStart = currentPos <= 0;
     const atEnd = currentPos >= max;
@@ -211,19 +308,11 @@
       progressLabel.textContent = "p." + pad2(currentPos) + "–" + pad2(rightNo) + " / " + pad2(pages.length);
     }
 
-    const rootStyle = document.documentElement.style;
-    if (currentPos === 0) {
-      rootStyle.setProperty("--stack-left", "0px");
-      rootStyle.setProperty("--stack-right", "24px");
-      rootStyle.setProperty("--bottom-left-h", "0px");
-      rootStyle.setProperty("--bottom-right-h", "0px");
-    } else {
-      const openRatio = max > 1 ? Math.max(0, Math.min(1, (currentPos - 1) / (max - 1))) : 0;
-      rootStyle.setProperty("--stack-left", Math.round(4 + openRatio * 22) + "px");
-      rootStyle.setProperty("--stack-right", Math.round(26 - openRatio * 22) + "px");
-      rootStyle.setProperty("--bottom-left-h", Math.round(5 + openRatio * 7) + "px");
-      rootStyle.setProperty("--bottom-right-h", Math.round(12 - openRatio * 7) + "px");
-    }
+    syncStack(currentPos, {
+      mode: cfg.stackMode || "sync",
+      prevPos: cfg.prevPos,
+      snap: Boolean(cfg.snap),
+    });
 
     let activeKey = "cover";
     if (currentPos > 0) {
@@ -289,13 +378,26 @@
 
     const prevPos = currentPos;
     const dir = nextPos > prevPos ? "next" : "prev";
+    // 見開き ↔ 見開き（右下角／左下角のホバーめくりからシームレス連続または新規カール）
+    const hoverSession =
+      animate && !reduceMotion && hasMounted && !isSingleMode && prevPos > 0 && nextPos > 0
+        ? flipCtrl.consumeCornerHover(dir, nextPos)
+        : null;
+    if (hoverSession) {
+      currentPos = nextPos;
+      syncChrome({ stackMode: "keep" });
+      if (shouldHash) syncHash(currentPos);
+      flipCtrl.continueSpreadCurl(hoverSession);
+      return;
+    }
+
     flipCtrl.cancelCurl();
 
     // 初回・アニメーションなし・モーション低減
     if (!animate || reduceMotion || !hasMounted) {
       currentPos = nextPos;
       mountSpread(currentPos);
-      syncChrome();
+      syncChrome({ snap: true });
       if (shouldHash) syncHash(currentPos);
       return;
     }
@@ -333,31 +435,37 @@
     if (spreadEl.children.length < 2) {
       currentPos = nextPos;
       mountSpread(currentPos);
-      syncChrome();
+      syncChrome({ snap: true });
       if (shouldHash) syncHash(currentPos);
       return;
     }
 
-    const oldLeft = spreadEl.children[0].cloneNode(true);
-    const oldRight = spreadEl.children[1].cloneNode(true);
+    const oldLeftLive = spreadEl.children[0];
+    const oldRightLive = spreadEl.children[1];
+    oldLeftLive.classList.remove("is-flash");
+    oldRightLive.classList.remove("is-flash");
     const newLeft = buildPageNode(nextPos, "left");
     const newRight = nextPos + 1 <= pages.length ? buildPageNode(nextPos + 1, "right") : buildPageNode(pages.length + 1, "right");
 
-    // 背面（めくられた下に覗く側）を先に配置
+    // 静止側ライブ DOM は差し替えず、めくる側の実 DOM のみカール層へ移して再描画閃光を防ぐ
+    const departingNode = dir === "next" ? oldRightLive : oldLeftLive;
+    const departingScroll = departingNode.querySelector(".page-scroll");
+    const savedScrollTop = departingScroll ? departingScroll.scrollTop : 0;
     if (dir === "next") {
-      spreadEl.replaceChildren(oldLeft, newRight);
+      spreadEl.replaceChild(newRight, oldRightLive);
     } else {
-      spreadEl.replaceChildren(newLeft, oldRight);
+      spreadEl.replaceChild(newLeft, oldLeftLive);
     }
 
     currentPos = nextPos;
-    syncChrome();
+    // 左右ページ束の厚みは playSpreadCurl の rAF がカール進行と同期して連続補間する
+    syncChrome({ stackMode: "keep" });
     if (shouldHash) syncHash(currentPos);
 
     if (dir === "next") {
-      flipCtrl.playSpreadCurl("next", oldRight, newLeft, currentPos);
+      flipCtrl.playSpreadCurl("next", oldRightLive, newLeft, prevPos, currentPos, savedScrollTop);
     } else {
-      flipCtrl.playSpreadCurl("prev", oldLeft, newRight, currentPos);
+      flipCtrl.playSpreadCurl("prev", oldLeftLive, newRight, prevPos, currentPos, savedScrollTop);
     }
   }
 
@@ -414,7 +522,9 @@
   flipCtrl = curlMod.createFlipController({
     bookRig: bookRig,
     coverDoor: coverDoor,
+    coverFrontSlot: coverFrontSlot,
     coverBackSlot: coverBackSlot,
+    coverEdgeStrip: coverEdgeStrip,
     spreadWrap: spreadWrap,
     spreadEl: spreadEl,
     curlLayer: curlLayer,
@@ -426,7 +536,11 @@
     makeClosedCover: buildCoverNode,
     makeInteriorPage: buildPageNode,
     mountSpread: mountSpread,
+    computeStackMetrics: computeStackMetrics,
+    maxPos: maxPos,
     syncChrome: syncChrome,
+    syncStack: syncStack,
+    commitStack: commitStack,
     syncHash: syncHash,
   });
 
@@ -437,6 +551,24 @@
   edgeNext.addEventListener("click", function () { edgeNext.blur(); step("next"); });
   cornerPrev.addEventListener("click", function () { cornerPrev.blur(); step("prev"); });
   cornerNext.addEventListener("click", function () { cornerNext.blur(); step("next"); });
+
+  // デスクトップのポインターホバーで実ページ角を滑らかにめくり上げ、クリック時はそのまま本めくりへ連続接続
+  cornerPrev.addEventListener("pointerenter", function (ev) {
+    if (ev.pointerType === "touch") return;
+    flipCtrl.setCornerHover("prev", true);
+  });
+  cornerPrev.addEventListener("pointerleave", function (ev) {
+    if (ev.pointerType === "touch") return;
+    flipCtrl.setCornerHover("prev", false);
+  });
+  cornerNext.addEventListener("pointerenter", function (ev) {
+    if (ev.pointerType === "touch") return;
+    flipCtrl.setCornerHover("next", true);
+  });
+  cornerNext.addEventListener("pointerleave", function (ev) {
+    if (ev.pointerType === "touch") return;
+    flipCtrl.setCornerHover("next", false);
+  });
 
   progressTrack.addEventListener("click", function (ev) {
     const rect = progressTrack.getBoundingClientRect();
@@ -529,7 +661,10 @@
       flipCtrl.cancelCurl();
       currentPos = normalizePos(currentPos);
       mountSpread(currentPos);
-      syncChrome();
+      syncChrome({ snap: true });
+    } else if (!flipCtrl.isAnimating()) {
+      flipCtrl.cancelCurl();
+      syncStack(currentPos, { mode: "sync", snap: true });
     }
   });
 
@@ -550,6 +685,6 @@
     goToId(window.location.hash, false);
   } else {
     mountSpread(0);
-    syncChrome();
+    syncChrome({ snap: true });
   }
 })(typeof globalThis !== "undefined" ? globalThis : window);
