@@ -829,10 +829,7 @@
             frag.appendChild(el("h1", "p-h1", chunkIdx === 0
               ? "新呪文 " + spells.length + " 種（" + (chunkIdx + 1) + "/" + spellChunks.length + "）"
               : "新呪文（続き・" + (chunkIdx + 1) + "/" + spellChunks.length + "）"));
-            if (chunkIdx === 0) {
-              frag.appendChild(rp("サーバー側とクライアント PAK の両方が必要です。**ロビーの馬車**から、原版 5 種と合わせて全 **" + (5 + spells.length) + " 種** を選んで装備できます。", "p-lead"));
-            }
-            const wrap = el("div", "entry-list");
+            const wrap = el("div", "entry-list is-spell-grid");
             for (let k = 0; k < slice.length; k += 1) {
               const s = slice[k];
               const tags = [];
@@ -848,14 +845,13 @@
                 note: s.note,
               }));
             }
-            frag.appendChild(wrap);
             if (chunkIdx === spellChunks.length - 1) {
-              const spNote = el("div", "p-note");
-              spNote.style.marginTop = "clamp(14px, 2.2vh, 26px)";
+              const spNote = el("div", "p-note is-spell-foot");
               spNote.appendChild(el("span", "p-note-title", "使用時の前提"));
               spNote.appendChild(rp("試合前にサーバー側で **「カスタムスペル(新呪文5種)」** を ON にし、参加者全員がクライアント **「MOD管理」** タブから `DH_TotemSpells_Client_p.pak` を導入したうえで、**ロビーの馬車**から装備してください。"));
-              frag.appendChild(spNote);
+              wrap.appendChild(spNote);
             }
+            frag.appendChild(wrap);
             return frag;
           };
         })(group, ci),
@@ -881,7 +877,6 @@
             const frag = document.createDocumentFragment();
             frag.appendChild(el("span", "p-kicker", "Section 4.5"));
             frag.appendChild(el("h1", "p-h1", "自動適用 JS パッチ（" + defaults.length + "種）"));
-            frag.appendChild(rp("サーバー起動時に毎回自動で読み込まれます。チェック操作は不要です。", "p-lead"));
             const wrap = el("div", "entry-list");
             for (let k = 0; k < slice.length; k += 1) {
               const d = slice[k];
@@ -893,6 +888,7 @@
               }));
             }
             frag.appendChild(wrap);
+            frag.appendChild(rp("サーバー起動時に毎回自動で読み込まれます。チェック操作は不要です。", "p-page-foot page-bottom"));
             return frag;
           };
         })(group),
@@ -919,9 +915,6 @@
             const frag = document.createDocumentFragment();
             frag.appendChild(el("span", "p-kicker", "Section 4.6 — Server Only"));
             frag.appendChild(el("h1", "p-h1", "実用系 MOD（" + rLabel + "）"));
-            if (chunkIdx === 0) {
-              frag.appendChild(rp("ホストが選ぶだけで動作します。参加者側の追加導入は不要です。", "p-lead"));
-            }
             const wrap = el("div", "entry-list");
             for (let k = 0; k < slice.length; k += 1) {
               const m = slice[k];
@@ -935,6 +928,9 @@
               }));
             }
             frag.appendChild(wrap);
+            if (chunkIdx === 0) {
+              frag.appendChild(rp("ホストが選ぶだけで動作します。参加者側の追加導入は不要です。", "p-page-foot page-bottom"));
+            }
             return frag;
           };
         })(group, ci, range),
@@ -961,9 +957,6 @@
             const frag = document.createDocumentFragment();
             frag.appendChild(el("span", "p-kicker", "Section 4.7 — Server Only"));
             frag.appendChild(el("h1", "p-h1", "バラエティ MOD（" + rLabel + "）"));
-            if (chunkIdx === 0) {
-              frag.appendChild(rp("お祭り・練習・クルージング観賞用のユニークなルールです（参加者導入不要）。", "p-lead"));
-            }
             const wrap = el("div", "entry-list");
             for (let k = 0; k < slice.length; k += 1) {
               const m = slice[k];
@@ -977,6 +970,9 @@
               }));
             }
             frag.appendChild(wrap);
+            if (chunkIdx === 0) {
+              frag.appendChild(rp("お祭り・練習・クルージング観賞用のユニークなルールです（参加者導入不要）。", "p-page-foot page-bottom"));
+            }
             return frag;
           };
         })(group, ci, range),
@@ -1134,9 +1130,12 @@
 
         box.appendChild(el("div", "colophon-rule"));
 
+        const noteHeading = el("p", "colophon-note colophon-note-heading", "注記：");
+        box.appendChild(noteHeading);
+
         const note1 = el("p", "colophon-note");
         note1.textContent =
-          "注記：本ソフトウェアのパッケージ内には本ライセンス（DH_Tool_JA Custom Source-Available Non-Commercial License）が含まれています。ソフトウェア本体のみを配布する場合、本ライセンスを別途配布する必要はありません。ダウンロードした時点で、本ライセンスの内容を承知し同意したものとみなされます。";
+          "本ソフトウェアのパッケージ内には本ライセンス（DH_Tool_JA Custom Source-Available Non-Commercial License）が含まれています。ソフトウェア本体のみを配布する場合、本ライセンスを別途配布する必要はありません。ダウンロードした時点で、本ライセンスの内容を承知し同意したものとみなされます。";
         box.appendChild(note1);
 
         const note2 = el("p", "colophon-note");
@@ -1191,6 +1190,11 @@
     art.decoding = "sync";
     art.addEventListener("error", function () { art.style.display = "none"; });
     div.appendChild(art);
+
+    // 背表紙から前表紙の装訂継ぎ目を途切れなく覆う革装ラップ（外周ベベル含む）
+    const wrap = el("div", "cover-leather-wrap");
+    wrap.setAttribute("aria-hidden", "true");
+    div.appendChild(wrap);
 
     div.appendChild(el("div", "cover-emboss-frame"));
 

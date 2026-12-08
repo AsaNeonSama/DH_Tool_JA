@@ -96,6 +96,15 @@
   margin-bottom: clamp(9px, calc(10px + (100vh - 900px) * 0.03), 16px);
 }
 
+/* セクション末尾の補足注記（ページ底部へ配置して見開き左右の項目開始位置を揃える） */
+.p-page-foot {
+  margin: auto 0 0;
+  padding-top: clamp(8px, 1.2vh, 14px);
+  font-size: clamp(0.76rem, calc(0.76rem + (100vh - 900px) * 0.006), 0.84rem);
+  color: var(--ink-muted);
+  line-height: 1.56;
+}
+
 .step-badge {
   font-family: var(--font-serif-en);
   font-size: 0.88rem;
@@ -107,7 +116,7 @@
 
 /* 目次（ドットリーダー付き・画面高に合わせてゆとりを自動配分） */
 .toc-book-group {
-  margin-bottom: clamp(6px, calc(8px + (100vh - 900px) * 0.04), 18px);
+  margin-bottom: clamp(6px, calc(7px + (100vh - 900px) * 0.032), 13px);
 }
 
 .toc-book-chap {
@@ -115,14 +124,14 @@
   font-size: clamp(0.84rem, calc(0.84rem + (100vh - 900px) * 0.009), 0.94rem);
   font-weight: 700;
   color: var(--ink);
-  margin-bottom: clamp(2px, 0.4vh, 5px);
+  margin-bottom: clamp(2px, 0.36vh, 4px);
 }
 
 .toc-book-row {
   display: flex;
   align-items: baseline;
   width: 100%;
-  padding: clamp(2px, calc(2.5px + (100vh - 900px) * 0.015), 5.5px) 6px;
+  padding: clamp(2px, calc(2.2px + (100vh - 900px) * 0.012), 4.5px) 6px;
   background: transparent;
   border: 0;
   text-align: left;
@@ -464,7 +473,37 @@ table.p-table th:last-child {
 }
 
 .entry.is-spell {
-  padding: clamp(10px, calc(12px + (100vh - 900px) * 0.055), 22px) 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: clamp(10px, calc(12px + (100vh - 900px) * 0.045), 20px) 6px;
+  box-sizing: border-box;
+  min-height: 0;
+}
+
+.entry.is-spell .tiers {
+  margin-top: clamp(7px, 1vh, 12px);
+}
+
+.p-note.is-spell-foot {
+  margin-top: clamp(14px, 2.2vh, 26px);
+  margin-bottom: 0;
+}
+
+/* デスクトップ見開きでは新呪文 3 スロットを全ページ等比（1fr x 3）で揃え、左右ページの区切り線と末頁カード高さを統一 */
+@media (min-width: 1021px) and (min-height: 680px) {
+  .entry-list.is-spell-grid {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+  }
+
+  .entry-list.is-spell-grid .p-note.is-spell-foot {
+    grid-row: 3;
+    align-self: end;
+    margin-top: 0;
+  }
 }
 
 .entry.is-compact-mod {
@@ -661,6 +700,7 @@ table.p-table th:last-child {
 }
 
 .colophon-note {
+  width: 100%;
   max-width: 500px;
   text-align: left;
   text-indent: 1em;
@@ -668,6 +708,11 @@ table.p-table th:last-child {
   line-height: 1.82;
   color: var(--ink-muted);
   margin: 0 auto 12px !important;
+}
+
+.colophon-note.colophon-note-heading {
+  text-indent: 0;
+  margin-bottom: 0 !important;
 }
 
 .colophon-rights {
@@ -678,19 +723,51 @@ table.p-table th:last-child {
 }
 
 .colophon-btn {
+  position: relative;
   margin-top: 22px;
-  padding: 8px 20px;
-  background: transparent;
-  border: 1px solid var(--ink-rule-strong);
-  border-radius: 2px;
+  padding: 9px 24px;
+  background: linear-gradient(180deg, rgba(242, 230, 202, 0.72) 0%, rgba(214, 194, 154, 0.58) 100%);
+  border: 1px solid rgba(112, 76, 30, 0.58);
+  border-radius: 3px;
   font-family: var(--font-serif-jp);
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 236, 0.7),
+    0 2px 0 rgba(94, 62, 24, 0.46),
+    0 4px 10px rgba(48, 30, 12, 0.22);
+  transition: background 0.15s, transform 0.12s, box-shadow 0.14s;
+}
+
+.colophon-btn::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(112, 76, 30, 0.24);
+  border-radius: 1px;
+  pointer-events: none;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M0.8 11V1.8C0.8 1.2 1.2 0.8 1.8 0.8H11' fill='none' stroke='%23724d1a' stroke-width='1.2'/%3E%3Ccircle cx='3.2' cy='3.2' r='1.0' fill='%235a3a12'/%3E%3C/svg%3E") left top / 9px 9px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M11.2 11V1.8C11.2 1.2 10.8 0.8 10.2 0.8H1' fill='none' stroke='%23724d1a' stroke-width='1.2'/%3E%3Ccircle cx='8.8' cy='3.2' r='1.0' fill='%235a3a12'/%3E%3C/svg%3E") right top / 9px 9px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M0.8 1V10.2C0.8 10.8 1.2 11.2 1.8 11.2H11' fill='none' stroke='%23724d1a' stroke-width='1.2'/%3E%3Ccircle cx='3.2' cy='8.8' r='1.0' fill='%235a3a12'/%3E%3C/svg%3E") left bottom / 9px 9px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M11.2 1V10.2C11.2 10.8 10.8 11.2 10.2 11.2H1' fill='none' stroke='%23724d1a' stroke-width='1.2'/%3E%3Ccircle cx='8.8' cy='8.8' r='1.0' fill='%235a3a12'/%3E%3C/svg%3E") right bottom / 9px 9px no-repeat;
 }
 
 .colophon-btn:hover {
-  background: rgba(114, 77, 26, 0.14);
+  background: linear-gradient(180deg, rgba(248, 238, 212, 0.9) 0%, rgba(224, 202, 158, 0.78) 100%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.8),
+    0 3px 0 rgba(94, 62, 24, 0.48),
+    0 6px 12px rgba(48, 30, 12, 0.26);
+}
+
+.colophon-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 3px rgba(68, 42, 12, 0.32),
+    0 1px 0 rgba(94, 62, 24, 0.44);
 }
 
 .lined-memo {
@@ -711,4 +788,383 @@ table.p-table th:last-child {
     rgba(58, 39, 18, 0.08) 31px,
     rgba(58, 39, 18, 0.08) 32px
   );
+}
+
+/* 1080p 帯デスクトップ見開き（高さ 981〜1160px）の密度調整（全頁ゼロ溢れ・快適な可読性を両立） */
+@media (min-width: 1021px) and (min-height: 981px) and (max-height: 1160px) {
+  .p-h1 {
+    font-size: 1.32rem;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+  }
+
+  .p-h2 {
+    margin: 10px 0 5px;
+    font-size: 0.98rem;
+  }
+
+  .p-lead {
+    font-size: 0.83rem;
+    line-height: 1.54;
+    margin-bottom: 9px;
+  }
+
+  .toc-book-group {
+    margin-bottom: 7px;
+  }
+
+  .toc-book-row {
+    padding: 2.5px 5px;
+    font-size: 0.81rem;
+    line-height: 1.4;
+  }
+
+  .p-box {
+    padding: 9px 13px;
+    margin: 6px 0;
+    font-size: 0.82rem;
+    line-height: 1.5;
+  }
+
+  .p-note {
+    margin: 7px 0;
+    padding: 7px 11px;
+    font-size: 0.81rem;
+    line-height: 1.48;
+  }
+
+  .entry {
+    padding: 7.5px 5px;
+  }
+
+  .entry.is-compact-mod {
+    padding: 6px 5px;
+  }
+
+  .entry-title {
+    font-size: 0.92rem;
+  }
+
+  .entry p {
+    font-size: 0.81rem;
+    line-height: 1.48;
+  }
+}
+
+/* 1080p 未満デスクトップ見開き（高さ <= 980px）のコンテンツ密度調整（ゼロ溢れ維持） */
+@media (min-width: 1021px) and (max-height: 980px) {
+  .page p {
+    margin-bottom: clamp(5px, calc(5px + (100vh - 720px) * 0.022), 9px);
+  }
+
+  .page ul,
+  .page ol {
+    margin-bottom: clamp(5px, calc(5px + (100vh - 720px) * 0.025), 10px);
+  }
+
+  .page li + li {
+    margin-top: clamp(2px, calc(2px + (100vh - 720px) * 0.012), 4px);
+  }
+
+  .p-kicker,
+  .step-badge {
+    font-size: clamp(0.67rem, 0.85vh, 0.8rem);
+    margin-bottom: 1px;
+  }
+
+  .p-h1 {
+    font-size: clamp(1.04rem, calc(16.6px + (100vh - 720px) * 0.02), 1.3rem);
+    margin-bottom: clamp(5px, calc(5px + (100vh - 720px) * 0.018), 9px);
+    padding-bottom: clamp(3px, 0.55vh, 6px);
+    line-height: 1.24;
+  }
+
+  .p-h2 {
+    font-size: clamp(0.82rem, calc(13.1px + (100vh - 720px) * 0.013), 0.97rem);
+    margin: clamp(6px, calc(6px + (100vh - 720px) * 0.025), 11px) 0 clamp(3px, 0.45vh, 5px);
+  }
+
+  .p-lead {
+    font-size: clamp(0.7rem, calc(11.2px + (100vh - 720px) * 0.0095), 0.82rem);
+    line-height: 1.46;
+    margin-bottom: clamp(5px, calc(5px + (100vh - 720px) * 0.022), 9px);
+  }
+
+  .p-page-foot {
+    padding-top: clamp(4px, 0.7vh, 8px);
+    font-size: clamp(0.66rem, 0.84vh, 0.76rem);
+    line-height: 1.42;
+  }
+
+  .toc-book-group {
+    margin-bottom: clamp(3px, calc(3px + (100vh - 720px) * 0.02), 7px);
+  }
+
+  .toc-book-chap {
+    font-size: clamp(0.74rem, calc(11.8px + (100vh - 720px) * 0.009), 0.84rem);
+    margin-bottom: 1px;
+  }
+
+  .toc-book-row {
+    padding: clamp(1px, calc(1px + (100vh - 720px) * 0.008), 2.5px) 4px;
+    font-size: clamp(0.69rem, calc(11px + (100vh - 720px) * 0.008), 0.785rem);
+    line-height: 1.35;
+  }
+
+  .toc-book-pg {
+    font-size: clamp(0.68rem, 0.85vh, 0.78rem);
+  }
+
+  .toc-ext-links {
+    padding-top: clamp(5px, 0.8vh, 9px);
+    gap: 4px 12px;
+    font-size: clamp(0.66rem, 0.82vh, 0.76rem);
+  }
+
+  .p-box {
+    padding: clamp(6px, calc(6px + (100vh - 720px) * 0.018), 10px) clamp(10px, 1vw, 14px);
+    margin: clamp(4px, 0.55vh, 7px) 0;
+    font-size: clamp(0.69rem, calc(11px + (100vh - 720px) * 0.0095), 0.8rem);
+    line-height: 1.44;
+  }
+
+  .p-box + .p-box {
+    margin-top: clamp(4px, 0.55vh, 7px);
+  }
+
+  .p-box-label {
+    font-size: clamp(0.62rem, 0.78vh, 0.7rem);
+    margin-bottom: 1px;
+  }
+
+  .p-box h3 {
+    font-size: clamp(0.8rem, calc(12.8px + (100vh - 720px) * 0.012), 0.94rem);
+  }
+
+  .p-box .mono {
+    font-size: clamp(0.65rem, 0.8vh, 0.74rem);
+    margin-bottom: 3px;
+  }
+
+  .p-box li + li {
+    margin-top: 1.5px;
+  }
+
+  .p-note {
+    margin: clamp(4px, 0.65vh, 8px) 0;
+    padding: clamp(5px, 0.7vh, 8px) clamp(8px, 0.9vw, 11px);
+    font-size: clamp(0.675rem, calc(10.8px + (100vh - 720px) * 0.009), 0.79rem);
+    line-height: 1.42;
+  }
+
+  .p-note-title {
+    margin-bottom: 1.5px;
+  }
+
+  table.p-table {
+    font-size: clamp(0.675rem, calc(10.8px + (100vh - 720px) * 0.009), 0.78rem);
+    line-height: 1.42;
+    margin: clamp(4px, 0.6vh, 8px) 0 clamp(5px, 0.7vh, 9px);
+  }
+
+  table.p-table th {
+    padding: 4px 8px 4px 0;
+    font-size: clamp(0.63rem, 0.78vh, 0.71rem);
+  }
+
+  table.p-table td {
+    padding: clamp(3.5px, calc(3.5px + (100vh - 720px) * 0.015), 6.5px) 8px clamp(3.5px, calc(3.5px + (100vh - 720px) * 0.015), 6.5px) 0;
+  }
+
+  .copy-row {
+    gap: 6px;
+    margin: 5px 0 7px;
+  }
+
+  .copy-btn {
+    padding: 3.5px 7px;
+    font-size: clamp(0.65rem, 0.82vh, 0.75rem);
+    gap: 5px;
+  }
+
+  .entry {
+    padding: clamp(4.5px, calc(4.5px + (100vh - 720px) * 0.018), 8px) 4px;
+  }
+
+  .entry.is-compact-mod {
+    padding: clamp(3.5px, calc(3.5px + (100vh - 720px) * 0.016), 6.5px) 4px;
+  }
+
+  .entry.is-spell {
+    padding: clamp(4px, calc(4px + (100vh - 720px) * 0.022), 9px) 4px;
+  }
+
+  .entry.is-spell p {
+    font-size: clamp(0.64rem, calc(10.2px + (100vh - 720px) * 0.01), 0.77rem);
+    line-height: 1.36;
+  }
+
+  .entry.is-spell .entry-sub {
+    margin-top: 2px !important;
+    font-size: clamp(0.595rem, calc(9.5px + (100vh - 720px) * 0.009), 0.705rem) !important;
+    line-height: 1.3 !important;
+  }
+
+  .entry-head {
+    gap: 2px 6px;
+    margin-bottom: 1.5px;
+  }
+
+  .entry-num {
+    font-size: clamp(0.64rem, 0.8vh, 0.73rem);
+    min-width: 18px;
+  }
+
+  .entry-title {
+    font-size: clamp(0.79rem, calc(12.6px + (100vh - 720px) * 0.011), 0.92rem);
+  }
+
+  .entry-tag {
+    font-size: clamp(0.58rem, 0.72vh, 0.65rem);
+    padding: 0.5px 5px;
+  }
+
+  .entry-file {
+    font-size: clamp(0.58rem, 0.72vh, 0.66rem);
+  }
+
+  .entry p {
+    font-size: clamp(0.675rem, calc(10.8px + (100vh - 720px) * 0.0095), 0.785rem);
+    line-height: 1.42;
+  }
+
+  .entry-sub {
+    margin-top: 2.5px !important;
+    font-size: clamp(0.625rem, calc(10px + (100vh - 720px) * 0.0085), 0.72rem) !important;
+    line-height: 1.36 !important;
+  }
+
+  .tiers {
+    gap: 4px;
+    margin-top: clamp(3px, 0.5vh, 6px) !important;
+    padding: clamp(3px, 0.45vh, 5px) 6px;
+    font-size: clamp(0.61rem, calc(9.8px + (100vh - 720px) * 0.0085), 0.71rem);
+    line-height: 1.28;
+  }
+
+  .tiers span {
+    font-size: clamp(0.56rem, 0.68vh, 0.64rem);
+  }
+
+  .pak-item {
+    grid-template-columns: clamp(132px, 13.5vw, 200px) minmax(0, 1fr);
+    gap: clamp(10px, 1.1vw, 16px);
+    padding: clamp(7px, calc(7px + (100vh - 720px) * 0.03), 13px) 2px;
+  }
+
+  .pak-item p {
+    font-size: clamp(0.68rem, calc(10.9px + (100vh - 720px) * 0.009), 0.78rem);
+    line-height: 1.46;
+    margin-top: 3px;
+  }
+
+  .plate figcaption {
+    margin-top: 3px;
+    font-size: clamp(0.64rem, 0.8vh, 0.73rem);
+    line-height: 1.34;
+  }
+
+  .colophon {
+    padding: 4px 10px;
+  }
+
+  .colophon svg {
+    width: clamp(22px, 3vh, 30px);
+    height: clamp(22px, 3vh, 30px);
+    margin-bottom: clamp(6px, 0.9vh, 12px);
+  }
+
+  .colophon-title {
+    font-size: clamp(1.1rem, 1.8vh, 1.34rem);
+  }
+
+  .colophon-ver {
+    font-size: clamp(0.68rem, 0.86vh, 0.76rem);
+    margin-bottom: clamp(8px, 1.4vh, 16px);
+  }
+
+  .colophon-rule {
+    margin: clamp(7px, 1.2vh, 14px) auto;
+  }
+
+  .colophon-note {
+    font-size: clamp(0.66rem, calc(10.6px + (100vh - 720px) * 0.0085), 0.76rem);
+    line-height: 1.56;
+    margin-bottom: clamp(6px, 0.9vh, 10px) !important;
+  }
+
+  .colophon-rights {
+    font-size: clamp(0.63rem, 0.8vh, 0.71rem);
+  }
+
+  .colophon-btn {
+    margin-top: clamp(10px, 1.6vh, 18px);
+    padding: clamp(5px, 0.8vh, 8px) 18px;
+    font-size: clamp(0.74rem, 0.95vh, 0.82rem);
+  }
+}
+
+/* 狭幅デスクトップ見開き（1024x768 付近）の折り返し行数膨張を抑える微調整 */
+@media (min-width: 1021px) and (max-width: 1180px) {
+  .page-left .page-scroll {
+    padding-left: 18px;
+    padding-right: 22px;
+  }
+
+  .page-right .page-scroll {
+    padding-left: 22px;
+    padding-right: 18px;
+  }
+
+  .page-running,
+  .page-folio {
+    margin: 0 16px;
+  }
+
+  .page-scroll {
+    font-size: 0.67rem;
+    line-height: 1.4;
+  }
+
+  .p-h1 {
+    font-size: 1rem;
+  }
+
+  .p-box,
+  .p-note,
+  .entry p,
+  .pak-item p,
+  table.p-table {
+    font-size: 0.64rem;
+    line-height: 1.38;
+  }
+
+  .entry-sub {
+    font-size: 0.59rem !important;
+    line-height: 1.32 !important;
+  }
+
+  .tiers {
+    font-size: 0.58rem;
+    padding: 2.5px 5px;
+  }
+
+  .pak-item {
+    grid-template-columns: 116px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .entry-file {
+    display: none;
+  }
 }
