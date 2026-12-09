@@ -26,8 +26,25 @@
   top: 0;
   bottom: 0;
   overflow: hidden;
-  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   contain: layout style paint;
+}
+
+.book-rig.is-opening .cover-face,
+.book-rig.is-closing .cover-face,
+.book-rig.is-opening .cover-edge-strip,
+.book-rig.is-closing .cover-edge-strip {
+  will-change: transform, opacity;
+}
+
+.book-rig.is-opening .cover-front-shade,
+.book-rig.is-closing .cover-front-shade,
+.book-rig.is-opening .cover-back-shade,
+.book-rig.is-closing .cover-back-shade,
+.book-rig.is-opening .cover-back-spine-cap,
+.book-rig.is-closing .cover-back-spine-cap {
+  will-change: opacity;
 }
 
 .cover-front {
@@ -74,7 +91,6 @@
     rgba(4, 3, 2, 0.48) 100%
   );
   opacity: 0;
-  will-change: opacity;
 }
 
 /* 開閉スイング中のみ投影外縁へ追従する 2.5D ハードカバー厚み側面（固定幅＋scaleX でレイアウトゼロ） */
@@ -89,7 +105,8 @@
   visibility: hidden;
   opacity: 0;
   transform-origin: left center;
-  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   contain: layout style paint;
   border-radius: 1px;
   background: linear-gradient(
@@ -176,7 +193,6 @@
   width: calc(var(--spine-open-w) * 0.5);
   pointer-events: none;
   opacity: 0;
-  will-change: opacity;
   z-index: 1;
   background:
     linear-gradient(
@@ -268,6 +284,7 @@
   bottom: calc(var(--paper-rim-bot) - 1px);
   left: calc(var(--paper-rim-x) - 1px);
   width: calc(var(--door-back-stack, 0px) * var(--stack-scale));
+  -webkit-clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--door-back-bot-h, 0px)), 0 100%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--door-back-bot-h, 0px)), 0 100%);
   overflow: hidden;
   pointer-events: none;
@@ -280,6 +297,7 @@
   left: calc(var(--paper-rim-x) - 1px);
   right: 0;
   height: var(--door-back-bot-h, 0px);
+  -webkit-clip-path: polygon(calc(var(--door-back-stack, 0px) * var(--stack-scale) - 0.5px) 0, 100% 0, 100% 100%, 0 100%);
   clip-path: polygon(calc(var(--door-back-stack, 0px) * var(--stack-scale) - 0.5px) 0, 100% 0, 100% 100%, 0 100%);
   pointer-events: none;
   z-index: 4;
@@ -298,7 +316,6 @@
   opacity: 0;
   pointer-events: none;
   z-index: 5;
-  will-change: opacity;
 }
 
 /* 左半分の折り目シャドウと綴じ糸を裏面ページにも重ねて、着地ハンドオフ時の明度ジャンプを除去 */
@@ -329,8 +346,9 @@
   z-index: 4;
 }
 
-/* ハードカバー開閉時に右ページ上へ落ちる連動キャストシャドウ（rAF で 0..90deg 区間のみ投影） */
+/* ハードカバー開閉時に右ページ上へ落ちる連動キャストシャドウ（開閉中のみ表示し、ページめくり時の重なり合成昇格を防止） */
 .cover-cast-shadow {
+  display: none;
   position: absolute;
   top: 0;
   bottom: 0;
@@ -348,6 +366,11 @@
   );
   opacity: 0;
   transform: scaleX(0.08);
+}
+
+.book-rig.is-opening .cover-cast-shadow,
+.book-rig.is-closing .cover-cast-shadow {
+  display: block;
   will-change: transform, opacity;
 }
 
@@ -436,26 +459,29 @@
   opacity: 0;
 }
 
-/* 右下／左下角からの斜めカールめくりアニメーション層（小口層 z-index:20 の直下で自然に収束） */
+/* 右下／左下角からの斜めカールめくりアニメーション層（常時マウントし display 切替に伴う Canvas GPU 再確保・タイル欠損閃光を根絶） */
 .curl-layer {
   position: absolute;
   inset: 0;
   z-index: 18;
   pointer-events: none;
   overflow: hidden;
-  display: none;
+  visibility: hidden;
+  opacity: 0;
 }
 
 .curl-layer.is-active {
-  display: block;
+  visibility: visible;
+  opacity: 1;
 }
 
+/* 静止側めくり残り頁は独立 GPU 層へ上げず #spread と同一ペイントパスで同期描画し、開始フレームの背面頁フラッシュを根絶 */
 .curl-slot {
   position: absolute;
   top: 0;
   height: 100%;
+  z-index: 1;
   overflow: hidden;
-  will-change: clip-path, transform;
 }
 
 /* 角ホバープレビュー中および閉じ戻し 180ms 中も、可視中の現ページ側ボタン（次へ／目次／コピー等）へ確実にクリックを通す */
@@ -467,15 +493,28 @@
   position: absolute;
   top: 0;
   left: 0;
+  z-index: 3;
   transform-origin: 0 0;
   overflow: hidden;
-  will-change: transform, clip-path;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.curl-layer.is-active .curl-flap {
+  will-change: transform;
 }
 
 .curl-slot > .page,
 .curl-flap > .page {
   position: relative;
   z-index: 1;
+}
+
+/* アニメーション中のページ内部ではスクロール用コンポジット層を止め、iOS/Android の clip-path 突き抜け・白閃光を防ぐ（scrollTop は保持） */
+.curl-slot .page-scroll,
+.curl-flap .page-scroll,
+.cover-back .page-scroll {
+  overflow: hidden;
 }
 
 /* カール中ページ背面の羊皮紙下敷き層（小口内縁と一致させ、破れ欠け奥の明暗フラッシュと帯はみ出しを防止） */
@@ -573,6 +612,7 @@
 
 /* 単ページ p.01 開帳時に左翼（前表紙裏）へ常駐する暗色オイルレザー見返しペーストダウン */
 .page.page-left.page-endpaper {
+  -webkit-clip-path: none !important;
   clip-path: none !important;
   padding: 0 !important;
   pointer-events: none;
@@ -619,4 +659,12 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+.curl-canvas-shadow {
+  z-index: 2;
+}
+
+.curl-canvas-light {
+  z-index: 4;
 }

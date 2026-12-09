@@ -104,6 +104,22 @@
   /** ビューポート高同期の rAF ID。 */
   let viewportRafId = null;
 
+  /** アニメーション中に保留したビューポート高・キャッシュ再同期フラグ。 */
+  let pendingViewportSync = false;
+
+  /** 近傍ページ先行デコード済み画像の保持マップ（URL -> Image）。 */
+  const preloadedImages = new Map();
+
+  /** ページ ID ごとのローカル掲載スクリーンショット一覧（近傍先行デコード用）。 */
+  const PAGE_LOCAL_IMAGES = Object.freeze({
+    download: ["./public/steam_ローカルファイル閲覧.png"],
+    "place-client": ["./public/配置位置_クライアント.png"],
+    "place-server": ["./public/配置位置_サーバー.png"],
+    legacy: ["./public/正常例_公式オリジナルファイル.png", "./public/非対応例_旧コミュニティMOD構成.png"],
+    restore: ["./public/公式オリジナルファイル_ダウンロード手順.png"],
+    "security-steps": ["./public/edge_セキュリティ警告_手順1.png", "./public/edge_セキュリティ警告_手順2.png"],
+  });
+
   /** ライトボックス・トースト・コピー制御器。 */
   const overlays = overlaysMod.createOverlays({
     lb: lb,
@@ -122,11 +138,16 @@
 
   /**
    * Chrome 上部バーや X アプリ内ブラウザ下部バーの伸縮に合わせて `--app-vh` を同期する。
-   * ピンチズーム中は縮小させない。
+   * ピンチズーム中およびページめくり・カバー開閉アニメーション中は途中リサイズ閃光を防ぐため保留する。
    */
   function syncViewportHeight() {
     const vv = window.visualViewport;
     if (vv && typeof vv.scale === "number" && vv.scale > 1.01) return;
+    if (flipCtrl && flipCtrl.isAnimating()) {
+      pendingViewportSync = true;
+      return;
+    }
+    pendingViewportSync = false;
     const rawH = vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : window.innerHeight;
     const rounded = Math.round(rawH);
     if (rounded <= 0 || rounded === lastViewportH) return;
@@ -143,6 +164,48 @@
       viewportRafId = null;
       syncViewportHeight();
     });
+  }
+
+  /**
+   * 現在位置の前後 1〜2 ページにあるローカル画像をアイドル時に先行デコードし、めくり直後の黒枠フラッシュを防ぐ。
+   * @param {number} pos 現在の正規位置
+   */
+  function prefetchAdjacentImages(pos) {
+    if (typeof Image === "undefined" || pages.length === 0) return;
+    const stepDelta = isSingleMode ? 1 : 2;
+    const candidates = isSingleMode
+      ? [pos + 1, pos - 1]
+      : [pos + stepDelta, pos + stepDelta + 1, pos - stepDelta, pos - stepDelta + 1];
+    const urls = [];
+    for (let i = 0; i < candidates.length; i += 1) {
+      const pNo = candidates[i];
+      if (pNo < 1 || pNo > pages.length) continue;
+      const def = pages[pNo - 1];
+      const list = def && PAGE_LOCAL_IMAGES[def.id];
+      if (!list) continue;
+      for (let j = 0; j < list.length; j += 1) {
+        if (!preloadedImages.has(list[j])) urls.push(list[j]);
+      }
+    }
+    if (urls.length === 0) return;
+    const warm = function () {
+      for (let i = 0; i < urls.length; i += 1) {
+        const src = urls[i];
+        if (preloadedImages.has(src)) continue;
+        const img = new Image();
+        img.decoding = "async";
+        img.src = src;
+        preloadedImages.set(src, img);
+        if (typeof img.decode === "function") {
+          img.decode().catch(function () {});
+        }
+      }
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(warm, { timeout: 400 });
+    } else {
+      window.setTimeout(warm, 80);
+    }
   }
 
   /**
@@ -321,9 +384,12 @@
       pzStyle.setProperty("--bottom-right-h", rightM.bottomRight + "px");
     }
     if (snap) {
+      // 2 フレーム待ってから is-stack-snap を外し、rAF 内コール直後の WebKit トランジション誤発火を完全に防ぐ
       stackSnapRafId = window.requestAnimationFrame(function () {
-        stackSnapRafId = null;
-        bookRig.classList.remove("is-stack-snap");
+        stackSnapRafId = window.requestAnimationFrame(function () {
+          stackSnapRafId = null;
+          bookRig.classList.remove("is-stack-snap");
+        });
       });
     }
   }
@@ -412,6 +478,8 @@
     for (let i = 0; i < tabs.length; i += 1) {
       tabs[i].classList.toggle("is-active", tabs[i].getAttribute("data-chap-key") === activeKey);
     }
+
+    prefetchAdjacentImages(currentPos);
   }
 
   /**
@@ -630,6 +698,12 @@
     syncStack: syncStack,
     commitStack: commitStack,
     syncHash: syncHash,
+    onAnimationEnd: function () {
+      if (pendingViewportSync) {
+        flipCtrl.invalidateLayoutCache();
+        scheduleViewportSync();
+      }
+    },
   });
 
   brandBtn.addEventListener("click", function () { goToPage(0); });
@@ -967,12 +1041,12 @@
   }, { passive: true });
 
   window.addEventListener("resize", function () {
-    scheduleViewportSync();
-    flipCtrl.invalidateLayoutCache();
     const nextSingle = window.innerWidth <= SINGLE_MODE_MAX_W;
     if (nextSingle !== isSingleMode) {
       isSingleMode = nextSingle;
+      flipCtrl.invalidateLayoutCache();
       flipCtrl.cancelCurl();
+      scheduleViewportSync();
       currentPos = normalizePos(currentPos);
       mountSpread(currentPos);
       appliedStackState.left = -1;
@@ -980,7 +1054,11 @@
       if (!isSingleMode && NS.parchment && NS.parchment.prebakeParchmentGrain) {
         NS.parchment.prebakeParchmentGrain(paperZone);
       }
-    } else if (!flipCtrl.isAnimating()) {
+    } else if (flipCtrl.isAnimating()) {
+      pendingViewportSync = true;
+    } else {
+      flipCtrl.invalidateLayoutCache();
+      scheduleViewportSync();
       flipCtrl.cancelCurl();
       syncStack(currentPos, { mode: "sync", snap: true });
     }
@@ -993,6 +1071,10 @@
   window.addEventListener("pageshow", scheduleViewportSync);
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", function () {
+      if (flipCtrl && flipCtrl.isAnimating()) {
+        pendingViewportSync = true;
+        return;
+      }
       flipCtrl.invalidateLayoutCache();
       scheduleViewportSync();
     });
