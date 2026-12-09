@@ -1,6 +1,19 @@
 /* =====================================================================
    5. 古びた羊皮紙ページ（立体円筒アーチ陰影・固有染み・ランダム破損）
    ===================================================================== */
+/* 破損エッジ用カスタムプロパティを非継承登録し、rAF 中の更新による子孫 60+ 要素の連鎖スタイル再計算を根絶 */
+@property --deckle-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --deckle-b {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .page {
   --sx1: 18%;
   --sy1: 20%;
@@ -17,6 +30,7 @@
   --age-tint: 0.008;
   position: relative;
   isolation: isolate;
+  contain: layout style paint;
   height: 100%;
   min-width: 0;
   min-height: 0;
@@ -106,7 +120,7 @@
     radial-gradient(circle 1.6px at 73% 28%, rgba(96, 60, 22, 0.28), transparent);
 }
 
-/* SVG フラクタルノイズによる羊皮紙の繊維・雑色テクスチャ（ページごとに位置変動） */
+/* SVG フラクタルノイズによる羊皮紙の繊維・雑色テクスチャ（起動後にオフスクリーン焼き付け PNG へ自動差し替え） */
 .page-left::after,
 .page-right::after {
   content: "";
@@ -116,7 +130,10 @@
   z-index: 3;
   mix-blend-mode: multiply;
   opacity: 0.135;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.04 0.045' numOctaves='4' seed='7' result='cloud'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='2' seed='19' result='grain'/%3E%3CfeBlend mode='multiply' in='cloud' in2='grain'/%3E%3CfeColorMatrix type='matrix' values='0.95 0 0 0 0.04  0 0.86 0 0 0.02  0 0 0.72 0 0  0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23p)'/%3E%3C/svg%3E");
+  background-image: var(
+    --parchment-grain-url,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.04 0.045' numOctaves='4' seed='7' result='cloud'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='2' seed='19' result='grain'/%3E%3CfeBlend mode='multiply' in='cloud' in2='grain'/%3E%3CfeColorMatrix type='matrix' values='0.95 0 0 0 0.04  0 0.86 0 0 0.02  0 0 0.72 0 0  0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23p)'/%3E%3C/svg%3E")
+  );
   background-size: 320px 320px;
   background-position: var(--nx) var(--ny);
 }
@@ -332,15 +349,13 @@
   animation: pageFlash 700ms ease-out;
 }
 
-/* デスクトップ見開きでは外周・下端の固定小口リザーブぶんを余白確保し、本文幅と高さを完全維持 */
-@media (min-width: 1021px) {
-  .page-left {
-    padding: 0 0 var(--stack-reserve-bot) var(--stack-reserve-x);
-  }
+/* 全幅で外周・下端の固定小口リザーブぶんを余白確保し、本文幅と高さを完全維持 */
+.page-left {
+  padding: 0 0 var(--stack-reserve-bot) var(--stack-reserve-x);
+}
 
-  .page-right {
-    padding: 0 var(--stack-reserve-x) var(--stack-reserve-bot) 0;
-  }
+.page-right {
+  padding: 0 var(--stack-reserve-x) var(--stack-reserve-bot) 0;
 }
 
 /* 目的別クイック案内カード（p.02：左の目次と底辺の高さを揃えて均等配置） */

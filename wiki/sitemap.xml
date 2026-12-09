@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://dh.asashishi.com/</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/"/>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/steam_%E3%83%AD%E3%83%BC%E3%82%AB%E3%83%AB%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB%E9%96%B2%E8%A6%A7.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/%E9%85%8D%E7%BD%AE%E4%BD%8D%E7%BD%AE_%E3%82%AF%E3%83%A9%E3%82%A4%E3%82%A2%E3%83%B3%E3%83%88.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/%E9%85%8D%E7%BD%AE%E4%BD%8D%E7%BD%AE_%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/%E6%AD%A3%E5%B8%B8%E4%BE%8B_%E5%85%AC%E5%BC%8F%E3%82%AA%E3%83%AA%E3%82%B8%E3%83%8A%E3%83%AB%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/%E9%9D%9E%E5%AF%BE%E5%BF%9C%E4%BE%8B_%E6%97%A7%E3%82%B3%E3%83%9F%E3%83%A5%E3%83%8B%E3%83%86%E3%82%A3MOD%E6%A7%8B%E6%88%90.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/%E5%85%AC%E5%BC%8F%E3%82%AA%E3%83%AA%E3%82%B8%E3%83%8A%E3%83%AB%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB_%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E6%89%8B%E9%A0%86.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/edge_%E3%82%BB%E3%82%AD%E3%83%A5%E3%83%AA%E3%83%86%E3%82%A3%E8%AD%A6%E5%91%8A_%E6%89%8B%E9%A0%861.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://dh.asashishi.com/public/edge_%E3%82%BB%E3%82%AD%E3%83%A5%E3%83%AA%E3%83%86%E3%82%A3%E8%AD%A6%E5%91%8A_%E6%89%8B%E9%A0%862.png</image:loc>
+    </image:image>
+  </url>
+</urlset>

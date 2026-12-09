@@ -80,6 +80,8 @@
 
 .book-rig.is-opening .board-left,
 .book-rig.is-closing .board-left,
+.book-rig.is-opening .board-right,
+.book-rig.is-closing .board-right,
 .book-rig.is-opening .spine-binding,
 .book-rig.is-closing .spine-binding,
 .book-rig.is-opening .spine-open-cap,
@@ -97,8 +99,11 @@
 .book-rig.is-closing .fore-stack-right,
 .book-rig.is-opening .bottom-edge-right,
 .book-rig.is-closing .bottom-edge-right,
+.book-rig.is-opening .under-sheet,
+.book-rig.is-closing .under-sheet,
 .book-rig.is-curling .fore-stack,
 .book-rig.is-curling .bottom-edge,
+.book-rig.is-curling .under-sheet,
 .book-rig.is-curling .edge-hit,
 .book-rig.is-curling .corner-peel {
   transition: none !important;
@@ -107,6 +112,7 @@
 /* 初期描画・途中割り込み復元・リサイズ時の小口厚み即時スナップ */
 .book-rig.is-stack-snap .fore-stack,
 .book-rig.is-stack-snap .bottom-edge,
+.book-rig.is-stack-snap .under-sheet,
 .book-rig.is-stack-snap .edge-hit,
 .book-rig.is-stack-snap .corner-peel {
   transition: none !important;
@@ -246,14 +252,15 @@
   opacity: 0;
 }
 
-/* ==================== 中央革背表紙（開閉を 2 層の opacity で滑らかクロスフェード・z-index 固定） ==================== */
+/* ==================== 中央革背表紙（開閉を 2 層の opacity のみで滑らかクロスフェード・幅レイアウトゼロ） ==================== */
 .spine-binding {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 50%;
-  width: var(--spine-open-w);
-  transform: translateX(-50%);
+  width: 0;
+  transform: none;
+  overflow: visible;
   /* 開・開閉中・閉の全状態で z-index: 4 固定（完了時の z-index ジャンプ・影ポップを根絶） */
   z-index: 4;
   pointer-events: none;
@@ -264,7 +271,10 @@
 /* 開いた見開き時の連続革ヘッドキャップ／テールキャップ（左右端をマスクでボード革へ融合） */
 .spine-open-cap {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--spine-open-w) * -0.5);
+  width: var(--spine-open-w);
   pointer-events: none;
   opacity: 1;
   background:
@@ -294,13 +304,50 @@
     inset 0 -4px 6px rgba(0, 0, 0, 0.78);
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 22%, #000 78%, transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0%, #000 22%, #000 78%, transparent 100%);
+  will-change: opacity;
   transition: none;
 }
 
-/* 閉じた単冊時の丸背表紙（暗色マット革・平滑な丸み・凹み空押し溝・前表紙と同色連続） */
+/* 開いた状態の上下花布（ヘッドバンド／テールバンド）を .spine-open-cap へ内蔵し、開閉 rAF クロスフェードと完全同期 */
+.spine-open-cap::before,
+.spine-open-cap::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(22px, 54%);
+  height: 5px;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    #6e2121 0px,
+    #6e2121 2px,
+    #b69458 2px,
+    #b69458 4px
+  );
+  border-radius: 2px;
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.65),
+    0 1px 2px rgba(0, 0, 0, 0.72);
+  opacity: 0.85;
+  z-index: 2;
+}
+
+.spine-open-cap::before {
+  top: calc(var(--board-pad-top) - 4px);
+}
+
+.spine-open-cap::after {
+  bottom: calc(var(--board-pad-bottom) - 5px);
+}
+
+/* 閉じた単冊時の丸背表紙（右端を 2px だけ前表紙の裏へ潜り込ませてサブピクセル隙間を完全解消） */
 .spine-closed-barrel {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--spine-closed-w) * -1);
+  width: calc(var(--spine-closed-w) + 2px);
   pointer-events: none;
   opacity: 0;
   border-radius: 12px 0 0 12px;
@@ -341,6 +388,7 @@
     -12px 24px 48px rgba(0, 0, 0, 0.68),
     inset 1px 1px 2px rgba(255, 232, 198, 0.08),
     inset 0 -4px 6px rgba(0, 0, 0, 0.72);
+  will-change: opacity;
   transition: none;
 }
 
@@ -379,46 +427,6 @@
   mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.38) 0%, #000 18%, #000 72%, rgba(0, 0, 0, 0.25) 84%, transparent 92%);
 }
 
-/* 開いた状態の上下花布（ヘッドバンド／テールバンド）を革キャップの内側へ控えめに覗かせる */
-.spine-binding::before,
-.spine-binding::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 22px;
-  height: 5px;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    90deg,
-    #6e2121 0px,
-    #6e2121 2px,
-    #b69458 2px,
-    #b69458 4px
-  );
-  border-radius: 2px;
-  box-shadow:
-    inset 0 1px 1px rgba(0, 0, 0, 0.65),
-    0 1px 2px rgba(0, 0, 0, 0.72);
-  opacity: 0.85;
-  z-index: 2;
-  transition: opacity 240ms ease;
-}
-
-.spine-binding::before {
-  top: calc(var(--board-pad-top) - 4px);
-}
-
-.spine-binding::after {
-  bottom: calc(var(--board-pad-bottom) - 5px);
-}
-
-/* 閉じた状態：右端を 2px だけ前表紙の裏へ潜り込ませてサブピクセル隙間を完全解消 */
-.book-rig.is-closed .spine-binding {
-  width: calc(var(--spine-closed-w) + 2px);
-  transform: translateX(calc(-1 * var(--spine-closed-w)));
-}
-
 .book-rig.is-closed .spine-open-cap {
   opacity: 0;
 }
@@ -427,20 +435,13 @@
   opacity: 1;
 }
 
-.book-rig.is-closed .spine-binding::before,
-.book-rig.is-closed .spine-binding::after,
-.book-rig.is-opening .spine-binding::before,
-.book-rig.is-opening .spine-binding::after,
-.book-rig.is-closing .spine-binding::before,
-.book-rig.is-closing .spine-binding::after {
-  opacity: 0;
-}
-
-/* 開いた本文エリア（常時 2 ページ固定寸法・単一スタッキングコンテキスト） */
+/* 開いた本文エリア（常時 2 ページ固定寸法・単一スタッキングコンテキスト・小口変数を局所化） */
 .paper-zone {
   position: absolute;
   inset: 0;
   z-index: 6;
+  --stack-left-vis: calc(var(--stack-left) * var(--stack-scale));
+  --stack-right-vis: calc(var(--stack-right) * var(--stack-scale));
 }
 
 /* ==================== 立体小口・上面積み上げファン（外周基準固定・新頁は上面側へ増厚） ==================== */
@@ -451,6 +452,7 @@
   pointer-events: none;
   z-index: 20;
   overflow: hidden;
+  contain: layout style paint;
   /* カール層起動時の GPU 昇格に伴う 1px サブピクセル揺れを防止 */
   transform: translateZ(0);
   backface-visibility: hidden;
@@ -460,8 +462,7 @@
     clip-path var(--stack-anim-ms) var(--stack-ease),
     top var(--stack-anim-ms) var(--stack-ease),
     bottom var(--stack-anim-ms) var(--stack-ease),
-    box-shadow var(--stack-anim-ms) var(--stack-ease),
-    opacity 220ms ease;
+    box-shadow var(--stack-anim-ms) var(--stack-ease);
 }
 
 /* 左小口：最下層ページ（左端 paper-rim-x）を革ボード上へ固定し、めくり後は内側（上面）へ積み上げる */
@@ -583,21 +584,33 @@
   transition: none !important;
 }
 
-/* 閉じた単冊時の右小口：開閉アニメ中は rAF が直接補間し、静止閉時のみ閉状態スタイルを適用 */
+/* 閉じた単冊時の右小口：開閉アニメ中は rAF が直接補間し、静止閉時のみ閉状態スタイルを適用（陰影は専用オーバーレイへ統一して跳変ゼロ） */
 .book-rig.is-closed:not(.is-closing) .fore-stack-right {
-  top: 8px;
-  bottom: 8px;
+  top: min(8px, var(--board-pad-top));
+  bottom: min(8px, var(--paper-rim-bot));
   width: var(--stack-right-vis);
   border-radius: 0 3px 3px 0;
-  box-shadow:
-    inset -1px 0 2px rgba(12, 8, 4, 0.56),
-    inset 7px 0 11px rgba(0, 0, 0, 0.72),
-    inset 0 -5px 7px rgba(20, 12, 4, 0.58),
-    2px 4px 10px rgba(0, 0, 0, 0.68);
 }
 
 .book-rig.is-closed:not(.is-closing) .fore-stack-right .fan-step {
   opacity: 0;
+}
+
+/* 閉じた単冊時の右小口上へ重ねる純 GPU 陰影オーバーレイ（静止閉と開閉アニメ全フレームで同一トーンを連続補間） */
+.fore-stack-right-closed-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  will-change: opacity;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.64) 0%, rgba(0, 0, 0, 0.3) 44%, transparent 86%),
+    linear-gradient(0deg, rgba(20, 12, 4, 0.56) 0px, transparent 10px);
+}
+
+.book-rig.is-closed:not(.is-closing) .fore-stack-right-closed-shade {
+  opacity: 1;
 }
 
 /* ==================== 下端小口（底辺固定・新頁は上方向へ控えめに積み上げ・45度留め継ぎ） ==================== */
@@ -606,13 +619,13 @@
   bottom: var(--paper-rim-bot);
   pointer-events: none;
   z-index: 20;
+  contain: layout style paint;
   transform: translateZ(0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   transition:
     height var(--stack-anim-ms) var(--stack-ease),
-    clip-path var(--stack-anim-ms) var(--stack-ease),
-    opacity 220ms ease;
+    clip-path var(--stack-anim-ms) var(--stack-ease);
 }
 
 .bottom-edge-left,
@@ -695,7 +708,7 @@
   overflow: hidden;
 }
 
-/* ランダムな縁破れ・欠けの下から覗く2枚目の古い羊皮紙層 */
+/* ランダムな縁破れ・欠けの下から覗く2枚目の古い羊皮紙層（小口内縁へ厳密一致させて側辺・下端の欠け奥影を表現） */
 .under-sheet {
   position: absolute;
   top: 0;
@@ -703,27 +716,39 @@
   width: 50%;
   pointer-events: none;
   z-index: 0;
-  transition: opacity 300ms ease;
+  contain: layout style paint;
+  transition:
+    left var(--stack-anim-ms) var(--stack-ease),
+    width var(--stack-anim-ms) var(--stack-ease),
+    bottom var(--stack-anim-ms) var(--stack-ease);
 }
 
 .under-sheet-left {
-  left: 0;
+  left: var(--stack-left-vis);
+  width: calc(50% - var(--stack-left-vis));
+  bottom: var(--bottom-left-h);
   background:
+    linear-gradient(90deg, rgba(54, 32, 10, 0.36) 0px, rgba(76, 48, 16, 0.14) 11px, transparent 26px),
+    linear-gradient(0deg, rgba(46, 26, 8, 0.32) 0px, rgba(66, 40, 14, 0.11) 9px, transparent 22px),
     linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
   box-shadow:
-    inset 4px 0 8px rgba(40, 24, 8, 0.46),
+    inset 5px 0 9px rgba(34, 20, 6, 0.5),
     inset 0 4px 7px rgba(40, 24, 8, 0.36),
-    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
+    inset 0 -5px 8px rgba(32, 18, 6, 0.5);
 }
 
 .under-sheet-right {
   left: 50%;
+  width: calc(50% - var(--stack-right-vis));
+  bottom: var(--bottom-right-h);
   background:
+    linear-gradient(270deg, rgba(54, 32, 10, 0.36) 0px, rgba(76, 48, 16, 0.14) 11px, transparent 26px),
+    linear-gradient(0deg, rgba(46, 26, 8, 0.32) 0px, rgba(66, 40, 14, 0.11) 9px, transparent 22px),
     linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
   box-shadow:
-    inset -4px 0 8px rgba(40, 24, 8, 0.46),
+    inset -5px 0 9px rgba(34, 20, 6, 0.5),
     inset 0 4px 7px rgba(40, 24, 8, 0.36),
-    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
+    inset 0 -5px 8px rgba(32, 18, 6, 0.5);
 }
 
 .book-rig.is-closed .under-sheet-left,
@@ -746,17 +771,20 @@
   height: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
+  contain: layout style;
 }
 
-/* 閉じる際に左ページ DOM を coverBackSlot へ直接移しても右ページ列が左へズレないように固定 */
-@media (min-width: 1021px) {
-  .spread > .page-left {
-    grid-column: 1;
-  }
+/* 閉じる際に左ページ DOM を coverBackSlot へ直接移しても右ページ列が左へズレないように固定し、全幅で小口内縁の破れ変数を同期 */
+.spread > .page-left {
+  grid-column: 1;
+  --deckle-x: var(--stack-left-vis);
+  --deckle-b: var(--bottom-left-h);
+}
 
-  .spread > .page-right {
-    grid-column: 2;
-  }
+.spread > .page-right {
+  grid-column: 2;
+  --deckle-x: var(--stack-right-vis);
+  --deckle-b: var(--bottom-right-h);
 }
 
 /* 蝶番開閉中は左ページを coverBackSlot に任せて二重表示を防ぐ（閉じる最中は右ページを維持！） */
