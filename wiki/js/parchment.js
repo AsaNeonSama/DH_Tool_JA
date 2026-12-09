@@ -6,6 +6,14 @@
 
   const NS = (root.DHWiki = root.DHWiki || {});
 
+  /** 羊皮紙繊維ノイズ SVG（起動後にオフスクリーン Canvas へ一度だけ焼き付けてランタイム負荷を排除）。 */
+  const PARCHMENT_GRAIN_SVG_URL =
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320' viewBox='0 0 320 320'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.04 0.045' numOctaves='4' seed='7' result='cloud'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='2' seed='19' result='grain'/%3E%3CfeBlend mode='multiply' in='cloud' in2='grain'/%3E%3CfeColorMatrix type='matrix' values='0.95 0 0 0 0.04  0 0.86 0 0 0.02  0 0 0.72 0 0  0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23p)'/%3E%3C/svg%3E";
+
+  /** 焼き付け済み羊皮紙ノイズ Blob URL（未生成時は null）。 */
+  let bakedGrainUrl = null;
+  let grainBakeStarted = false;
+
   /* ===================================================================
      1. 擬似乱数・エッジ生成・質感変調関数
      =================================================================== */
@@ -95,8 +103,39 @@
   }
 
   /**
+   * 左ページ可視領域 `[--deckle-x, 100%]` 内の割合 `pct%` を CSS `calc(...)` へ線形写像する。
+   * @param {number} pct 0..100 の位置割合
+   * @returns {string} CSS 長さ式
+   */
+  function mapLeftSpanX(pct) {
+    const rest = ((100 - pct) / 100).toFixed(4);
+    return "calc(" + pct.toFixed(2) + "% + var(--deckle-x, 0px) * " + rest + ")";
+  }
+
+  /**
+   * 右ページ可視領域 `[0px, 100% - --deckle-x]` 内の割合 `pct%` を CSS `calc(...)` へ線形写像する。
+   * @param {number} pct 0..100 の位置割合
+   * @returns {string} CSS 長さ式
+   */
+  function mapRightSpanX(pct) {
+    const frac = (pct / 100).toFixed(4);
+    return "calc(" + pct.toFixed(2) + "% - var(--deckle-x, 0px) * " + frac + ")";
+  }
+
+  /**
+   * 可視高さ `[0px, 100% - --deckle-b]` 内の割合 `pct%` を CSS `calc(...)` へ線形写像する。
+   * @param {number} pct 0..100 の位置割合
+   * @returns {string} CSS 長さ式
+   */
+  function mapSpanY(pct) {
+    const frac = (pct / 100).toFixed(4);
+    return "calc(" + pct.toFixed(2) + "% - var(--deckle-b, 0px) * " + frac + ")";
+  }
+
+  /**
    * ページ番号・左右配置ごとに固有のランダムな羊皮紙エッジ `clip-path` を生成する。
-   * 背表紙側の辺は常に直線に保ち、見開き中央に隙間ができないようにする。
+   * 背表紙側の辺は常に直線に保ち、外側・下端は立体小口の内縁（`--deckle-x` / `--deckle-b`）基準で配置して
+   * 静止見開きとめくりアニメーションの全フレームで破れノッチが途切れなく連続するようにする。
    * @param {number} pageNo 1 始まりのページ番号
    * @param {"left"|"right"} side 左右配置
    * @returns {string} CSS `polygon(...)` 値
@@ -109,54 +148,56 @@
     const sideNotches = 2 + (rng() > 0.34 ? 1 : 0) + (rng() > 0.8 ? 1 : 0);
     const botNotches = 1 + (rng() > 0.4 ? 1 : 0);
 
-    const cTop = (1.8 + rng() * 3.2).toFixed(1);
-    const cBot = (1.8 + rng() * 2.8).toFixed(1);
+    const cTop = (1.8 + rng() * 3.0).toFixed(1);
+    const cBot = (1.8 + rng() * 2.6).toFixed(1);
+    const yTop = (1.2 + rng() * 2.0).toFixed(1);
+    const yBot = (1.2 + rng() * 1.8).toFixed(1);
     const out = [];
 
     if (side === "left") {
-      // 上辺: 左上角 → 右上背表紙 (100% 0px)
-      out.push(cTop + "px " + (1.2 + rng() * 2.2).toFixed(1) + "px");
+      // 上辺: 左上角（左小口内縁） → 右上背表紙 (100% 0px)
+      out.push("calc(var(--deckle-x, 0px) + " + cTop + "px) " + yTop + "px");
       const top = buildDeckleEdgeSamples(rng, 5, 92, 13, topNotches, 3.6, 8.2, 2.2);
       for (let i = 0; i < top.length; i += 1) {
-        out.push(top[i][0].toFixed(2) + "% " + top[i][1].toFixed(1) + "px");
+        out.push(mapLeftSpanX(top[i][0]) + " " + top[i][1].toFixed(1) + "px");
       }
       out.push("100% 0px");
-      out.push("100% 100%");
+      out.push("100% calc(100% - var(--deckle-b, 0px))");
 
-      // 下辺: 右下背表紙 → 左下角
-      const bot = buildDeckleEdgeSamples(rng, 8, 92, 12, botNotches, 3.5, 7.6, 2.2);
+      // 下辺: 右下背表紙 → 左下角（下端小口上縁から内側へ控えめに破損）
+      const bot = buildDeckleEdgeSamples(rng, 7, 94, 12, botNotches, 2.6, 5.4, 1.5);
       for (let i = bot.length - 1; i >= 0; i -= 1) {
-        out.push(bot[i][0].toFixed(2) + "% calc(100% - " + bot[i][1].toFixed(1) + "px)");
+        out.push(mapLeftSpanX(bot[i][0]) + " calc(100% - var(--deckle-b, 0px) - " + bot[i][1].toFixed(1) + "px)");
       }
-      out.push(cBot + "px calc(100% - " + (1.4 + rng() * 2.2).toFixed(1) + "px)");
+      out.push("calc(var(--deckle-x, 0px) + " + cBot + "px) calc(100% - var(--deckle-b, 0px) - " + yBot + "px)");
 
-      // 左外辺: 下 → 上
-      const edge = buildDeckleEdgeSamples(rng, 6, 91, 16, sideNotches, 4.2, 9.6, 2.6);
+      // 左外辺: 下 → 上（左小口内縁から内側へ自然な破れノッチを刻む）
+      const edge = buildDeckleEdgeSamples(rng, 6, 91, 16, sideNotches, 4.4, 9.8, 2.4);
       for (let i = edge.length - 1; i >= 0; i -= 1) {
-        out.push(edge[i][1].toFixed(1) + "px " + edge[i][0].toFixed(2) + "%");
+        out.push("calc(var(--deckle-x, 0px) + " + edge[i][1].toFixed(1) + "px) " + mapSpanY(edge[i][0]));
       }
     } else {
-      // 上辺: 左上背表紙 (0px 0px) → 右上角
+      // 上辺: 左上背表紙 (0px 0px) → 右上角（右小口内縁）
       out.push("0px 0px");
       const top = buildDeckleEdgeSamples(rng, 8, 95, 13, topNotches, 3.6, 8.2, 2.2);
       for (let i = 0; i < top.length; i += 1) {
-        out.push(top[i][0].toFixed(2) + "% " + top[i][1].toFixed(1) + "px");
+        out.push(mapRightSpanX(top[i][0]) + " " + top[i][1].toFixed(1) + "px");
       }
-      out.push("calc(100% - " + cTop + "px) " + (1.2 + rng() * 2.2).toFixed(1) + "px");
+      out.push("calc(100% - var(--deckle-x, 0px) - " + cTop + "px) " + yTop + "px");
 
-      // 右外辺: 上 → 下
-      const edge = buildDeckleEdgeSamples(rng, 6, 91, 16, sideNotches, 4.2, 9.6, 2.6);
+      // 右外辺: 上 → 下（右小口内縁から内側へ自然な破れノッチを刻む）
+      const edge = buildDeckleEdgeSamples(rng, 6, 91, 16, sideNotches, 4.4, 9.8, 2.4);
       for (let i = 0; i < edge.length; i += 1) {
-        out.push("calc(100% - " + edge[i][1].toFixed(1) + "px) " + edge[i][0].toFixed(2) + "%");
+        out.push("calc(100% - var(--deckle-x, 0px) - " + edge[i][1].toFixed(1) + "px) " + mapSpanY(edge[i][0]));
       }
-      out.push("calc(100% - " + cBot + "px) calc(100% - " + (1.4 + rng() * 2.2).toFixed(1) + "px)");
+      out.push("calc(100% - var(--deckle-x, 0px) - " + cBot + "px) calc(100% - var(--deckle-b, 0px) - " + yBot + "px)");
 
-      // 下辺: 右下角 → 左下背表紙 (0px 100%)
-      const bot = buildDeckleEdgeSamples(rng, 8, 92, 12, botNotches, 3.5, 7.6, 2.2);
+      // 下辺: 右下角 → 左下背表紙
+      const bot = buildDeckleEdgeSamples(rng, 6, 93, 12, botNotches, 2.6, 5.4, 1.5);
       for (let i = bot.length - 1; i >= 0; i -= 1) {
-        out.push(bot[i][0].toFixed(2) + "% calc(100% - " + bot[i][1].toFixed(1) + "px)");
+        out.push(mapRightSpanX(bot[i][0]) + " calc(100% - var(--deckle-b, 0px) - " + bot[i][1].toFixed(1) + "px)");
       }
-      out.push("0px 100%");
+      out.push("0px calc(100% - var(--deckle-b, 0px))");
     }
 
     return "polygon(" + out.join(", ") + ")";
@@ -191,6 +232,56 @@
     st.setProperty("--age-tint", (spreadRng() * 0.014).toFixed(3));
   }
 
+  /**
+   * デスクトップ羊皮紙の SVG `feTurbulence` 繊維テクスチャをオフスクリーン Canvas へ一度だけ PNG 焼き付けし、
+   * ページ拡大・回転・めくり時の毎フレーム SVG フィルタ再評価を完全に排除する（見た目は 100% 同一）。
+   * @param {HTMLElement|null} targetEl CSS 変数 `--parchment-grain-url` を設定する対象要素
+   */
+  function prebakeParchmentGrain(targetEl) {
+    if (!targetEl || grainBakeStarted || typeof Image === "undefined") return;
+    if (bakedGrainUrl) {
+      targetEl.style.setProperty("--parchment-grain-url", 'url("' + bakedGrainUrl + '")');
+      return;
+    }
+    grainBakeStarted = true;
+    const runBake = function () {
+      try {
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = function () {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = 320;
+            canvas.height = 320;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return;
+            ctx.drawImage(img, 0, 0, 320, 320);
+            if (typeof canvas.toBlob === "function" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+              canvas.toBlob(function (blob) {
+                if (!blob) return;
+                bakedGrainUrl = URL.createObjectURL(blob);
+                targetEl.style.setProperty("--parchment-grain-url", 'url("' + bakedGrainUrl + '")');
+              }, "image/png");
+            } else {
+              bakedGrainUrl = canvas.toDataURL("image/png");
+              targetEl.style.setProperty("--parchment-grain-url", 'url("' + bakedGrainUrl + '")');
+            }
+          } catch (_e) {
+            // 焼き付け失敗時は既定 SVG フォールバックを維持
+          }
+        };
+        img.src = PARCHMENT_GRAIN_SVG_URL;
+      } catch (_e) {
+        // 既定 SVG フォールバックを維持
+      }
+    };
+    if (typeof root.requestIdleCallback === "function") {
+      root.requestIdleCallback(runBake, { timeout: 600 });
+    } else {
+      root.setTimeout(runBake, 160);
+    }
+  }
+
   /* ===================================================================
      2. モジュール公開
      =================================================================== */
@@ -199,5 +290,6 @@
     mulberry32: mulberry32,
     buildDeckleClipPath: buildDeckleClipPath,
     applyParchmentVariation: applyParchmentVariation,
+    prebakeParchmentGrain: prebakeParchmentGrain,
   });
 })(typeof globalThis !== "undefined" ? globalThis : window);

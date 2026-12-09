@@ -4,6 +4,7 @@
 .top-bar {
   position: relative;
   z-index: 20;
+  contain: layout style;
   min-height: calc(var(--bar-top-h) + env(safe-area-inset-top, 0px));
   height: auto;
   flex-shrink: 0;
@@ -195,6 +196,7 @@
 .bottom-bar {
   position: relative;
   z-index: 20;
+  contain: layout style;
   min-height: calc(var(--bar-bottom-h) + env(safe-area-inset-bottom, 0px));
   height: auto;
   flex-shrink: 0;
@@ -386,12 +388,24 @@
   right: -5px;
 }
 
+.progress-clip {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 3px;
+  contain: layout style paint;
+}
+
 .progress-fill {
   position: relative;
   z-index: 1;
   height: 100%;
-  width: 0%;
+  width: 100%;
   border-radius: 3px;
+  transform: translate3d(-100%, 0, 0);
+  will-change: transform;
   background:
     /* 金バー上にも繊細に絡む彫刻スクロール花紋を重ねる */
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='10' viewBox='0 0 32 10'%3E%3Cpath d='M0 5C4 1.6 12 1.6 16 5C20 8.4 28 8.4 32 5' fill='none' stroke='%23fff6dd' stroke-opacity='0.34' stroke-width='0.9'/%3E%3Cpath d='M0 5C4 8.4 12 8.4 16 5C20 1.6 28 1.6 32 5' fill='none' stroke='%235a380c' stroke-opacity='0.28' stroke-width='0.85'/%3E%3C/svg%3E") left center / 32px 100% repeat-x,
@@ -400,7 +414,7 @@
     inset 0 1px 0 rgba(255, 251, 236, 0.84),
     inset 0 -1px 1px rgba(66, 40, 10, 0.7),
     0 0 8px rgba(212, 175, 102, 0.44);
-  transition: width 0.28s ease;
+  transition: transform 0.28s ease;
 }
 
 .key-hint {

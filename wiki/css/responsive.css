@@ -1,48 +1,42 @@
 /* =====================================================================
-   10. レスポンシブ（タブレット・スマホは単ページ羊皮紙めくり）
+   10. レスポンシブ（タブレット・スマホはデスクトップ同一 2 頁リグの右頁フォーカス表示）
    ===================================================================== */
 @media (max-width: 1020px) {
-  .book-rig,
+  :root {
+    --single-page-w: min(620px, calc(100vw - 36px));
+    --board-pad-top: 8px;
+    --board-pad-bottom: 10px;
+    --paper-rim-x: 8px;
+    --paper-rim-bot: 8px;
+    --door-inset: 16px;
+    --spine-closed-w: 22px;
+    --spine-closed-shift: 22px;
+    --spine-open-w: 32px;
+    --cover-slab-depth: 10px;
+    --stack-scale: 0.45;
+    --stack-reserve-x: 10px;
+    --stack-reserve-bot: 4px;
+  }
+
+  .stage {
+    padding: var(--stage-pad-top) 0 var(--stage-pad-bottom);
+  }
+
+  /* 実 2 頁見開きリグをそのまま保持し、右頁を画面中央へ配置・開いた左表紙＆左頁が画面左端へ自然に連続する */
+  .book-rig {
+    width: calc(var(--single-page-w) * 2);
+    flex-shrink: 0;
+    transform: translateX(-25%);
+  }
+
   .book-rig.is-closed {
-    width: min(620px, 100%);
-    transform: none !important;
-    transform-style: flat !important;
+    transform: translateX(calc(-25% + var(--spine-closed-shift) * 0.5));
   }
 
-  .board-left,
-  .fore-stack-left,
-  .bottom-edge-left,
-  .bottom-edge-right,
-  .under-sheet-left,
-  .spine-crease,
-  .cover-door,
-  .cover-cast-shadow,
-  .key-hint {
+  .key-hint,
+  .corner-peel-prev,
+  .edge-hit-prev {
     display: none !important;
-  }
-
-  .board {
-    background:
-      radial-gradient(ellipse 90% 60% at 50% 0%, rgba(255, 224, 176, 0.06), transparent 65%),
-      linear-gradient(180deg, var(--leather-hi) 0%, var(--leather) 24%, var(--leather-lo) 100%);
-    background-size: 100% 100%, 100% 100%;
-  }
-
-  .board::before,
-  .spine-binding::before,
-  .spine-binding::after {
-    display: none;
-  }
-
-  .board-right,
-  .book-rig.is-closed .board-right {
-    left: 0;
-    width: 100%;
-    border-left: 1px solid rgba(202, 169, 107, 0.26);
-    border-radius: 6px;
-    box-shadow:
-      0 14px 32px rgba(0, 0, 0, 0.72),
-      0 4px 10px rgba(0, 0, 0, 0.65);
   }
 
   .cover-closed-art,
@@ -67,23 +61,17 @@
 
   .page-cover-closed {
     padding: clamp(24px, 3.6vh, 40px) clamp(24px, 3.6vw, 40px) clamp(22px, 3.2vh, 36px) clamp(28px, 4vw, 44px);
+    touch-action: pan-y;
   }
 
   .cover-emboss-frame {
     inset: 12px 12px 12px 16px;
   }
 
-  /* モバイル／タブレットでは SVG feTurbulence・mix-blend-mode・多角形 clip-path を外し描画ちらつきを防止 */
-  .page {
-    clip-path: none !important;
-    border-radius: 1px;
-    padding: 0 !important;
-  }
-
   .page-left::after,
   .page-right::after {
     mix-blend-mode: normal;
-    opacity: 0.34;
+    opacity: 0.32;
     background-image:
       repeating-linear-gradient(
         0deg,
@@ -130,61 +118,6 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  .spine-binding,
-  .book-rig.is-closed .spine-binding {
-    left: 0;
-    transform: none;
-    width: 16px;
-    z-index: 12;
-    border-radius: 6px 0 0 6px;
-    border: 0;
-    background: linear-gradient(90deg, #080605 0%, #191511 32%, #1f1a15 54%, #15120f 82%, #0d0b09 100%);
-    box-shadow: inset 1px 0 0 rgba(255, 232, 198, 0.09);
-  }
-
-  .spine-open-cap,
-  .spine-closed-barrel {
-    display: none;
-  }
-
-  .spread-wrap {
-    top: 7px;
-    bottom: 7px;
-    left: 14px;
-    right: 16px;
-  }
-
-  .under-sheet-right {
-    left: 0;
-    width: 100%;
-    opacity: 1 !important;
-  }
-
-  .book-rig.is-closed .under-sheet-right {
-    opacity: 0 !important;
-  }
-
-  .spread {
-    grid-template-columns: 1fr;
-    visibility: visible !important;
-    pointer-events: auto !important;
-  }
-
-  .fore-stack-right,
-  .book-rig.is-closed .fore-stack-right,
-  .book-rig.is-closed:not(.is-closing) .fore-stack-right {
-    left: calc(100% - 16px);
-    right: auto;
-    top: 7px;
-    bottom: 7px;
-    width: 10px;
-    clip-path: none;
-  }
-
-  .fore-stack-right .fan-step {
-    display: none;
-  }
-
   .page-left .page-scroll,
   .page-right .page-scroll {
     padding: 14px 22px 10px;
@@ -195,22 +128,12 @@
     margin: 0 18px;
   }
 
-  .folio-corner-btn.is-left { left: 48px; }
-  .folio-corner-btn.is-right { right: 48px; }
+  .folio-corner-btn.is-left { left: 74px; }
+  .folio-corner-btn.is-right { right: 74px; }
 
   .corner-peel {
-    width: 72px;
-    height: 72px;
-  }
-}
-
-@media (max-width: 1020px) and (hover: hover) and (pointer: fine) {
-  .corner-peel-next:hover::before,
-  .corner-peel-next:hover::after,
-  .corner-peel-prev:hover::before,
-  .corner-peel-prev:hover::after {
-    width: 56px;
-    height: 56px;
+    width: 84px;
+    height: 84px;
   }
 }
 
@@ -245,6 +168,19 @@
   :root {
     --bar-top-h: 48px;
     --bar-bottom-h: 56px;
+    --single-page-w: calc(100vw - 24px);
+    --board-pad-top: 5px;
+    --board-pad-bottom: 6px;
+    --paper-rim-x: 5px;
+    --paper-rim-bot: 5px;
+    --door-inset: 10px;
+    --spine-closed-w: 14px;
+    --spine-closed-shift: 14px;
+    --spine-open-w: 20px;
+    --cover-slab-depth: 8px;
+    --stack-scale: 0.28;
+    --stack-reserve-x: 6px;
+    --stack-reserve-bot: 3px;
   }
 
   .top-bar {
@@ -267,36 +203,13 @@
   }
 
   .stage {
-    padding: 8px 8px;
+    padding: 8px 0;
   }
 
   /* スマホ幅では透明な端ヒット領域を無効化し、コピーボタンやリンクの誤タップを防止 */
   .edge-hit,
   .corner-peel {
     display: none !important;
-  }
-
-  .spine-binding,
-  .book-rig.is-closed .spine-binding {
-    width: 11px;
-  }
-
-  .spread-wrap {
-    top: 5px;
-    bottom: 5px;
-    left: 10px;
-    right: 10px;
-  }
-
-  .fore-stack-right,
-  .book-rig.is-closed .fore-stack-right,
-  .book-rig.is-closed:not(.is-closing) .fore-stack-right {
-    left: calc(100% - 10px);
-    right: auto;
-    top: 5px;
-    bottom: 5px;
-    width: 6px;
-    clip-path: none;
   }
 
   .page-running {
@@ -777,7 +690,7 @@
   }
 
   .stage {
-    padding: 5px 6px;
+    padding: 5px 0;
   }
 
   .page-cover-closed {
@@ -839,9 +752,8 @@
   .book-rig,
   .cover-door,
   .cover-front,
-  .cover-front::after,
   .cover-back,
-  .cover-back::after,
+  .cover-back-spine-cap,
   .cover-edge-strip,
   .cover-cast-shadow,
   .board-left,
@@ -849,16 +761,10 @@
   .spine-binding,
   .spine-open-cap,
   .spine-closed-barrel,
-  .spine-binding::before,
-  .spine-binding::after,
   .fore-stack,
   .fan-step,
   .bottom-edge,
-  .single-turn-scrim,
-  .single-turn-sheet,
-  .single-cover-door,
-  .corner-peel::before,
-  .corner-peel::after {
+  .under-sheet {
     transition: none !important;
   }
 }

@@ -31,9 +31,9 @@
 }
 
 .cover-front {
-  left: 50%;
-  width: calc(50% - var(--door-inset));
-  transform-origin: left center;
+  left: calc(50% - 1px);
+  width: calc(50% - var(--door-inset) + 1px);
+  transform-origin: 1px center;
   pointer-events: auto;
   z-index: 2;
   border-radius: 0 7px 7px 0;
@@ -61,9 +61,8 @@
   pointer-events: none;
 }
 
-/* 開閉スイング中に光源角が変わる柔らかな陰影ベール（rAF から --door-front-shade で直接駆動） */
-.cover-front::after {
-  content: "";
+/* 開閉スイング中に光源角が変わる柔らかな陰影ベール（リーフ要素の opacity のみ駆動し親サブツリー再計算を排除） */
+.cover-front-shade {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -74,22 +73,24 @@
     rgba(255, 232, 198, 0.04) 38%,
     rgba(4, 3, 2, 0.48) 100%
   );
-  opacity: var(--door-front-shade, 0);
+  opacity: 0;
+  will-change: opacity;
 }
 
-/* 開閉スイング中のみ投影外縁へ追従する 2.5D ハードカバー厚み側面（下端の黒帯追従ゼロ） */
+/* 開閉スイング中のみ投影外縁へ追従する 2.5D ハードカバー厚み側面（固定幅＋scaleX でレイアウトゼロ） */
 .cover-edge-strip {
   position: absolute;
   top: 1px;
   bottom: 1px;
   left: 50%;
-  width: 0;
+  width: var(--cover-slab-depth);
   z-index: 3;
   pointer-events: none;
   visibility: hidden;
   opacity: 0;
   transform-origin: left center;
-  will-change: transform, width, opacity;
+  will-change: transform, opacity;
+  contain: layout style paint;
   border-radius: 1px;
   background: linear-gradient(
     90deg,
@@ -108,7 +109,7 @@
     inset -1px 0 0 rgba(202, 169, 107, 0.18);
 }
 
-/* 表紙裏面：.board-left (left:0, width:50%) と 0.0px 完全一致・外周ドロップ影は着地時に board-left へ委譲 */
+/* 表紙裏面：.board-left (left:0, width:50%) と 0.0px・色味完全一致（外周フラッシュを完全根絶） */
 .cover-back {
   left: 0;
   width: 50%;
@@ -119,8 +120,10 @@
   z-index: 1;
   border-radius: 7px 0 0 7px;
   background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' seed='11'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23l)' opacity='0.14'/%3E%3C/svg%3E"),
     radial-gradient(ellipse 92% 55% at 50% 0%, rgba(255, 232, 198, 0.055), transparent 64%),
     linear-gradient(180deg, var(--leather-hi) 0%, var(--leather-mid) 18%, var(--leather) 56%, var(--leather-lo) 100%);
+  background-size: 160px 160px, 100% 100%, 100% 100%;
   padding:
     calc(var(--board-pad-top) - 1px)
     0
@@ -129,11 +132,100 @@
   border: 1px solid var(--leather-brass-rim);
   border-right: 0;
   box-shadow:
-    inset 0 0 0 3px transparent,
-    inset 0 0 0 4px rgba(202, 169, 107, 0.16),
     inset 2px 1px 2px rgba(255, 232, 198, 0.09),
     inset 7px 0 10px rgba(4, 3, 2, 0.42),
     inset 0 -4px 6px rgba(0, 0, 0, 0.74);
+}
+
+/* .board-left::after と完全同一の真鍮型押し二重ボーダー（外周輝度段差をゼロ化） */
+.cover-back::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid rgba(202, 169, 107, 0.18);
+  border-right: 0;
+  border-radius: 4px 0 0 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* .board-left::before と完全同一の押し革見返し凹みベベル */
+.cover-back-bevel {
+  position: absolute;
+  top: 7px;
+  bottom: 9px;
+  left: 9px;
+  right: 0;
+  border-radius: 2px 0 0 2px;
+  background: linear-gradient(180deg, rgba(10, 7, 4, 0.56) 0%, rgba(16, 11, 7, 0.38) 50%, rgba(6, 4, 2, 0.68) 100%);
+  box-shadow:
+    inset 3px 2px 6px rgba(0, 0, 0, 0.7),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.6),
+    -1px 0 0 rgba(255, 232, 198, 0.06);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* 開帳背表紙 (.spine-open-cap) および花布の左半分を表紙裏へ同期描画し、着地／閉開始時の花布ポップをゼロ化 */
+.cover-back-spine-cap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: calc(var(--spine-open-w) * 0.5);
+  pointer-events: none;
+  opacity: 0;
+  will-change: opacity;
+  z-index: 1;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 232, 198, 0.06) 0px,
+      rgba(255, 232, 198, 0.02) 3px,
+      transparent 15px,
+      transparent calc(100% - 21px),
+      rgba(0, 0, 0, 0.44) 100%
+    ),
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(13, 10, 8, 0.7) 36%,
+      #191410 68%,
+      #211b16 100%
+    );
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 44%, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 44%, #000 100%);
+}
+
+.cover-back-spine-cap::before,
+.cover-back-spine-cap::after {
+  content: "";
+  position: absolute;
+  right: calc(min(22px, var(--spine-open-w) * 0.54) * -0.5);
+  width: min(22px, var(--spine-open-w) * 0.54);
+  height: 5px;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    #6e2121 0px,
+    #6e2121 2px,
+    #b69458 2px,
+    #b69458 4px
+  );
+  border-radius: 2px;
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.65),
+    0 1px 2px rgba(0, 0, 0, 0.72);
+  opacity: 0.85;
+}
+
+.cover-back-spine-cap::before {
+  top: calc(var(--board-pad-top) - 5px);
+}
+
+.cover-back-spine-cap::after {
+  bottom: calc(var(--board-pad-bottom) - 6px);
 }
 
 /* 破れ欠けの奥にライブ表示と同じ下層羊皮紙色・内側影を敷き、着地時のチラつきを防止 */
@@ -141,16 +233,32 @@
   content: "";
   position: absolute;
   top: calc(var(--board-pad-top) - 1px);
-  bottom: calc(var(--paper-rim-bot) - 1px);
-  left: calc(var(--paper-rim-x) - 1px);
+  bottom: calc(var(--paper-rim-bot) - 1px + var(--door-back-bot-h, 0px));
+  left: calc(var(--paper-rim-x) - 1px + var(--door-back-stack, 0px) * var(--stack-scale));
   right: 0;
-  background: linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
+  background:
+    linear-gradient(90deg, rgba(54, 32, 10, 0.36) 0px, rgba(76, 48, 16, 0.14) 11px, transparent 26px),
+    linear-gradient(0deg, rgba(46, 26, 8, 0.32) 0px, rgba(66, 40, 14, 0.11) 9px, transparent 22px),
+    linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
   box-shadow:
-    inset 4px 0 8px rgba(40, 24, 8, 0.46),
+    inset 5px 0 9px rgba(34, 20, 6, 0.5),
     inset 0 4px 7px rgba(40, 24, 8, 0.36),
-    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
+    inset 0 -5px 8px rgba(32, 18, 6, 0.5);
   pointer-events: none;
-  z-index: 0;
+  z-index: 1;
+}
+
+.cover-back.is-endpaper-back::before {
+  display: none;
+}
+
+.cover-back .page {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  --deckle-x: calc(var(--door-back-stack, 0px) * var(--stack-scale));
+  --deckle-b: var(--door-back-bot-h, 0px);
 }
 
 /* 表紙裏へ引き継いだ左ページ小口・下端小口（開閉スイングに 3D 連動し、瞬間消失を防止） */
@@ -177,9 +285,8 @@
   z-index: 4;
 }
 
-/* 裏面スイング時の柔らかな環境光ベール（rAF から --door-back-shade で駆動） */
-.cover-back::after {
-  content: "";
+/* 裏面スイング時の柔らかな環境光ベール（リーフ要素の opacity のみ駆動し左頁サブツリー再計算を排除） */
+.cover-back-shade {
   position: absolute;
   inset: 0;
   background: linear-gradient(
@@ -188,9 +295,10 @@
     rgba(24, 15, 7, 0.08) 42%,
     rgba(10, 6, 3, 0.36) 100%
   );
-  opacity: var(--door-back-shade, 0);
+  opacity: 0;
   pointer-events: none;
   z-index: 5;
+  will-change: opacity;
 }
 
 /* 左半分の折り目シャドウと綴じ糸を裏面ページにも重ねて、着地ハンドオフ時の明度ジャンプを除去 */
@@ -219,13 +327,6 @@
     );
   pointer-events: none;
   z-index: 4;
-}
-
-.cover-back .page {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
 }
 
 /* ハードカバー開閉時に右ページ上へ落ちる連動キャストシャドウ（rAF で 0..90deg 区間のみ投影） */
@@ -293,7 +394,7 @@
   }
 }
 
-/* 右下／左下角ホバーで大きく自然にめくれ上がる羊皮紙カールヒント */
+/* 右下／左下角ホバー用ヒット領域（全幅で偽 CSS 三角形を廃止し、実ページカール層 .curl-layer へ統一） */
 .corner-peel {
   position: absolute;
   bottom: 0;
@@ -310,135 +411,29 @@
     bottom var(--stack-anim-ms) var(--stack-ease);
 }
 
-/* デスクトップ見開きでは偽の CSS 角三角形を抑止し、実ページカール層 (.curl-layer) による本物の角めくりへ統一 */
-@media (min-width: 1021px) {
-  .corner-peel::before,
-  .corner-peel::after {
-    display: none;
-  }
+.edge-hit-prev {
+  left: var(--stack-left-vis);
+}
 
-  .edge-hit-prev {
-    left: var(--stack-left-vis);
-  }
+.edge-hit-next {
+  right: var(--stack-right-vis);
+}
 
-  .edge-hit-next {
-    right: var(--stack-right-vis);
-  }
+.corner-peel-prev {
+  left: var(--stack-left-vis);
+  bottom: var(--bottom-left-h);
+  cursor: pointer;
+}
 
-  .corner-peel-prev {
-    left: var(--stack-left-vis);
-    bottom: var(--bottom-left-h);
-  }
-
-  .corner-peel-next {
-    right: var(--stack-right-vis);
-    bottom: var(--bottom-right-h);
-  }
+.corner-peel-next {
+  right: var(--stack-right-vis);
+  bottom: var(--bottom-right-h);
+  cursor: pointer;
 }
 
 .corner-peel:disabled {
   pointer-events: none;
   opacity: 0;
-}
-
-.corner-peel::before,
-.corner-peel::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  width: 0;
-  height: 0;
-  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1), height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 230ms ease;
-  opacity: 0;
-  pointer-events: none;
-}
-
-/* 右下角カール（次へ：古羊皮紙の角トーン #c5ad82〜#decba6 に統一） */
-.corner-peel-next {
-  right: 0;
-  cursor: pointer;
-}
-
-.corner-peel-next::before {
-  right: 0;
-  background: linear-gradient(
-    315deg,
-    #bfa77c 0%,
-    #ae956b 36%,
-    #8d754f 50.5%,
-    transparent 51.6%
-  );
-}
-
-.corner-peel-next::after {
-  right: 0;
-  border-top-left-radius: 7px;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' seed='13'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23c)' opacity='0.08'/%3E%3C/svg%3E"),
-    linear-gradient(
-      135deg,
-      #c9b186 0%,
-      #d3bc92 20%,
-      #decba6 36%,
-      #ccb488 46%,
-      #a98f64 50.6%,
-      transparent 51.6%
-    );
-  background-blend-mode: multiply, normal;
-  filter: drop-shadow(-9px -9px 14px rgba(32, 19, 6, 0.34));
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .corner-peel-next:hover::before,
-  .corner-peel-next:hover::after {
-    width: 108px;
-    height: 108px;
-    opacity: 1;
-  }
-}
-
-/* 左下角カール（前へ：左右反転・同トーン古羊皮紙） */
-.corner-peel-prev {
-  left: 0;
-  cursor: pointer;
-}
-
-.corner-peel-prev::before {
-  left: 0;
-  background: linear-gradient(
-    45deg,
-    #bfa77c 0%,
-    #ae956b 36%,
-    #8d754f 50.5%,
-    transparent 51.6%
-  );
-}
-
-.corner-peel-prev::after {
-  left: 0;
-  border-top-right-radius: 7px;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='c'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' seed='17'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23c)' opacity='0.08'/%3E%3C/svg%3E"),
-    linear-gradient(
-      225deg,
-      #c9b186 0%,
-      #d3bc92 20%,
-      #decba6 36%,
-      #ccb488 46%,
-      #a98f64 50.6%,
-      transparent 51.6%
-    );
-  background-blend-mode: multiply, normal;
-  filter: drop-shadow(9px -9px 14px rgba(32, 19, 6, 0.34));
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .corner-peel-prev:hover::before,
-  .corner-peel-prev:hover::after {
-    width: 108px;
-    height: 108px;
-    opacity: 1;
-  }
 }
 
 /* 右下／左下角からの斜めカールめくりアニメーション層（小口層 z-index:20 の直下で自然に収束） */
@@ -463,6 +458,11 @@
   will-change: clip-path, transform;
 }
 
+/* 角ホバープレビュー中および閉じ戻し 180ms 中も、可視中の現ページ側ボタン（次へ／目次／コピー等）へ確実にクリックを通す */
+.book-rig.is-corner-peeling .curl-slot {
+  pointer-events: auto;
+}
+
 .curl-flap {
   position: absolute;
   top: 0;
@@ -478,27 +478,39 @@
   z-index: 1;
 }
 
-/* カール中ページ背面の羊皮紙下敷き層（破れ欠け奥の明暗フラッシュを防止） */
+/* カール中ページ背面の羊皮紙下敷き層（小口内縁と一致させ、破れ欠け奥の明暗フラッシュと帯はみ出しを防止） */
 .curl-under {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: var(--deckle-b, 0px);
   pointer-events: none;
   z-index: 0;
-  background: linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
 }
 
 .curl-under-left {
+  left: var(--deckle-x, var(--stack-left-vis));
+  right: 0;
+  background:
+    linear-gradient(90deg, rgba(54, 32, 10, 0.36) 0px, rgba(76, 48, 16, 0.14) 11px, transparent 26px),
+    linear-gradient(0deg, rgba(46, 26, 8, 0.32) 0px, rgba(66, 40, 14, 0.11) 9px, transparent 22px),
+    linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
   box-shadow:
-    inset 4px 0 8px rgba(40, 24, 8, 0.46),
+    inset 5px 0 9px rgba(34, 20, 6, 0.5),
     inset 0 4px 7px rgba(40, 24, 8, 0.36),
-    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
+    inset 0 -5px 8px rgba(32, 18, 6, 0.5);
 }
 
 .curl-under-right {
+  left: 0;
+  right: var(--deckle-x, var(--stack-right-vis));
+  background:
+    linear-gradient(270deg, rgba(54, 32, 10, 0.36) 0px, rgba(76, 48, 16, 0.14) 11px, transparent 26px),
+    linear-gradient(0deg, rgba(46, 26, 8, 0.32) 0px, rgba(66, 40, 14, 0.11) 9px, transparent 22px),
+    linear-gradient(180deg, #988059 0%, #b49c74 14%, #bda67e 52%, #a88f67 88%, #88704a 100%);
   box-shadow:
-    inset -4px 0 8px rgba(40, 24, 8, 0.46),
+    inset -5px 0 9px rgba(34, 20, 6, 0.5),
     inset 0 4px 7px rgba(40, 24, 8, 0.36),
-    inset 0 -4px 7px rgba(32, 18, 6, 0.48);
+    inset 0 -5px 8px rgba(32, 18, 6, 0.5);
 }
 
 /* カール中ページの中央綴じ谷シャドウ（.spine-crease の左右半分と完全一致させ、開始／ホバー／着地時の跳びを除去） */
@@ -553,101 +565,52 @@
     );
 }
 
-/* 単ページモード専用の純 GPU コンポジットめくり／表紙開閉（Android Chrome のタイルちらつき防止） */
-.single-turn-scrim {
-  position: absolute;
-  inset: 0;
-  background: #140d05;
-  opacity: 0;
-  pointer-events: none;
-  will-change: opacity;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  transition: opacity 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+/* ハードカバー開閉中の上下遠近パースをクリップさせず、左右のみ画面外で綺麗にトリミング */
+.stage.is-cover-anim {
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
-.single-turn-sheet {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-  transform: translate3d(0, 0, 0);
-  will-change: transform;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  contain: layout style;
-  transition: transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-
-.single-turn-sheet > .page {
-  width: 100%;
-  height: 100%;
+/* 単ページ p.01 開帳時に左翼（前表紙裏）へ常駐する暗色オイルレザー見返しペーストダウン */
+.page.page-left.page-endpaper {
   clip-path: none !important;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  padding: 0 !important;
+  pointer-events: none;
+  background-color: #16110d;
+  background-image:
+    radial-gradient(ellipse 84% 58% at 50% 24%, rgba(255, 232, 198, 0.08), transparent 68%),
+    linear-gradient(180deg, #241d16 0%, #1a1510 24%, #15100c 64%, #0f0b08 100%);
+  box-shadow:
+    inset 0 0 0 7px rgba(10, 7, 5, 0.68),
+    inset 0 0 0 8px rgba(202, 169, 107, 0.28),
+    inset -14px 0 24px rgba(0, 0, 0, 0.54),
+    inset 6px 0 12px rgba(0, 0, 0, 0.38);
 }
 
-.single-turn-sheet.is-next::after {
+.page.page-left.page-endpaper::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 100%;
-  width: 28px;
+  inset: 12px 14px 12px 12px;
+  border: 1px solid rgba(202, 169, 107, 0.24);
+  opacity: 1;
+  background-size: auto;
+  background-position: 0 0;
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      rgba(202, 169, 107, 0.055) 0px,
+      rgba(202, 169, 107, 0.055) 2px,
+      transparent 2px,
+      transparent 10px
+    ),
+    radial-gradient(ellipse 74% 64% at 52% 44%, rgba(114, 84, 46, 0.38), rgba(24, 17, 11, 0.8) 100%);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.48);
   pointer-events: none;
-  background: linear-gradient(90deg, rgba(20, 12, 4, 0.38) 0%, rgba(20, 12, 4, 0.14) 48%, transparent 100%);
+  z-index: 0;
 }
 
-.single-turn-sheet.is-prev::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 100%;
-  width: 28px;
-  pointer-events: none;
-  background: linear-gradient(270deg, rgba(20, 12, 4, 0.38) 0%, rgba(20, 12, 4, 0.14) 48%, transparent 100%);
-}
-
-.single-cover-door {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-  transform-style: flat;
-  transform: translate3d(0, 0, 0);
-  will-change: transform;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  contain: layout style;
-  transition: transform 360ms cubic-bezier(0.24, 0.04, 0.16, 1);
-}
-
-.single-cover-door::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 100%;
-  width: 34px;
-  pointer-events: none;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.56) 0%, rgba(0, 0, 0, 0.2) 48%, transparent 100%);
-}
-
-.single-cover-door .page-cover-closed {
-  width: 100%;
-  height: 100%;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.single-turn-scrim.is-cover {
-  transition-duration: 360ms;
-  transition-timing-function: cubic-bezier(0.24, 0.04, 0.16, 1);
-}
-
-.single-turn-scrim.is-no-anim,
-.single-turn-sheet.is-no-anim,
-.single-cover-door.is-no-anim {
-  transition: none !important;
+.page.page-left.page-endpaper::after {
+  display: none;
 }
 
 .curl-canvas {
