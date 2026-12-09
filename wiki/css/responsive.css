@@ -22,6 +22,134 @@
     padding: var(--stage-pad-top) 0 var(--stage-pad-bottom);
   }
 
+  /* モバイルではカバー開閉中に overflow モードを切替えないことで WebKit クリップ木再構築フラッシュを防止 */
+  .stage.is-cover-anim {
+    overflow: hidden;
+  }
+
+  /* モバイルでは上下バーの backdrop-filter による毎フレームの画面読み戻し・フラッシュを排除 */
+  .top-bar {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(
+      180deg,
+      rgba(6, 8, 12, 0.88) 0%,
+      rgba(8, 11, 16, 0.62) 72%,
+      rgba(8, 11, 16, 0.08) 100%
+    );
+  }
+
+  .bottom-bar {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(
+      0deg,
+      rgba(6, 8, 12, 0.9) 0%,
+      rgba(8, 11, 16, 0.64) 74%,
+      rgba(8, 11, 16, 0.08) 100%
+    );
+  }
+
+  /* モバイルでは常駐 SVG feTurbulence と過大な画面外ブラー影・不要な孤立合成グループを排除して GPU タイル欠損を防止 */
+  body::after {
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M0 0h5v1H0zm5 2.5h5v1H5zM0 5h5v1H0zm5 2.5h5v1H5z' fill='%23a4b4cf' fill-opacity='0.02'/%3E%3Cpath d='M0 1h1v4H0zm2.5 5h1v4h-1zM7.5 2.5h1v4h-1zM5 0h1v4H5z' fill='%23020306' fill-opacity='0.16'/%3E%3C/svg%3E"),
+      radial-gradient(ellipse 86% 84% at 50% 49%, transparent 52%, rgba(3, 4, 8, 0.38) 100%);
+    background-size: 10px 10px, 100% 100%;
+  }
+
+  .board,
+  .cover-back {
+    background-image:
+      radial-gradient(ellipse 92% 55% at 50% 0%, rgba(255, 232, 198, 0.055), transparent 64%),
+      linear-gradient(180deg, var(--leather-hi) 0%, var(--leather-mid) 18%, var(--leather) 56%, var(--leather-lo) 100%);
+    background-size: 100% 100%, 100% 100%;
+  }
+
+  .board-left {
+    box-shadow:
+      -1px 1px 0 #1f1a15,
+      -2px 3px 0 #120f0c,
+      0 5px 0 #0d0a08,
+      -4px 10px 16px rgba(0, 0, 0, 0.78),
+      inset 2px 1px 2px rgba(255, 232, 198, 0.09),
+      inset 0 -4px 6px rgba(0, 0, 0, 0.74);
+  }
+
+  .board-right {
+    box-shadow:
+      1px 1px 0 #1f1a15,
+      2px 3px 0 #120f0c,
+      0 5px 0 #0d0a08,
+      4px 10px 16px rgba(0, 0, 0, 0.8),
+      inset -2px 1px 2px rgba(255, 232, 198, 0.09),
+      inset 0 -4px 6px rgba(0, 0, 0, 0.74);
+    transition: none;
+  }
+
+  .book-rig.is-closed .board-right {
+    box-shadow:
+      1px 1px 0 #211b16,
+      2px 4px 0 #130f0c,
+      0 6px 0 #0d0a08,
+      4px 12px 20px rgba(0, 0, 0, 0.84),
+      inset -2px 1px 2px rgba(255, 232, 198, 0.09),
+      inset 0 -4px 6px rgba(0, 0, 0, 0.76);
+  }
+
+  .spine-open-cap {
+    background-image:
+      linear-gradient(
+        180deg,
+        rgba(255, 232, 198, 0.07) 0px,
+        rgba(255, 232, 198, 0.02) 4px,
+        transparent 16px,
+        transparent calc(100% - 22px),
+        rgba(0, 0, 0, 0.46) 100%
+      ),
+      linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(13, 10, 8, 0.7) 18%,
+        #191410 34%,
+        #211b16 50%,
+        #191410 66%,
+        rgba(13, 10, 8, 0.7) 82%,
+        transparent 100%
+      );
+    background-size: 100% 100%, 100% 100%;
+  }
+
+  .spine-closed-barrel {
+    background-image:
+      linear-gradient(
+        180deg,
+        rgba(255, 232, 198, 0.055) 0px,
+        rgba(255, 232, 198, 0.015) 6px,
+        transparent 14px,
+        transparent calc(100% - 14px),
+        rgba(4, 3, 2, 0.34) calc(100% - 4px),
+        rgba(3, 2, 1, 0.56) 100%
+      ),
+      linear-gradient(
+        90deg,
+        #080605 0%,
+        #120f0c 14%,
+        #1b1612 30%,
+        #1f1a15 48%,
+        #1b1612 68%,
+        #15110e 84%,
+        #0f0d0a 94%,
+        #0b0907 100%
+      );
+    background-size: 100% 100%, 100% 100%;
+  }
+
+  .page,
+  .page-cover-closed {
+    isolation: auto;
+  }
+
   /* 実 2 頁見開きリグをそのまま保持し、右頁を画面中央へ配置・開いた左表紙＆左頁が画面左端へ自然に連続する */
   .book-rig {
     width: calc(var(--single-page-w) * 2);
@@ -115,7 +243,6 @@
   .page-scroll {
     overscroll-behavior-y: contain;
     touch-action: pan-y;
-    -webkit-overflow-scrolling: touch;
   }
 
   .page-left .page-scroll,
@@ -144,7 +271,13 @@
   }
 
   .qs-card:hover,
-  .plate-btn:hover {
+  .plate-btn:hover,
+  .nav-btn:hover:not(:disabled),
+  .brand-btn:hover .brand-icon,
+  .cover-btn-primary:hover,
+  .cover-btn-ghost:hover,
+  .colophon-btn:hover,
+  .lightbox-close:hover {
     transform: none;
   }
 

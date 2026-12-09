@@ -10,8 +10,6 @@
   align-items: center;
   justify-content: center;
   padding: var(--stage-pad-top) clamp(16px, 2.2vw, 40px) var(--stage-pad-bottom);
-  perspective: 3100px;
-  perspective-origin: 50% 48%;
   overflow: hidden;
 }
 
@@ -27,7 +25,6 @@
   height: min(960px, 100%);
   transform: translateX(0);
   transition: none;
-  will-change: transform;
 }
 
 /* 1440p 以上の大型ディスプレイでは本を伸びやかに拡大しつつ、周囲の背景・布地余白も優雅に保持 */
@@ -76,6 +73,16 @@
 .book-rig.is-opening,
 .book-rig.is-closing {
   transition: none;
+  will-change: transform;
+}
+
+.book-rig.is-opening .spine-open-cap,
+.book-rig.is-closing .spine-open-cap,
+.book-rig.is-opening .spine-closed-barrel,
+.book-rig.is-closing .spine-closed-barrel,
+.book-rig.is-opening .fore-stack-right-closed-shade,
+.book-rig.is-closing .fore-stack-right-closed-shade {
+  will-change: opacity;
 }
 
 .book-rig.is-opening .board-left,
@@ -304,7 +311,6 @@
     inset 0 -4px 6px rgba(0, 0, 0, 0.78);
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 22%, #000 78%, transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0%, #000 22%, #000 78%, transparent 100%);
-  will-change: opacity;
   transition: none;
 }
 
@@ -388,7 +394,6 @@
     -12px 24px 48px rgba(0, 0, 0, 0.68),
     inset 1px 1px 2px rgba(255, 232, 198, 0.08),
     inset 0 -4px 6px rgba(0, 0, 0, 0.72);
-  will-change: opacity;
   transition: none;
 }
 
@@ -459,6 +464,7 @@
   -webkit-backface-visibility: hidden;
   transition:
     width var(--stack-anim-ms) var(--stack-ease),
+    -webkit-clip-path var(--stack-anim-ms) var(--stack-ease),
     clip-path var(--stack-anim-ms) var(--stack-ease),
     top var(--stack-anim-ms) var(--stack-ease),
     bottom var(--stack-anim-ms) var(--stack-ease),
@@ -471,6 +477,7 @@
   left: var(--paper-rim-x);
   width: var(--stack-left-vis);
   border-radius: 2px 0 0 2px;
+  -webkit-clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--bottom-left-h)), 0 100%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--bottom-left-h)), 0 100%);
   background:
     linear-gradient(180deg, rgba(64, 42, 18, 0.34) 0%, rgba(255, 246, 224, 0.08) 12%, transparent 50%, rgba(56, 36, 14, 0.16) 86%, rgba(36, 22, 8, 0.46) 100%),
@@ -496,6 +503,7 @@
   right: var(--paper-rim-x);
   width: var(--stack-right-vis);
   border-radius: 0 2px 2px 0;
+  -webkit-clip-path: polygon(0 0, 100% 0, 100% 100%, 0 calc(100% - var(--bottom-right-h)));
   clip-path: polygon(0 0, 100% 0, 100% 100%, 0 calc(100% - var(--bottom-right-h)));
   background:
     linear-gradient(180deg, rgba(64, 42, 18, 0.34) 0%, rgba(255, 246, 224, 0.08) 12%, transparent 50%, rgba(56, 36, 14, 0.16) 86%, rgba(36, 22, 8, 0.46) 100%),
@@ -603,7 +611,6 @@
   pointer-events: none;
   z-index: 3;
   opacity: 0;
-  will-change: opacity;
   background:
     linear-gradient(90deg, rgba(0, 0, 0, 0.64) 0%, rgba(0, 0, 0, 0.3) 44%, transparent 86%),
     linear-gradient(0deg, rgba(20, 12, 4, 0.56) 0px, transparent 10px);
@@ -625,6 +632,7 @@
   -webkit-backface-visibility: hidden;
   transition:
     height var(--stack-anim-ms) var(--stack-ease),
+    -webkit-clip-path var(--stack-anim-ms) var(--stack-ease),
     clip-path var(--stack-anim-ms) var(--stack-ease);
 }
 
@@ -633,6 +641,7 @@
   left: var(--paper-rim-x);
   right: 50%;
   height: var(--bottom-left-h);
+  -webkit-clip-path: polygon(calc(var(--stack-left-vis) - 0.5px) 0, 100% 0, 100% 100%, 0 100%);
   clip-path: polygon(calc(var(--stack-left-vis) - 0.5px) 0, 100% 0, 100% 100%, 0 100%);
   background:
     linear-gradient(
@@ -663,6 +672,7 @@
   left: 50%;
   right: var(--paper-rim-x);
   height: var(--bottom-right-h);
+  -webkit-clip-path: polygon(0 0, calc(100% - var(--stack-right-vis) + 0.5px) 0, 100% 100%, 0 100%);
   clip-path: polygon(0 0, calc(100% - var(--stack-right-vis) + 0.5px) 0, 100% 100%, 0 100%);
   background:
     linear-gradient(
@@ -839,5 +849,6 @@
 /* 蝶番開閉中は左半分を表紙裏 (.cover-back-crease) が担い、右ページの折り目シャドウのみを維持して段差を防止 */
 .book-rig.is-opening:not(.is-open-handoff) .spine-crease,
 .book-rig.is-closing .spine-crease {
+  -webkit-clip-path: inset(0 0 0 50%);
   clip-path: inset(0 0 0 50%);
 }

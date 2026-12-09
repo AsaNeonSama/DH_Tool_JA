@@ -13,8 +13,20 @@
   const CURL_DURATION_MS = NS.CONSTS.CURL_DURATION_MS;
   const COVER_ANIM_MS = NS.CONSTS.COVER_ANIM_MS;
   const SHADOW_CANVAS_SCALE = 1;
+  const SHADOW_CANVAS_SCALE_MOBILE = 0.5;
+  const LIGHT_CANVAS_SCALE = 1;
   const CURL_MAX_ANGLE_RAD = NS.CONSTS.CURL_MAX_ANGLE_RAD;
   const el = NS.dom.el;
+
+  /**
+   * 要素へ `clip-path` および `-webkit-clip-path` を同時反映する（iOS Safari / WebKit 互換）。
+   * @param {HTMLElement} node 対象要素
+   * @param {string} val clip-path 値（空文字で解除）
+   */
+  function setClipPath(node, val) {
+    node.style.webkitClipPath = val;
+    node.style.clipPath = val;
+  }
 
   /* ===================================================================
      2. 純粋幾何・Canvas 陰影描画関数
@@ -136,7 +148,7 @@
     ctx.shadowOffsetY = 0;
     ctx.globalCompositeOperation = "destination-out";
     ctx.fill();
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = dpr < 1 ? 2.5 : 1.5;
     ctx.stroke();
     ctx.restore();
   }
@@ -427,7 +439,8 @@
    *   syncChrome: function(Object=): void,
    *   syncStack: function(number, Object=): void,
    *   commitStack: function(number, boolean=): void,
-   *   syncHash: function(number): void
+   *   syncHash: function(number): void,
+   *   onAnimationEnd?: function(): void
    * } deps DOM 参照および状態コールバック
    * @returns {
    *   cancelCurl: function(): void,
@@ -483,17 +496,20 @@
     let coverBackShade = null;
     let coverBackSpineCap = null;
 
-    // 2D カール陰影・光沢 Canvas を再利用し、めくり毎の巨大テクスチャ確保・GC を排除
+    // カール層内の 4 スロット・2D Canvas を常時マウントで再利用し、めくり毎の GPU テクスチャ再確保・閃光を根絶
+    const persistentKeepSlot = el("div", "curl-slot");
+    const persistentFlap = el("div", "curl-flap");
     const sharedShadowCanvas = document.createElement("canvas");
-    sharedShadowCanvas.className = "curl-canvas";
+    sharedShadowCanvas.className = "curl-canvas curl-canvas-shadow";
     const sharedShadowCtx = sharedShadowCanvas.getContext("2d");
     const sharedLightCanvas = document.createElement("canvas");
-    sharedLightCanvas.className = "curl-canvas";
+    sharedLightCanvas.className = "curl-canvas curl-canvas-light";
     const sharedLightCtx = sharedLightCanvas.getContext("2d");
     let sharedShadowW = 0;
     let sharedShadowH = 0;
     let sharedLightW = 0;
     let sharedLightH = 0;
+    curlLayer.replaceChildren(persistentKeepSlot, sharedShadowCanvas, persistentFlap, sharedLightCanvas);
 
     /** リサイズ時のみ破棄するレイアウト寸法キャッシュ（rAF・DOM 書込後の強制同期レイアウトを根絶）。 */
     let cachedSpreadSize = null;
@@ -524,6 +540,9 @@
 
     /** 指先ドラッグ離指後の慣性着地 rAF ID。 */
     let dragRafId = null;
+
+    /** 指先ドラッグ移動描画を vsync に統合する rAF ID。 */
+    let dragMoveRafId = null;
 
     /** ポインターがホバー中の右下／左下角方向（めくり完了後の再ホバー復帰用）。 */
     let hoveredCornerDir = null;
@@ -602,14 +621,17 @@
 
     /**
      * 共有浮遊影 Canvas・光沢 Canvas を指定 CSS 寸法へリサイズ（変更時のみ）して初期化する。
+     * モバイル単ページでは浮遊影 Canvas を 0.5x で描画し、ぼかし負荷と GPU メモリを大幅削減する。
      * @param {number} totalW キャンバス表示幅 (CSS px)
      * @param {number} totalH キャンバス表示高 (CSS px)
      * @returns {number} 影キャンバスの実効スケール
      */
     function prepareCurlCanvases(totalW, totalH) {
-      const scale = Math.min(window.devicePixelRatio || 1, SHADOW_CANVAS_SCALE);
-      const reqShadowW = Math.max(1, Math.round(totalW * scale));
-      const reqShadowH = Math.max(1, Math.round(totalH * scale));
+      const dpr = window.devicePixelRatio || 1;
+      const shadowScale = Math.min(dpr, deps.isSingleMode() ? SHADOW_CANVAS_SCALE_MOBILE : SHADOW_CANVAS_SCALE);
+      const lightScale = Math.min(dpr, LIGHT_CANVAS_SCALE);
+      const reqShadowW = Math.max(1, Math.round(totalW * shadowScale));
+      const reqShadowH = Math.max(1, Math.round(totalH * shadowScale));
       if (sharedShadowW !== reqShadowW || sharedShadowH !== reqShadowH) {
         sharedShadowCanvas.width = reqShadowW;
         sharedShadowCanvas.height = reqShadowH;
@@ -617,12 +639,12 @@
         sharedShadowH = reqShadowH;
       }
       if (sharedShadowCtx) {
-        sharedShadowCtx.setTransform(scale, 0, 0, scale, 0, 0);
+        sharedShadowCtx.setTransform(shadowScale, 0, 0, shadowScale, 0, 0);
         sharedShadowCtx.clearRect(0, 0, totalW, totalH);
       }
 
-      const reqLightW = Math.max(1, Math.round(totalW * scale));
-      const reqLightH = Math.max(1, Math.round(totalH * scale));
+      const reqLightW = Math.max(1, Math.round(totalW * lightScale));
+      const reqLightH = Math.max(1, Math.round(totalH * lightScale));
       if (sharedLightW !== reqLightW || sharedLightH !== reqLightH) {
         sharedLightCanvas.width = reqLightW;
         sharedLightCanvas.height = reqLightH;
@@ -630,10 +652,65 @@
         sharedLightH = reqLightH;
       }
       if (sharedLightCtx) {
-        sharedLightCtx.setTransform(scale, 0, 0, scale, 0, 0);
+        sharedLightCtx.setTransform(lightScale, 0, 0, lightScale, 0, 0);
         sharedLightCtx.clearRect(0, 0, totalW, totalH);
       }
-      return scale;
+      return shadowScale;
+    }
+
+    /**
+     * カール層内の常駐 4 スロットが接続済みであることを保証する。
+     */
+    function ensureCurlStageMounted() {
+      if (
+        persistentKeepSlot.parentNode !== curlLayer ||
+        sharedShadowCanvas.parentNode !== curlLayer ||
+        persistentFlap.parentNode !== curlLayer ||
+        sharedLightCanvas.parentNode !== curlLayer
+      ) {
+        curlLayer.replaceChildren(persistentKeepSlot, sharedShadowCanvas, persistentFlap, sharedLightCanvas);
+      }
+    }
+
+    /**
+     * 共有 Canvas を切り離さずにカール層を非表示化し、スロット内容と描画バッファを初期化する。
+     */
+    function clearCurlStage() {
+      curlLayer.classList.remove("is-active");
+      persistentKeepSlot.replaceChildren();
+      persistentKeepSlot.style.visibility = "";
+      persistentKeepSlot.style.width = "";
+      persistentKeepSlot.style.left = "";
+      setClipPath(persistentKeepSlot, "");
+      persistentFlap.replaceChildren();
+      persistentFlap.style.visibility = "";
+      persistentFlap.style.opacity = "";
+      persistentFlap.style.width = "";
+      persistentFlap.style.height = "";
+      persistentFlap.style.left = "";
+      persistentFlap.style.transform = "";
+      setClipPath(persistentFlap, "");
+      if (sharedShadowCtx && sharedShadowW > 0 && sharedShadowH > 0) {
+        sharedShadowCtx.save();
+        sharedShadowCtx.setTransform(1, 0, 0, 1, 0, 0);
+        sharedShadowCtx.clearRect(0, 0, sharedShadowW, sharedShadowH);
+        sharedShadowCtx.restore();
+      }
+      if (sharedLightCtx && sharedLightW > 0 && sharedLightH > 0) {
+        sharedLightCtx.save();
+        sharedLightCtx.setTransform(1, 0, 0, 1, 0, 0);
+        sharedLightCtx.clearRect(0, 0, sharedLightW, sharedLightH);
+        sharedLightCtx.restore();
+      }
+    }
+
+    /**
+     * 全アニメーション完了後に保留中のビューポート同期などを通知する。
+     */
+    function notifyAnimationEnd() {
+      if (typeof deps.onAnimationEnd === "function" && !isAnimating()) {
+        deps.onAnimationEnd();
+      }
     }
 
     /**
@@ -656,17 +733,21 @@
 
       if (foreEl) {
         foreEl.style.width = visStr;
-        foreEl.style.clipPath =
+        setClipPath(
+          foreEl,
           side === "left"
             ? "polygon(0 0, 100% 0, 100% calc(100% - " + botStr + "), 0 100%)"
-            : "polygon(0 0, 100% 0, 100% 100%, 0 calc(100% - " + botStr + "))";
+            : "polygon(0 0, 100% 0, 100% 100%, 0 calc(100% - " + botStr + "))"
+        );
       }
       if (botEl) {
         botEl.style.height = botStr;
-        botEl.style.clipPath =
+        setClipPath(
+          botEl,
           side === "left"
             ? "polygon(" + miterStr + " 0, 100% 0, 100% 100%, 0 100%)"
-            : "polygon(0 0, calc(100% - " + miterStr + ") 0, 100% 100%, 0 100%)";
+            : "polygon(0 0, calc(100% - " + miterStr + ") 0, 100% 100%, 0 100%)"
+        );
       }
       if (underEl) {
         if (side === "left") {
@@ -678,7 +759,8 @@
         }
         underEl.style.bottom = botStr;
       }
-      if (livePage && !livePage.classList.contains("page-endpaper")) {
+      // モバイル単ページでは小口変位がサブピクセル未満のため、ライブ頁の 50 頂点 clip-path 再ラスタライズを抑止する
+      if (!deps.isSingleMode() && livePage && !livePage.classList.contains("page-endpaper")) {
         livePage.style.setProperty("--deckle-x", visStr);
         livePage.style.setProperty("--deckle-b", botStr);
       }
@@ -692,7 +774,7 @@
       hasDirectSideStack = false;
       if (foreStackLeft) {
         foreStackLeft.style.width = "";
-        foreStackLeft.style.clipPath = "";
+        setClipPath(foreStackLeft, "");
         foreStackLeft.style.transform = "";
         foreStackLeft.style.transformOrigin = "";
       }
@@ -701,19 +783,19 @@
         foreStackRight.style.bottom = "";
         foreStackRight.style.width = "";
         foreStackRight.style.borderRadius = "";
-        foreStackRight.style.clipPath = "";
+        setClipPath(foreStackRight, "");
         foreStackRight.style.transform = "";
         foreStackRight.style.transformOrigin = "";
       }
       if (bottomEdgeLeft) {
         bottomEdgeLeft.style.height = "";
-        bottomEdgeLeft.style.clipPath = "";
+        setClipPath(bottomEdgeLeft, "");
         bottomEdgeLeft.style.transform = "";
         bottomEdgeLeft.style.transformOrigin = "";
       }
       if (bottomEdgeRight) {
         bottomEdgeRight.style.height = "";
-        bottomEdgeRight.style.clipPath = "";
+        setClipPath(bottomEdgeRight, "");
         bottomEdgeRight.style.transform = "";
         bottomEdgeRight.style.transformOrigin = "";
       }
@@ -974,11 +1056,12 @@
             coverFrontSlot.style.zIndex = "2";
           }
           coverFrontSlot.style.transform =
-            theta < 1e-4 ? "none" : "perspective(" + P.toFixed(0) + "px) rotateY(" + deg.toFixed(3) + "deg)";
+            "perspective(" + P.toFixed(0) + "px) rotateY(" + (theta < 1e-4 ? "0" : deg.toFixed(3)) + "deg) translateZ(0)";
           if (coverFrontShade) {
             coverFrontShade.style.opacity = (0.42 * Math.pow(sinT, 1.15)).toFixed(4);
           }
-          const shadowA = 1 - smoothstep(0.0, 0.24, clamped);
+          const rawShadowA = 1 - smoothstep(0.0, 0.24, clamped);
+          const shadowA = m.isSingle ? Math.round(rawShadowA * 4) / 4 : rawShadowA;
           if (Math.abs(shadowA - ds.lastFrontShadowA) >= 0.01 || (shadowA === 0 && ds.lastFrontShadowA !== 0)) {
             ds.lastFrontShadowA = shadowA;
             coverFrontSlot.style.boxShadow = buildCoverFrontShadow(shadowA);
@@ -988,7 +1071,7 @@
           coverBackSlot.style.visibility = "visible";
           coverBackSlot.style.opacity = "0";
           coverBackSlot.style.zIndex = "1";
-          coverBackSlot.style.transform = "perspective(" + P.toFixed(0) + "px) rotateY(89.5deg)";
+          coverBackSlot.style.transform = "perspective(" + P.toFixed(0) + "px) rotateY(89.5deg) translateZ(0)";
           if (coverBackShade) coverBackShade.style.opacity = "0.34";
         }
 
@@ -1022,7 +1105,7 @@
             coverFrontSlot.style.visibility = "visible";
             coverFrontSlot.style.opacity = "0";
             coverFrontSlot.style.zIndex = "1";
-            coverFrontSlot.style.transform = "perspective(" + P.toFixed(0) + "px) rotateY(-89.5deg)";
+            coverFrontSlot.style.transform = "perspective(" + P.toFixed(0) + "px) rotateY(-89.5deg) translateZ(0)";
             if (coverFrontShade) coverFrontShade.style.opacity = "0.42";
             if (ds.lastFrontShadowA !== 0) {
               ds.lastFrontShadowA = 0;
@@ -1034,7 +1117,7 @@
           coverBackSlot.style.zIndex = "2";
         }
         coverBackSlot.style.transform =
-          phi < 1e-4 ? "none" : "perspective(" + P.toFixed(0) + "px) rotateY(" + degBack.toFixed(3) + "deg)";
+          "perspective(" + P.toFixed(0) + "px) rotateY(" + (phi < 1e-4 ? "0" : degBack.toFixed(3)) + "deg) translateZ(0)";
         if (coverBackShade) {
           coverBackShade.style.opacity = (0.34 * Math.pow(sinP, 1.1)).toFixed(4);
         }
@@ -1087,12 +1170,16 @@
     }
 
     /**
-     * 進行中の指先ドラッグ慣性 rAF を停止する。
+     * 進行中の指先ドラッグ慣性・追従描画 rAF をすべて停止する。
      */
     function clearDragRaf() {
       if (dragRafId !== null) {
         window.cancelAnimationFrame(dragRafId);
         dragRafId = null;
+      }
+      if (dragMoveRafId !== null) {
+        window.cancelAnimationFrame(dragMoveRafId);
+        dragMoveRafId = null;
       }
     }
 
@@ -1124,9 +1211,8 @@
           if (restoredScroll) restoredScroll.scrollTop = savedScroll;
         }
       }
-      curlLayer.classList.remove("is-active");
+      clearCurlStage();
       bookRig.classList.remove("is-corner-peeling");
-      curlLayer.replaceChildren();
     }
 
     /**
@@ -1154,8 +1240,7 @@
       clearDoorInlineStyles();
       bookRig.classList.remove("is-opening", "is-open-handoff", "is-closing", "is-closing-prep", "is-curling", "is-corner-peeling");
       coverBackSlot.replaceChildren();
-      curlLayer.classList.remove("is-active");
-      curlLayer.replaceChildren();
+      clearCurlStage();
 
       if (interruptedDrag) {
         if (interruptedDrag.kind === "page" && interruptedDrag.curlSession) {
@@ -1229,6 +1314,13 @@
       const liveRight = pair.right;
       const doorStack = { openM: targetM, closedRight: closedM.right, rightPage: liveRight };
 
+      // モバイル単ページでは rAF 中の liveRight 50 頂点 clip-path 再計算を抑止する代わりに、表紙裏で隠れている初期フレームに目標小口を 1 度だけ事前反映し着地跳びをゼロ化
+      if (metrics.isSingle && liveRight && !liveRight.classList.contains("page-endpaper")) {
+        hasDirectSideStack = true;
+        liveRight.style.setProperty("--deckle-x", (targetM.right * metrics.stackScale).toFixed(2) + "px");
+        liveRight.style.setProperty("--deckle-b", targetM.bottomRight.toFixed(2) + "px");
+      }
+
       mountCoverBackContents(sharedLeftPage, targetM, pair.leftIsEndpaper);
       spreadEl.replaceChildren(liveRight);
       coverDoor.classList.remove("is-door-hidden");
@@ -1276,6 +1368,7 @@
         bookRig.classList.remove("is-opening", "is-open-handoff");
         coverDoor.classList.add("is-door-hidden");
         coverBackSlot.replaceChildren();
+        notifyAnimationEnd();
       }
 
       coverDoorRafId = window.requestAnimationFrame(stepOpen);
@@ -1347,6 +1440,7 @@
         bookRig.classList.remove("is-closing");
         coverBackSlot.replaceChildren();
         spreadEl.replaceChildren();
+        notifyAnimationEnd();
       }
 
       coverDoorRafId = window.requestAnimationFrame(stepClose);
@@ -1380,9 +1474,11 @@
       const bTarget = dir === "next" ? targetM.bottomLeft : targetM.bottomRight;
       const uClear = computeTopCornerClearU(W, H, sStart, bStart);
 
+      const isSingle = deps.isSingleMode();
+
       // 単ページ「前へ」めくりでは、画面左外で起きる初期空走を安全に詰めて即応性を高める
       let prevStartU = 0;
-      if (deps.isSingleMode() && dir === "prev") {
+      if (isSingle && dir === "prev") {
         const paperRimX = cachedPaperRimX !== null ? cachedPaperRimX : 8;
         const singlePageW = W + paperRimX;
         const spineViewportX = Math.max(0, (window.innerWidth - singlePageW) * 0.5);
@@ -1390,9 +1486,13 @@
         prevStartU = computeSinglePrevStartU(W, H, sStart, bStart, sTarget, bTarget, viewportLeftInSpread);
       }
 
-      const keepSlot = el("div", "curl-slot");
+      ensureCurlStageMounted();
+
+      const keepSlot = persistentKeepSlot;
+      keepSlot.style.visibility = "";
       keepSlot.style.width = W + "px";
       keepSlot.style.left = dir === "next" ? W + "px" : "0px";
+      setClipPath(keepSlot, "none");
       const sStartStr = sStart.toFixed(2) + "px";
       const bStartStr = bStart.toFixed(2) + "px";
       const keepUnder = el("div", "curl-under " + (dir === "next" ? "curl-under-right" : "curl-under-left"));
@@ -1406,33 +1506,52 @@
       oldPageNode.style.height = H + "px";
       oldPageNode.style.setProperty("--deckle-x", sStartStr);
       oldPageNode.style.setProperty("--deckle-b", bStartStr);
-      keepSlot.appendChild(keepUnder);
-      keepSlot.appendChild(oldPageNode);
-      keepSlot.appendChild(keepCrease);
+      keepSlot.replaceChildren(keepUnder, oldPageNode, keepCrease);
 
-      const flap = el("div", "curl-flap");
+      const flap = persistentFlap;
       flap.style.width = W + "px";
       flap.style.height = H + "px";
       flap.style.left = dir === "prev" ? W + "px" : "0px";
+      // フレーム 0 では透明状態で GPU へ事前アップロードしておき、開始直後の未描画フラッシュを防ぐ
+      flap.style.visibility = "visible";
+      flap.style.opacity = "0";
+      setClipPath(flap, "none");
+      flap.style.transform = "matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)";
+      const flapInitX = isSingle ? (dir === "prev" ? sTarget : Math.min(sStart, sTarget)) : sStart;
+      const flapInitB = isSingle ? (dir === "prev" ? bTarget : Math.min(bStart, bTarget)) : bStart;
+      const flapInitXStr = flapInitX.toFixed(2) + "px";
+      const flapInitBStr = flapInitB.toFixed(2) + "px";
       const flapUnder = el("div", "curl-under " + (dir === "next" ? "curl-under-left" : "curl-under-right"));
       flapUnder.setAttribute("aria-hidden", "true");
       flapUnder.style.opacity = "0";
-      flapUnder.style.setProperty("--deckle-x", sStartStr);
-      flapUnder.style.setProperty("--deckle-b", bStartStr);
+      flapUnder.style.setProperty("--deckle-x", flapInitXStr);
+      flapUnder.style.setProperty("--deckle-b", flapInitBStr);
       if (flapBackNode.classList.contains("page-endpaper")) flapUnder.style.display = "none";
       const flapCrease = el("div", "curl-crease " + (dir === "next" ? "curl-crease-left" : "curl-crease-right"));
       flapCrease.setAttribute("aria-hidden", "true");
       flapBackNode.style.width = W + "px";
       flapBackNode.style.height = H + "px";
-      flapBackNode.style.setProperty("--deckle-x", sStartStr);
-      flapBackNode.style.setProperty("--deckle-b", bStartStr);
-      flap.appendChild(flapUnder);
-      flap.appendChild(flapBackNode);
-      flap.appendChild(flapCrease);
+      flapBackNode.style.setProperty("--deckle-x", flapInitXStr);
+      flapBackNode.style.setProperty("--deckle-b", flapInitBStr);
+      flap.replaceChildren(flapUnder, flapBackNode, flapCrease);
 
       const shadowScale = prepareCurlCanvases(totalW, totalH);
 
-      curlLayer.replaceChildren(keepSlot, sharedShadowCanvas, flap, sharedLightCanvas);
+      const liveLeftPage = spreadEl.children[0] || null;
+      const liveRightPage = spreadEl.children[1] || null;
+      // モバイル単ページでは rAF 中のライブ頁 clip-path 再計算を省く代わりに、keepSlot 下で完全遮蔽中の新頁へ目標小口を 1 度だけ事前適用して着地段差をゼロ化
+      if (isSingle) {
+        if (dir === "next" && liveRightPage && !liveRightPage.classList.contains("page-endpaper")) {
+          hasDirectSideStack = true;
+          liveRightPage.style.setProperty("--deckle-x", (targetM.right * stackScale).toFixed(2) + "px");
+          liveRightPage.style.setProperty("--deckle-b", targetM.bottomRight.toFixed(2) + "px");
+        } else if (dir === "prev" && liveLeftPage && !liveLeftPage.classList.contains("page-endpaper")) {
+          hasDirectSideStack = true;
+          liveLeftPage.style.setProperty("--deckle-x", (targetM.left * stackScale).toFixed(2) + "px");
+          liveLeftPage.style.setProperty("--deckle-b", targetM.bottomLeft.toFixed(2) + "px");
+        }
+      }
+
       curlLayer.classList.add("is-active");
       if (savedScrollTop > 0) {
         const outScroll = oldPageNode.querySelector(".page-scroll");
@@ -1441,11 +1560,12 @@
 
       return {
         dir: dir,
+        isSingle: isSingle,
         oldPageNode: oldPageNode,
         flapBackNode: flapBackNode,
         underNewPage: underNewPage,
-        liveLeftPage: spreadEl.children[0] || null,
-        liveRightPage: spreadEl.children[1] || null,
+        liveLeftPage: liveLeftPage,
+        liveRightPage: liveRightPage,
         prevPos: prevPos,
         targetPos: targetPos,
         prevM: prevM,
@@ -1462,8 +1582,8 @@
         bTarget: bTarget,
         uClear: uClear,
         prevStartU: prevStartU,
-        lastFlapX: sStart,
-        lastFlapB: bStart,
+        lastFlapX: flapInitX,
+        lastFlapB: flapInitB,
         lastStackLeft: prevM.left,
         lastStackRight: prevM.right,
         lastBotLeft: prevM.bottomLeft,
@@ -1494,8 +1614,11 @@
       // 単ページ「前へ」の進捗 0 では完全に静止状態を維持し、開始フレームの 0px 一致を保証する
       if (s.prevStartU > 0 && clampedU <= 1e-4) {
         s.keepSlot.style.visibility = "";
-        s.keepSlot.style.clipPath = "none";
-        s.flap.style.visibility = "hidden";
+        setClipPath(s.keepSlot, "none");
+        s.flap.style.visibility = "visible";
+        s.flap.style.opacity = "0";
+        setClipPath(s.flap, "none");
+        s.flap.style.transform = "matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)";
         s.flapUnder.style.opacity = "0";
         if (!s.canvasCleared) {
           if (s.shadowCtx) s.shadowCtx.clearRect(0, 0, s.totalW, s.totalH);
@@ -1523,21 +1646,23 @@
           : [[0, 0], [W, 0], [W, H], [0, H]];
 
       // ホバー〜離陸直後は出発側の小口内縁へ一致させ、中盤で着地側の小口内縁 (sTarget, bTarget) へ連続移行する
-      // `@property (inherits: false)` により該当 2 要素のみピンポイント更新（子孫テキストの連鎖再計算ゼロ）
+      // モバイル単ページでは 50 頂点 clip-path の毎フレーム再計算を避けるため、開始時に確定した固定値を使用する
       const edgeRelax = isHover ? 0 : smoothstep(0.2, 0.72, uEff);
-      const insetX = s.sStart + (s.sTarget - s.sStart) * edgeRelax;
-      const insetY = s.bStart + (s.bTarget - s.bStart) * edgeRelax;
-      if (Math.abs(insetX - s.lastFlapX) >= 0.08) {
-        s.lastFlapX = insetX;
-        const xStr = insetX.toFixed(2) + "px";
-        s.flapBackNode.style.setProperty("--deckle-x", xStr);
-        s.flapUnder.style.setProperty("--deckle-x", xStr);
-      }
-      if (Math.abs(insetY - s.lastFlapB) >= 0.08) {
-        s.lastFlapB = insetY;
-        const bStr = insetY.toFixed(2) + "px";
-        s.flapBackNode.style.setProperty("--deckle-b", bStr);
-        s.flapUnder.style.setProperty("--deckle-b", bStr);
+      const insetX = s.isSingle && dir === "prev" ? s.sTarget : s.sStart + (s.sTarget - s.sStart) * edgeRelax;
+      const insetY = s.isSingle && dir === "prev" ? s.bTarget : s.bStart + (s.bTarget - s.bStart) * edgeRelax;
+      if (!s.isSingle) {
+        if (Math.abs(insetX - s.lastFlapX) >= 0.08) {
+          s.lastFlapX = insetX;
+          const xStr = insetX.toFixed(2) + "px";
+          s.flapBackNode.style.setProperty("--deckle-x", xStr);
+          s.flapUnder.style.setProperty("--deckle-x", xStr);
+        }
+        if (Math.abs(insetY - s.lastFlapB) >= 0.08) {
+          s.lastFlapB = insetY;
+          const bStr = insetY.toFixed(2) + "px";
+          s.flapBackNode.style.setProperty("--deckle-b", bStr);
+          s.flapUnder.style.setProperty("--deckle-b", bStr);
+        }
       }
       const liftRect =
         dir === "next"
@@ -1566,21 +1691,39 @@
           keepLocal[i] = [keepSpread[i][0] - offX, keepSpread[i][1]];
         }
         s.keepSlot.style.visibility = "";
-        s.keepSlot.style.clipPath = toCssPolygon(keepLocal);
+        setClipPath(s.keepSlot, toCssPolygon(keepLocal));
       } else {
         s.keepSlot.style.visibility = "hidden";
+        setClipPath(s.keepSlot, "polygon(0px 0px, 0px 0px, 0px 0px)");
       }
 
-      if (liftSpread.length >= 3) {
+      let flapVisible = liftSpread.length >= 3;
+      if (flapVisible) {
+        let fMinX = liftSpread[0][0];
+        let fMaxX = fMinX;
+        let fMinY = liftSpread[0][1];
+        let fMaxY = fMinY;
+        for (let i = 1; i < liftSpread.length; i += 1) {
+          const px = liftSpread[i][0];
+          const py = liftSpread[i][1];
+          if (px < fMinX) fMinX = px;
+          if (px > fMaxX) fMaxX = px;
+          if (py < fMinY) fMinY = py;
+          if (py > fMaxY) fMaxY = py;
+        }
+        if (fMaxX - fMinX < 0.25 || fMaxY - fMinY < 0.25) flapVisible = false;
+      }
+      if (flapVisible) {
         const flapLocal = new Array(liftSpread.length);
         const mirrorBase = dir === "next" ? 2 * W : W;
         for (let i = 0; i < liftSpread.length; i += 1) {
           flapLocal[i] = [mirrorBase - liftSpread[i][0], liftSpread[i][1]];
         }
-        s.flap.style.visibility = "";
-        s.flap.style.clipPath = toCssPolygon(flapLocal);
+        s.flap.style.visibility = "visible";
+        s.flap.style.opacity = "1";
+        setClipPath(s.flap, toCssPolygon(flapLocal));
 
-        // 厳密な 2D 鏡映 × 裏面反転 = 純粋剛体回転＋平行移動 (det = +1)
+        // 厳密な 2D 鏡映 × 裏面反転 = 純粋剛体回転＋平行移動 (det = +1) を matrix3d で GPU 層へ固定
         const a = 2 * nx * nx - 1;
         const b = 2 * nx * ny;
         const c = -2 * nx * ny;
@@ -1589,15 +1732,18 @@
         const tx = (1 - 2 * nx * nx) * mirrorBase + 2 * nx * dotA - (dir === "prev" ? W : 0);
         const ty = -2 * nx * ny * mirrorBase + 2 * ny * dotA;
         s.flap.style.transform =
-          "matrix(" +
+          "matrix3d(" +
           a.toFixed(5) + "," +
-          b.toFixed(5) + "," +
+          b.toFixed(5) + ",0,0," +
           c.toFixed(5) + "," +
-          d.toFixed(5) + "," +
+          d.toFixed(5) + ",0,0,0,0,1,0," +
           tx.toFixed(2) + "," +
-          ty.toFixed(2) + ")";
+          ty.toFixed(2) + ",0,1)";
       } else {
-        s.flap.style.visibility = "hidden";
+        s.flap.style.visibility = "visible";
+        s.flap.style.opacity = "0";
+        setClipPath(s.flap, "none");
+        s.flap.style.transform = "matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)";
       }
 
       // 着地直前 (raw=0.82..0.98) のみフラップ背面の下敷き羊皮紙を滑らかに立ち上げ、破れ欠けの色スナップを防止
@@ -1611,11 +1757,12 @@
         const leftMix = dir === "next" ? landMix : depMix;
         const rightMix = dir === "next" ? depMix : landMix;
         const isFinal = clampedU >= 0.999;
+        const stackStep = s.isSingle ? 0.5 : 0.12;
 
         const nextLeft = s.prevM.left + (s.targetM.left - s.prevM.left) * leftMix;
         const nextBotLeft = s.prevM.bottomLeft + (s.targetM.bottomLeft - s.prevM.bottomLeft) * leftMix;
-        const leftChanged = Math.abs(nextLeft - s.lastStackLeft) >= 0.12 || (isFinal && nextLeft !== s.lastStackLeft);
-        const botLeftChanged = Math.abs(nextBotLeft - s.lastBotLeft) >= 0.12 || (isFinal && nextBotLeft !== s.lastBotLeft);
+        const leftChanged = Math.abs(nextLeft - s.lastStackLeft) >= stackStep || (isFinal && nextLeft !== s.lastStackLeft);
+        const botLeftChanged = Math.abs(nextBotLeft - s.lastBotLeft) >= stackStep || (isFinal && nextBotLeft !== s.lastBotLeft);
         if (leftChanged || botLeftChanged) {
           s.lastStackLeft = nextLeft;
           s.lastBotLeft = nextBotLeft;
@@ -1624,8 +1771,8 @@
 
         const nextRight = s.prevM.right + (s.targetM.right - s.prevM.right) * rightMix;
         const nextBotRight = s.prevM.bottomRight + (s.targetM.bottomRight - s.prevM.bottomRight) * rightMix;
-        const rightChanged = Math.abs(nextRight - s.lastStackRight) >= 0.12 || (isFinal && nextRight !== s.lastStackRight);
-        const botRightChanged = Math.abs(nextBotRight - s.lastBotRight) >= 0.12 || (isFinal && nextBotRight !== s.lastBotRight);
+        const rightChanged = Math.abs(nextRight - s.lastStackRight) >= stackStep || (isFinal && nextRight !== s.lastStackRight);
+        const botRightChanged = Math.abs(nextBotRight - s.lastBotRight) >= stackStep || (isFinal && nextBotRight !== s.lastBotRight);
         if (rightChanged || botRightChanged) {
           s.lastStackRight = nextRight;
           s.lastBotRight = nextBotRight;
@@ -1635,7 +1782,7 @@
 
       if (s.shadowCtx || s.lightCtx) {
         const intensity = computeCurlIntensity(uEff);
-        if (intensity <= 0.01 || liftSpread.length < 3) {
+        if (intensity <= 0.01 || !flapVisible) {
           if (!s.canvasCleared) {
             if (s.shadowCtx) s.shadowCtx.clearRect(0, 0, s.totalW, s.totalH);
             if (s.lightCtx) s.lightCtx.clearRect(0, 0, s.totalW, s.totalH);
@@ -1687,9 +1834,9 @@
       }
       deps.commitStack(session.targetPos, true);
       clearSideStackDirect();
-      curlLayer.classList.remove("is-active");
+      clearCurlStage();
       bookRig.classList.remove("is-curling");
-      curlLayer.replaceChildren();
+      notifyAnimationEnd();
     }
 
     /**
@@ -1705,16 +1852,25 @@
       bookRig.classList.add("is-curling");
       activeCurlTargetPos = session.targetPos;
 
-      const startTime = performance.now();
+      // フレーム 0 を同期描画して GPU 事前アップロードを済ませ、rAF 初回タイムスタンプ起点で跳変を排除する
+      renderCurlFrame(session, startU, tStart, false);
+      let startTime = null;
 
       function frame(now) {
+        if (startTime === null) {
+          if (startU <= 1e-4) {
+            startTime = now;
+            curlRafId = window.requestAnimationFrame(frame);
+            return;
+          }
+          startTime = now - 16;
+        }
         const elapsedFrac = Math.max(0, Math.min(1, (now - startTime) / durationMs));
         const raw = tStart + (1 - tStart) * elapsedFrac;
-        const u = elapsedFrac <= 0 ? startU : (elapsedFrac >= 1 ? 1 : easeInOutWeighted(raw));
-
-        renderCurlFrame(session, u, raw, false);
+        const u = elapsedFrac >= 1 ? 1 : easeInOutWeighted(raw);
 
         if (elapsedFrac < 1) {
+          renderCurlFrame(session, u, raw, false);
           curlRafId = window.requestAnimationFrame(frame);
         } else {
           curlRafId = null;
@@ -1734,7 +1890,7 @@
         }
       }
 
-      frame(startTime);
+      curlRafId = window.requestAnimationFrame(frame);
     }
 
     /**
@@ -1976,12 +2132,16 @@
             coverBackSlot.replaceChildren();
           }
         }
+        notifyAnimationEnd();
         return;
       }
 
       // ページめくりドラッグ完了・キャンセル
       const cs = s.curlSession;
-      if (!cs) return;
+      if (!cs) {
+        notifyAnimationEnd();
+        return;
+      }
       if (committed) {
         commitSpreadCurlDom(cs);
       } else {
@@ -2004,9 +2164,9 @@
         }
         deps.commitStack(s.fromPos, true);
         clearSideStackDirect();
-        curlLayer.classList.remove("is-active");
+        clearCurlStage();
         bookRig.classList.remove("is-curling");
-        curlLayer.replaceChildren();
+        notifyAnimationEnd();
       }
     }
 
@@ -2037,6 +2197,12 @@
         const closedM = deps.computeStackMetrics(0);
         const pair = deps.makeSpreadPair(targetPos);
         const doorStack = { openM: targetM, closedRight: closedM.right, rightPage: pair.right };
+
+        if (metrics.isSingle && pair.right && !pair.right.classList.contains("page-endpaper")) {
+          hasDirectSideStack = true;
+          pair.right.style.setProperty("--deckle-x", (targetM.right * metrics.stackScale).toFixed(2) + "px");
+          pair.right.style.setProperty("--deckle-b", targetM.bottomRight.toFixed(2) + "px");
+        }
 
         mountCoverBackContents(pair.left, targetM, pair.leftIsEndpaper);
         spreadEl.replaceChildren(pair.right);
@@ -2149,6 +2315,7 @@
 
     /**
      * 指先の水平移動量 `dx` に応じて進行中の単ページドラッグ位置を更新する。
+     * 高レート touchmove (120Hz–240Hz) の多重描画によるティアリングを防ぐため、描画は 1 フレーム 1 回へ集約する。
      * @param {number} dx 開始位置からの水平移動量 (px)
      * @returns {number} 現在の正規進捗 (0..1)
      */
@@ -2159,7 +2326,16 @@
       const signedDx = isForward ? -dx : dx;
       const span = Math.max(120, s.spanW * 0.86);
       const u = Math.max(0, Math.min(0.98, signedDx / span));
-      renderDragFrame(s, u);
+      // s.u は実際に描画済みの進捗のみを保持（renderDragFrame で更新）し、rAF 前の高速フリック離指による瞬間跳びを防ぐ
+      s.pendingDragU = u;
+      if (dragMoveRafId === null) {
+        dragMoveRafId = window.requestAnimationFrame(function () {
+          dragMoveRafId = null;
+          if (dragSession === s && s.isDrag && typeof s.pendingDragU === "number") {
+            renderDragFrame(s, s.pendingDragU);
+          }
+        });
+      }
       return u;
     }
 
@@ -2171,6 +2347,7 @@
     function endSingleDrag(commit, dirVelocityPxMs) {
       const s = dragSession;
       if (!s || !s.isDrag) return;
+      clearDragRaf();
       const v = Number.isFinite(dirVelocityPxMs) ? Math.max(0, dirVelocityPxMs) : 0;
       const baseMs = s.kind === "cover" ? COVER_ANIM_MS : CURL_DURATION_MS;
       const startU = s.u;
@@ -2193,12 +2370,11 @@
         : Math.max(150, Math.min(280, Math.round(250 * Math.sqrt(remain))));
 
       if (Math.abs(targetU - startU) < 1e-4) {
-        renderDragFrame(s, targetU);
+        if (s.kind === "cover") renderDragFrame(s, targetU);
         finishDragSession(s, commit);
         return;
       }
 
-      clearDragRaf();
       let startTime = null;
       function tickDrag(now) {
         if (dragSession !== s) {
@@ -2208,12 +2384,12 @@
         if (startTime === null) startTime = now;
         const raw = Math.max(0, Math.min(1, (now - startTime) / dur));
         const u = startU + (targetU - startU) * easeOutCubic(raw);
-        renderDragFrame(s, u);
         if (raw < 1) {
+          renderDragFrame(s, u);
           dragRafId = window.requestAnimationFrame(tickDrag);
         } else {
           dragRafId = null;
-          renderDragFrame(s, targetU);
+          if (s.kind === "cover" || !commit) renderDragFrame(s, targetU);
           finishDragSession(s, commit);
         }
       }

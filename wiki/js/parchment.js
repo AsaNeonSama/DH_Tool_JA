@@ -210,7 +210,9 @@
    * @param {"left"|"right"} side 左右配置
    */
   function applyParchmentVariation(sec, pageNo, side) {
-    sec.style.clipPath = buildDeckleClipPath(pageNo, side);
+    const deckleClip = buildDeckleClipPath(pageNo, side);
+    sec.style.webkitClipPath = deckleClip;
+    sec.style.clipPath = deckleClip;
 
     const rng = mulberry32(Math.imul(pageNo + 97, 1597334677) ^ (side === "left" ? 0x517cc1b7 : 0x27d4eb2f));
     // 見開きペア（左右）で地色の濃さを共有し、片側だけ暗く変色して見える現象を防ぐ
