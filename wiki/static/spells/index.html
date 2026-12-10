@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>DreadHunger カスタムスペル新呪文 5 種（新サボ）＆クライアント PAK MOD ガイド | DH_Tool_JA Wiki</title>
+  <meta name="description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）のカスタムスペル新呪文 5 種（新サボ：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）とクライアント PAK MOD（DreadHunger Mods：クエスト日本語化・旧広漠マップ Old Expanse）の効果・段階 1〜3・導入手順を解説。">
+  <meta name="keywords" content="DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,カスタムスペル,新呪文,新サボ,サボタージュ,爆弾ネズミ,船体爆破,テレポート,威嚇,エネルギー譲渡,クエスト日本語化,旧広漠,Old Expanse,OldSky,PAK MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mod,Dread Hunger Mods">
+  <meta name="author" content="アサネオン">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="google-site-verification" content="AhDZa8INUye-v-pEtQISnJxjNPaHAxZGRj2kxzgQ2QI" />
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#07090d">
+  <link rel="canonical" href="https://dh.asashishi.com/static/spells/">
+  <link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/spells/">
+  <link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/spells/">
+
+  <!-- Open Graph / SNS シェアメタ -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://dh.asashishi.com/static/spells/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:site_name" content="DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki">
+  <meta property="og:title" content="DreadHunger カスタムスペル新呪文 5 種（新サボ）＆クライアント PAK MOD ガイド | DH_Tool_JA Wiki">
+  <meta property="og:description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）のカスタムスペル新呪文 5 種（新サボ：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）とクライアント PAK MOD（DreadHunger Mods：クエスト日本語化・旧広漠マップ Old Expanse）の効果・段階 1〜3・導入手順を解説。">
+  <meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- X (Twitter) Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DreadHunger カスタムスペル新呪文 5 種（新サボ）＆クライアント PAK MOD ガイド | DH_Tool_JA Wiki">
+  <meta name="twitter:description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）のカスタムスペル新呪文 5 種（新サボ：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）とクライアント PAK MOD（DreadHunger Mods：クエスト日本語化・旧広漠マップ Old Expanse）の効果・段階 1〜3・導入手順を解説。">
+  <meta name="twitter:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta name="twitter:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- Favicon -->
+  <link rel="icon" href="../../public/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="../../public/favicon.png" sizes="256x256">
+  <link rel="apple-touch-icon" href="../../public/favicon.png">
+
+  <!-- 構造化データ (JSON-LD) -->
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://dh.asashishi.com/#website",
+      "url": "https://dh.asashishi.com/",
+      "name": "DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki",
+      "inLanguage": "ja",
+      "publisher": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://dh.asashishi.com/#author",
+      "name": "アサネオン",
+      "url": "https://github.com/AsaNeonSama/DH_Tool_JA"
+    },
+    {
+      "@type": "VideoGame",
+      "@id": "https://dh.asashishi.com/#videogame",
+      "name": "Dread Hunger",
+      "alternateName": [
+        "DreadHunger",
+        "ドレッドハンガー",
+        "ドレハン"
+      ],
+      "url": "https://store.steampowered.com/app/1418630/",
+      "sameAs": [
+        "https://store.steampowered.com/app/1418630/"
+      ],
+      "identifier": {
+        "@type": "PropertyValue",
+        "propertyID": "SteamAppID",
+        "value": "1418630"
+      },
+      "gamePlatform": [
+        "PC",
+        "Windows 64-bit",
+        "Steam"
+      ],
+      "applicationCategory": "Game",
+      "operatingSystem": "Windows 64-bit"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://dh.asashishi.com/static/spells/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "DH_Tool_JA — DreadHunger 日本語ガイド Wiki",
+          "item": "https://dh.asashishi.com/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "カスタムスペル新呪文 5 種＆PAK MOD",
+          "item": "https://dh.asashishi.com/static/spells/"
+        }
+      ]
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://dh.asashishi.com/static/spells/#webpage",
+      "url": "https://dh.asashishi.com/static/spells/",
+      "name": "DreadHunger カスタムスペル新呪文 5 種（新サボ）＆クライアント PAK MOD ガイド | DH_Tool_JA Wiki",
+      "description": "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）のカスタムスペル新呪文 5 種（新サボ：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）とクライアント PAK MOD（DreadHunger Mods：クエスト日本語化・旧広漠マップ Old Expanse）の効果・段階 1〜3・導入手順を解説。",
+      "isPartOf": {
+        "@id": "https://dh.asashishi.com/#website"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "mainEntity": {
+        "@id": "https://dh.asashishi.com/static/spells/#article"
+      },
+      "breadcrumb": {
+        "@id": "https://dh.asashishi.com/static/spells/#breadcrumb"
+      },
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "@type": "TechArticle",
+      "@id": "https://dh.asashishi.com/static/spells/#article",
+      "url": "https://dh.asashishi.com/static/spells/",
+      "mainEntityOfPage": {
+        "@id": "https://dh.asashishi.com/static/spells/#webpage"
+      },
+      "headline": "カスタムスペル新呪文 5 種（新サボ）＆クライアント PAK MOD 完全ガイド",
+      "alternativeHeadline": "DH_Tool_JA v2.1.2 新呪文 5 種・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse + OldSky）解説",
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "author": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "keywords": "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,カスタムスペル,新呪文,新サボ,サボタージュ,爆弾ネズミ,船体爆破,テレポート,威嚇,エネルギー譲渡,クエスト日本語化,旧広漠,Old Expanse,OldSky,PAK MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mod,Dread Hunger Mods",
+      "description": "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）のカスタムスペル新呪文 5 種（新サボ：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）とクライアント PAK MOD（DreadHunger Mods：クエスト日本語化・旧広漠マップ Old Expanse）の効果・段階 1〜3・導入手順を解説。"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://dh.asashishi.com/static/spells/#faq",
+      "url": "https://dh.asashishi.com/static/spells/",
+      "inLanguage": "ja",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "カスタムスペル（新呪文 5 種・新サボ）やクエスト日本語化・旧広漠 PAK の導入方法は？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "DH_ClientLauncher.exe の「MOD管理」タブからワンクリックで導入できます。ダウンロード後の SHA-512 改ざん検証、公式 .sig 署名の自動生成、DreadHunger\\Content\\Paks\\~dh_tool_mods\\ への隔離配置まで自動で完了します。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "新呪文（新サボ）がロビーの馬車に出てこない場合は？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "新呪文はロビーにある馬車から選択・装備します。表示されない場合はクライアント「MOD管理」タブで DH_TotemSpells_Client_p.pak が検証済みになっているか確認し、サーバー側でも「カスタムスペル(新呪文5種)」を ON にしてください。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "サーバー側にもクライアント用の .pak ファイルを配置する必要がありますか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "いいえ、サーバーへの PAK 配置は不要です。ホストは DH_ServerLauncher.exe で「カスタムスペル(新呪文5種)」にチェックを入れるだけで動作します。参加者全員のみクライアント「MOD管理」タブから DH_TotemSpells_Client_p.pak を導入してください。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "クライアント PAK MOD を入れると他の MOD や公式ファイルが壊れませんか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "DH_Tool_JA が導入する PAK は専用フォルダ Content\\Paks\\~dh_tool_mods\\ に隔離配置されるため、公式ファイルや他の PAK へ上書き影響を与えません。不要になった場合も「MOD管理」タブまたは同フォルダ削除だけで元に戻せます。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,400;1,6..96,600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif:ital,wght@0,600;0,700;1,400&family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../article.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">本文へスキップ</a>
+
+  <header class="art-topbar">
+    <div class="art-topbar-inner">
+      <a class="art-brand" href="../../" title="DH_Tool_JA ブック版トップへ">
+        <img class="art-brand-icon" src="../../public/favicon.png" alt="" width="24" height="24" loading="lazy" decoding="async" aria-hidden="true">
+        <span>DH_Tool_JA</span>
+      </a>
+
+      <nav class="art-nav" aria-label="記事版ガイドメニュー">
+        <a class="art-nav-link" href="../setup/">導入・立て方</a>
+        <a class="art-nav-link" href="../spells/" aria-current="page">新呪文・PAK</a>
+        <a class="art-nav-link" href="../mods/">全MOD・VC</a>
+        <a class="art-nav-link" href="../console/">F10コンソール</a>
+        <a class="art-nav-link" href="../security/">警告対処</a>
+        <a class="art-nav-link" href="../privacy/">プライバシー・通信</a>
+      </nav>
+
+      <a class="art-book-cta" href="../../#spells">本で読む</a>
+    </div>
+  </header>
+
+  <main id="main-content" class="art-shell">
+    <article class="art-sheet">
+      <nav class="art-breadcrumb" aria-label="パンくずリスト">
+        <ol>
+          <li><a href="../../">DH_Tool_JA Wiki（ブック版）</a></li>
+          <li aria-current="page">カスタムスペル新呪文 5 種＆PAK MOD</li>
+        </ol>
+      </nav>
+
+      <header class="art-header">
+        <span class="art-kicker">Chapter IV — Grimoire &amp; Client PAKs (v2.1.2)</span>
+        <h1 class="art-title">カスタムスペル新呪文 5 種（新サボ）＆クライアント PAK MOD 完全ガイド</h1>
+        <div class="art-meta">
+          <span class="art-meta-pill">v2.1.2</span>
+          <span>対象: Windows 64-bit（Steam 版 Dread Hunger）</span>
+          <span>更新日: 2026-12-10</span>
+        </div>
+        <p class="art-lead">DreadHunger（ドレハン）向けクライアント PAK MOD（DreadHunger Mods）3 種と、ロビーの馬車から装備できる <strong>カスタムスペル新呪文 5 種（新サボ）</strong> のクールダウン・段階別効果・導入手順をまとめました。</p>
+      </header>
+
+      <nav class="art-toc" aria-label="このページの目次">
+  <p class="art-toc-title">このページの内容</p>
+  <div class="art-toc-links">
+      <a href="#pak-mods">クライアント PAK MOD（3種）</a>
+      <a href="#custom-spells">カスタムスペル新呪文 5 種（新サボ）</a>
+      <a href="#how-to-equip">使用時の前提・馬車での装備</a>
+      <a href="#faq">よくある質問 (FAQ)</a>
+  </div>
+</nav>
+<section id="pak-mods" class="art-section">
+  <h2 class="art-h2">クライアント PAK MOD 一覧（全 3 種）</h2>
+  <p><code>DH_ClientLauncher.exe</code> の <strong>「MOD管理」</strong> タブからワンクリック導入できます。Cloudflare R2 から取得後、<strong>SHA-512 検証</strong>・公式 <code>.sig</code> 署名の自動生成・<code>DreadHunger\Content\Paks\~dh_tool_mods\</code> への隔離配置まで自動で完了します。</p>
+  <div class="art-pak-list">
+<article class="art-pak-card">
+  <div class="art-pak-thumb">
+    <img src="https://dh.asashishi.jp/DH_TotemSpells_Client_p.jpg" alt="カスタムスペル（新呪文 5 種） のプレビュー" width="1280" height="720" loading="lazy" decoding="async">
+  </div>
+  <div>
+    <div class="art-card-head">
+      <h3 class="art-card-title">カスタムスペル（新呪文 5 種）</h3>
+      <span class="art-card-file">DH_TotemSpells_Client_p.pak</span>
+    </div>
+    <p>新呪文 5 種のアイコン・エフェクト・音声を追加する必須 PAK です。導入済みの場合、ターゲット判定を整える補助機能も自動で有効になります。</p>
+  </div>
+</article>
+<article class="art-pak-card">
+  <div class="art-pak-thumb">
+    <img src="https://dh.asashishi.jp/DH_QuestJa_Client_p.jpg" alt="クエスト日本語化 のプレビュー" width="1280" height="720" loading="lazy" decoding="async">
+  </div>
+  <div>
+    <div class="art-card-head">
+      <h3 class="art-card-title">クエスト日本語化</h3>
+      <span class="art-card-file">DH_QuestJa_Client_p.pak</span>
+    </div>
+    <p>原版では英語のままだった全 14 種のクエスト（配布・完了通知・ESC 進捗表示）を日本語化します。サーバー側の「クエスト報酬」MOD と合わせて使うと快適です。</p>
+  </div>
+</article>
+<article class="art-pak-card">
+  <div class="art-pak-thumb">
+    <img src="https://dh.asashishi.jp/Old_Expanse_p.jpg" alt="旧広漠マップ（Old Expanse + OldSky） のプレビュー" width="1280" height="720" loading="lazy" decoding="async">
+  </div>
+  <div>
+    <div class="art-card-head">
+      <h3 class="art-card-title">旧広漠マップ（Old Expanse + OldSky）</h3>
+      <span class="art-card-file">Old_Expanse_p.pak</span>
+    </div>
+    <p>公式オリジナル版の旧「広漠」マップと旧ロビーの空（OldSky）を復元します。透かしなし・牢屋の表示崩れもありません。</p>
+  </div>
+</article>
+  </div>
+</section>
+<section id="custom-spells" class="art-section">
+  <h2 class="art-h2">カスタムスペル新呪文 5 種（新サボ）効果・段階一覧</h2>
+  <p>原版 5 種のトーテム呪文に加え、傀儡（スラール）が装備できる <strong>新呪文 5 種（新サボ）</strong> を追加します。各呪文のクールダウン・段階 1〜3 の効果は以下のとおりです。</p>
+  <div class="art-card-list">
+<article class="art-card">
+  <div class="art-card-head"><h3 class="art-card-title">爆弾ネズミ</h3><span class="art-badge is-brass">CD 300秒</span><span class="art-card-file">カスタムスペル_爆弾ネズミ.js</span></div>
+  <p>近づくと爆発するネズミの群れを召喚します。急斜面や氷壁も登って追跡し、接近 <strong>0.4 秒後</strong> に起爆（<strong>7.5 ダメージ</strong>）。爆発前に倒せば不発になります。約 <strong>90 秒</strong>（＋ランダム 3〜15 秒）で自然消滅。</p>
+  <div class="art-tiers"><div class="art-tier-cell"><span>段階 1</span><strong>7 匹</strong></div><div class="art-tier-cell"><span>段階 2</span><strong>10 匹</strong></div><div class="art-tier-cell"><span>段階 3</span><strong>13 匹</strong></div></div>
+  <p class="art-card-note"><strong>補足：</strong>船やタラップには乗り込みません。野生のネズミには影響しません。</p>
+</article>
+<article class="art-card">
+  <div class="art-card-head"><h3 class="art-card-title">船体爆破</h3><span class="art-badge is-brass">CD 300秒</span><span class="art-card-file">カスタムスペル_船体爆破.js</span></div>
+  <p>軍艦の周囲に爆発を起こし、船体に破損穴（破口）を開けます。</p>
+  <div class="art-tiers"><div class="art-tier-cell"><span>段階 1</span><strong>破口 2 箇所</strong></div><div class="art-tier-cell"><span>段階 2</span><strong>破口 4 箇所</strong></div><div class="art-tier-cell"><span>段階 3</span><strong>破口 6 箇所</strong></div></div>
+</article>
+<article class="art-card">
+  <div class="art-card-head"><h3 class="art-card-title">テレポート</h3><span class="art-badge is-brass">CD 120秒</span><span class="art-card-file">カスタムスペル_テレポート.js</span></div>
+  <p>指定したトーテムの位置へ、約 <strong>2 秒間の霊界移動</strong> を経て瞬間移動します。<strong>牢屋に入れられていても発動可能</strong>で、安全に脱獄できます。</p>
+  <div class="art-tiers"><div class="art-tier-cell"><span>段階 1</span><strong>体力 0.8倍 / トーテム破壊</strong></div><div class="art-tier-cell"><span>段階 2</span><strong>体力 0.9倍 / トーテム残存</strong></div><div class="art-tier-cell"><span>段階 3</span><strong>体力 1.0倍 / トーテム残存</strong></div></div>
+  <p class="art-card-note"><strong>ニトロ所持時：</strong>手にニトログリセリンを持っていると、段階 1 は消滅・段階 2/3 は耐久 0 になります。</p>
+</article>
+<article class="art-card">
+  <div class="art-card-head"><h3 class="art-card-title">威嚇</h3><span class="art-badge is-brass">CD 240秒</span><span class="art-card-file">カスタムスペル_威嚇.js</span></div>
+  <p>半径 <strong>50m</strong> 以内の生存している探検家を恐怖させ、一定時間<strong>丸腰状態</strong>（攻撃・抜刀・照準・リロード・投擲すべて不可）にします。視界の暗転とスタミナ回復遅延つき。</p>
+  <div class="art-tiers"><div class="art-tier-cell"><span>段階 1</span><strong>5 秒間</strong></div><div class="art-tier-cell"><span>段階 2</span><strong>10 秒間</strong></div><div class="art-tier-cell"><span>段階 3</span><strong>15 秒間</strong></div></div>
+</article>
+<article class="art-card">
+  <div class="art-card-head"><h3 class="art-card-title">エネルギー譲渡</h3><span class="art-badge is-brass">CD 90秒</span><span class="art-card-file">カスタムスペル_エネルギー譲渡.js</span></div>
+  <p>生存している<strong>仲間の傀儡</strong>を指定して、自分のスペルチャージを分け与えます（画面通知はなく効果音のみ）。</p>
+  <div class="art-tiers"><div class="art-tier-cell"><span>段階 1</span><strong>約 20.5%</strong></div><div class="art-tier-cell"><span>段階 2</span><strong>約 55.5%</strong></div><div class="art-tier-cell"><span>段階 3</span><strong>100%（満タン）</strong></div></div>
+</article>
+  </div>
+</section>
+<section id="how-to-equip" class="art-section">
+  <h2 class="art-h2">使用時の前提・ロビー馬車での装備方法</h2>
+  <div class="art-callout is-ok">
+    <span class="art-callout-title">新呪文を使うための 3 ステップ</span>
+    <ol>
+      <li>ホストは <code>DH_ServerLauncher.exe</code> で <strong>「カスタムスペル(新呪文5種)」</strong> を ON にしてサーバーを起動する（サーバーへの PAK 配置は不要）。</li>
+      <li>参加者全員は <code>DH_ClientLauncher.exe</code> の <strong>「MOD管理」</strong> タブから <code>DH_TotemSpells_Client_p.pak</code> をワンクリック導入し、検証済み表示を確認する。</li>
+      <li>ゲーム起動後、<strong>ロビーにある馬車</strong>から新呪文を選択・装備して出航する（全呪文を同時装備したい場合はサーバー MOD <code>05 全サボタージュ</code> と併用可能）。</li>
+    </ol>
+  </div>
+  <p>すべてのサーバー MOD や EOS 修復・独自 3D ボイチャの仕様は <a href="../mods/">DreadHunger Mod / Mods 全一覧ページ</a> もあわせてご覧ください。</p>
+</section>
+<section id="faq" class="art-section">
+  <h2 class="art-h2">新呪文・PAK MOD のよくある質問（FAQ）</h2>
+<dl class="art-faq">
+  <div class="art-faq-item">
+    <dt>Q. カスタムスペル（新呪文 5 種・新サボ）やクエスト日本語化・旧広漠 PAK の導入方法は？</dt>
+    <dd>DH_ClientLauncher.exe の「MOD管理」タブからワンクリックで導入できます。ダウンロード後の SHA-512 改ざん検証、公式 .sig 署名の自動生成、DreadHunger\Content\Paks\~dh_tool_mods\ への隔離配置まで自動で完了します。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. 新呪文（新サボ）がロビーの馬車に出てこない場合は？</dt>
+    <dd>新呪文はロビーにある馬車から選択・装備します。表示されない場合はクライアント「MOD管理」タブで DH_TotemSpells_Client_p.pak が検証済みになっているか確認し、サーバー側でも「カスタムスペル(新呪文5種)」を ON にしてください。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. サーバー側にもクライアント用の .pak ファイルを配置する必要がありますか？</dt>
+    <dd>いいえ、サーバーへの PAK 配置は不要です。ホストは DH_ServerLauncher.exe で「カスタムスペル(新呪文5種)」にチェックを入れるだけで動作します。参加者全員のみクライアント「MOD管理」タブから DH_TotemSpells_Client_p.pak を導入してください。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. クライアント PAK MOD を入れると他の MOD や公式ファイルが壊れませんか？</dt>
+    <dd>DH_Tool_JA が導入する PAK は専用フォルダ Content\Paks\~dh_tool_mods\ に隔離配置されるため、公式ファイルや他の PAK へ上書き影響を与えません。不要になった場合も「MOD管理」タブまたは同フォルダ削除だけで元に戻せます。</dd>
+  </div>
+</dl>
+</section>
+
+      <aside class="art-book-banner" aria-label="ページめくりブック版への案内">
+        <div>
+          <strong>ページめくり本バージョンでも閲覧できます（全 26 ページ）</strong>
+          <p>クリック拡大・コマンドワンクリックコピー対応のグリモア版トップへ直接開きます。</p>
+        </div>
+        <a class="art-book-cta" href="../../#spells">該当章を本で読む</a>
+      </aside>
+
+      <nav class="art-pager" aria-label="前後の記事ナビゲーション">
+        <a class="art-pager-link is-prev" href="../setup/">
+  <span class="art-pager-dir">‹ 前の記事</span>
+  <span class="art-pager-label">個人サーバー立て方・導入手順</span>
+</a>
+        <a class="art-pager-link is-next" href="../mods/">
+  <span class="art-pager-dir">次の記事 ›</span>
+  <span class="art-pager-label">DreadHunger Mod / Mods 全一覧・独自VC</span>
+</a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="art-footer">
+    <div class="art-footer-inner">
+      <nav class="art-footer-nav" aria-label="記事版ガイド一覧">
+        <a href="../../">ブック版トップ</a>
+        <a href="../setup/">個人サーバー立て方・導入手順</a>
+        <a href="../spells/">カスタムスペル新呪文 5 種＆PAK MOD</a>
+        <a href="../mods/">DreadHunger Mod / Mods 全一覧・独自VC</a>
+        <a href="../console/">F10 デバッグコンソール早見表</a>
+        <a href="../security/">安全警告（Edge / SmartScreen）対処</a>
+        <a href="../privacy/">個人情報方針・通信先一覧・奥付</a>
+      </nav>
+      <div class="art-footer-nav">
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA" target="_blank" rel="noopener noreferrer">ソースコード ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md" target="_blank" rel="noopener noreferrer">F10 コマンド完全版 (COMMANDS.md) ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">非商用ライセンス ↗</a>
+      </div>
+      <p class="art-footer-credit">DH_Tool_JA v2.1.2 — 作者：アサネオン / Build With Antigravity（Dread Hunger の権利は各権利者に帰属します）</p>
+    </div>
+  </footer>
+</body>
+</html>

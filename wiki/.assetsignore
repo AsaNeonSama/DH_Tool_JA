@@ -2,6 +2,7 @@
 wrangler.jsonc
 wrangler.toml
 .assetsignore
+static/build-seo-pages.mjs
 .git
 .gitignore
 node_modules

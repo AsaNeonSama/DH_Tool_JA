@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順 | DH_Tool_JA 日本語ガイド Wiki</title>
+  <meta name="description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（公式サービス終了後）も Steam 版で個人・専用サーバーを立てて遊ぶ導入手順ガイド。DH_ClientLauncher.exe / DH_ServerLauncher.exe の配置、旧コミュニティ MOD（DreadHunger Mods）復元、Hamachi・F10 接続方法、よくある質問を画像 6 枚付きで解説。">
+  <meta name="keywords" content="DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,サ終,サ終後,サービス終了後,個人サーバー,専用サーバー,サーバー 立て方,サーバー 建て方,導入手順,遊び方,MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mod,Dread Hunger Mods,旧MOD復元,Hamachi,F10">
+  <meta name="author" content="アサネオン">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="google-site-verification" content="AhDZa8INUye-v-pEtQISnJxjNPaHAxZGRj2kxzgQ2QI" />
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#07090d">
+  <link rel="canonical" href="https://dh.asashishi.com/static/setup/">
+  <link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/setup/">
+  <link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/setup/">
+
+  <!-- Open Graph / SNS シェアメタ -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://dh.asashishi.com/static/setup/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:site_name" content="DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki">
+  <meta property="og:title" content="DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順 | DH_Tool_JA 日本語ガイド Wiki">
+  <meta property="og:description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（公式サービス終了後）も Steam 版で個人・専用サーバーを立てて遊ぶ導入手順ガイド。DH_ClientLauncher.exe / DH_ServerLauncher.exe の配置、旧コミュニティ MOD（DreadHunger Mods）復元、Hamachi・F10 接続方法、よくある質問を画像 6 枚付きで解説。">
+  <meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- X (Twitter) Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順 | DH_Tool_JA 日本語ガイド Wiki">
+  <meta name="twitter:description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（公式サービス終了後）も Steam 版で個人・専用サーバーを立てて遊ぶ導入手順ガイド。DH_ClientLauncher.exe / DH_ServerLauncher.exe の配置、旧コミュニティ MOD（DreadHunger Mods）復元、Hamachi・F10 接続方法、よくある質問を画像 6 枚付きで解説。">
+  <meta name="twitter:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta name="twitter:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- Favicon -->
+  <link rel="icon" href="../../public/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="../../public/favicon.png" sizes="256x256">
+  <link rel="apple-touch-icon" href="../../public/favicon.png">
+
+  <!-- 構造化データ (JSON-LD) -->
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://dh.asashishi.com/#website",
+      "url": "https://dh.asashishi.com/",
+      "name": "DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki",
+      "inLanguage": "ja",
+      "publisher": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://dh.asashishi.com/#author",
+      "name": "アサネオン",
+      "url": "https://github.com/AsaNeonSama/DH_Tool_JA"
+    },
+    {
+      "@type": "VideoGame",
+      "@id": "https://dh.asashishi.com/#videogame",
+      "name": "Dread Hunger",
+      "alternateName": [
+        "DreadHunger",
+        "ドレッドハンガー",
+        "ドレハン"
+      ],
+      "url": "https://store.steampowered.com/app/1418630/",
+      "sameAs": [
+        "https://store.steampowered.com/app/1418630/"
+      ],
+      "identifier": {
+        "@type": "PropertyValue",
+        "propertyID": "SteamAppID",
+        "value": "1418630"
+      },
+      "gamePlatform": [
+        "PC",
+        "Windows 64-bit",
+        "Steam"
+      ],
+      "applicationCategory": "Game",
+      "operatingSystem": "Windows 64-bit"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://dh.asashishi.com/static/setup/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "DH_Tool_JA — DreadHunger 日本語ガイド Wiki",
+          "item": "https://dh.asashishi.com/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "個人サーバー立て方・導入手順",
+          "item": "https://dh.asashishi.com/static/setup/"
+        }
+      ]
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://dh.asashishi.com/static/setup/#webpage",
+      "url": "https://dh.asashishi.com/static/setup/",
+      "name": "DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順 | DH_Tool_JA 日本語ガイド Wiki",
+      "description": "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（公式サービス終了後）も Steam 版で個人・専用サーバーを立てて遊ぶ導入手順ガイド。DH_ClientLauncher.exe / DH_ServerLauncher.exe の配置、旧コミュニティ MOD（DreadHunger Mods）復元、Hamachi・F10 接続方法、よくある質問を画像 6 枚付きで解説。",
+      "isPartOf": {
+        "@id": "https://dh.asashishi.com/#website"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "mainEntity": {
+        "@id": "https://dh.asashishi.com/static/setup/#article"
+      },
+      "breadcrumb": {
+        "@id": "https://dh.asashishi.com/static/setup/#breadcrumb"
+      },
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "@type": "TechArticle",
+      "@id": "https://dh.asashishi.com/static/setup/#article",
+      "url": "https://dh.asashishi.com/static/setup/",
+      "mainEntityOfPage": {
+        "@id": "https://dh.asashishi.com/static/setup/#webpage"
+      },
+      "headline": "DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順",
+      "alternativeHeadline": "DH_Tool_JA v2.1.2 クライアント・サーバー配置、旧 MOD 復元、接続・アップデート完全ガイド",
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "author": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "keywords": "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,サ終,サ終後,サービス終了後,個人サーバー,専用サーバー,サーバー 立て方,サーバー 建て方,導入手順,遊び方,MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mod,Dread Hunger Mods,旧MOD復元,Hamachi,F10",
+      "description": "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（公式サービス終了後）も Steam 版で個人・専用サーバーを立てて遊ぶ導入手順ガイド。DH_ClientLauncher.exe / DH_ServerLauncher.exe の配置、旧コミュニティ MOD（DreadHunger Mods）復元、Hamachi・F10 接続方法、よくある質問を画像 6 枚付きで解説。"
+    },
+    {
+      "@type": "HowTo",
+      "@id": "https://dh.asashishi.com/static/setup/#howto",
+      "name": "DreadHunger（ドレッドハンガー・ドレハン）サ終後の個人サーバー立て方＆クライアントランチャー（DH_Tool_JA）導入手順",
+      "description": "サ終後（公式サーバー終了後）の DreadHunger（Windows 64-bit Steam 版）を、DH_Tool_JA クライアントランチャー・サーバーランチャーで起動して個人サーバーで遊ぶまでの 5 ステップ。",
+      "inLanguage": "ja",
+      "totalTime": "PT3M",
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "tool": [
+        {
+          "@type": "HowToTool",
+          "name": "Dread Hunger（Windows 64-bit Steam 版）"
+        },
+        {
+          "@type": "HowToTool",
+          "name": "DH_ClientLauncher.exe（参加するプレイヤー全員）"
+        },
+        {
+          "@type": "HowToTool",
+          "name": "DH_ServerLauncher.exe（個人サーバーを立てるホストのみ）"
+        }
+      ],
+      "step": [
+        {
+          "@type": "HowToStep",
+          "position": 1,
+          "name": "GitHub Releases からランチャーをダウンロード",
+          "text": "配布元の GitHub Releases ページの Assets から、参加のみの方は DH_ClientLauncher.exe を、サーバーを立てるホストは DH_ClientLauncher.exe と DH_ServerLauncher.exe の両方をそのまま保存します（ZIP 解凍不要・Windows 64-bit Steam 版対応）。Edge や Windows SmartScreen の警告が出た場合は安全警告の対処手順に沿って保存・実行してください。",
+          "url": "https://dh.asashishi.com/static/setup/#step-01"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 2,
+          "name": "Steam から Dread Hunger のインストールフォルダを開く",
+          "text": "Steam ライブラリで Dread Hunger を右クリックし、「管理」→「ローカルファイルを閲覧」からゲームのルートフォルダを開きます。",
+          "url": "https://dh.asashishi.com/static/setup/#step-02"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 3,
+          "name": "クライアント・サーバー各 EXE を所定フォルダ直下へ配置",
+          "text": "DH_ClientLauncher.exe は Dread Hunger\\ フォルダ直下（DreadHunger.exe と同じ場所）へ、ホスト用の DH_ServerLauncher.exe は Dread Hunger\\WindowsServer\\ 直下（DreadHungerServer.exe と同じ場所）へ配置します。旧コミュニティ版 MOD が残っている場合は公式オリジナル構成へ復元してください。",
+          "url": "https://dh.asashishi.com/static/setup/#step-03"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 4,
+          "name": "必要に応じて PAK MOD を導入しゲームを起動",
+          "text": "Steam を起動した状態で DH_ClientLauncher.exe を開き、新呪文 5 種・クエスト日本語化・旧広漠マップを使う場合は「MOD管理」タブからワンクリックでダウンロードします（SHA-512 検証・.sig 自動生成）。その後「起動・設定」タブで「ゲーム起動」を押します（既定の EOS 修復・UE デバッグコンソールは ON のままで OK）。",
+          "url": "https://dh.asashishi.com/static/setup/#step-04"
+        },
+        {
+          "@type": "HowToStep",
+          "position": 5,
+          "name": "個人サーバーを起動して接続・出航する",
+          "text": "ホストは DH_ServerLauncher.exe でマップ・試合ルール・MOD を選んでサーバーを起動します（既定 UDP ポート 7895 / 7897）。参加者はゲーム内の「出航」または F10 コンソールからローカル IP（127.0.0.1:7895）や Hamachi IP を指定して接続します（ロビーホストが F10 で open IP:ポート を実行すると全員まとめて移動可能）。",
+          "url": "https://dh.asashishi.com/static/setup/#step-05"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://dh.asashishi.com/static/setup/#faq",
+      "url": "https://dh.asashishi.com/static/setup/",
+      "inLanguage": "ja",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "DreadHunger（ドレッドハンガー・ドレハン）はサ終後（公式サービス終了後）でも遊べますか？個人サーバーの立て方は？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "はい、Windows 64-bit Steam 版の Dread Hunger をお持ちであれば、DH_Tool_JA を使って仲間と個人用専用サーバーで遊べます。参加者は DH_ClientLauncher.exe を Dread Hunger\\ 直下に配置して Steam 起動状態で「ゲーム起動」を押し、ホストは DH_ServerLauncher.exe を Dread Hunger\\WindowsServer\\ 直下に配置してマップ・ルール・MOD を選んで起動します（既定 UDP ポート 7895 / 7897、Hamachi やローカル IP で接続可能）。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Steam が起動していないと出た場合はどうすればいいですか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "案内の「Steam を起動する」を押すか、手動で Steam にログインしてから「ゲーム起動」を押してください。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "DreadHungerServer-Win64-Shipping.pdb は必要ですか？旧コミュニティ版 MOD が残っている場合は？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "DreadHungerServer-Win64-Shipping.pdb は、あってもなくても問題なく動作します。Steam の整合性確認で戻る 4 ファイル構成、簡易 ZIP の 3 ファイル構成のどちらも正常に起動できます。なお WindowsServer\\DreadHunger\\Binaries\\Win64\\ に旧コミュニティ版の Patches・frida.dll・frida.config・patched.exe が残っていると競合してクラッシュするため、公式オリジナル構成へ復元してから起動してください。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "2 試合目のポート番号が変わったのはなぜですか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "既定では連続開局トラブル防止のため 7895 と 7897 を交互に切替えます。固定したい場合はサーバーランチャーの「基本設定」タブで交互切替を OFF にしてください。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,400;1,6..96,600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif:ital,wght@0,600;0,700;1,400&family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../article.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">本文へスキップ</a>
+
+  <header class="art-topbar">
+    <div class="art-topbar-inner">
+      <a class="art-brand" href="../../" title="DH_Tool_JA ブック版トップへ">
+        <img class="art-brand-icon" src="../../public/favicon.png" alt="" width="24" height="24" loading="lazy" decoding="async" aria-hidden="true">
+        <span>DH_Tool_JA</span>
+      </a>
+
+      <nav class="art-nav" aria-label="記事版ガイドメニュー">
+        <a class="art-nav-link" href="../setup/" aria-current="page">導入・立て方</a>
+        <a class="art-nav-link" href="../spells/">新呪文・PAK</a>
+        <a class="art-nav-link" href="../mods/">全MOD・VC</a>
+        <a class="art-nav-link" href="../console/">F10コンソール</a>
+        <a class="art-nav-link" href="../security/">警告対処</a>
+        <a class="art-nav-link" href="../privacy/">プライバシー・通信</a>
+      </nav>
+
+      <a class="art-book-cta" href="../../#usage">本で読む</a>
+    </div>
+  </header>
+
+  <main id="main-content" class="art-shell">
+    <article class="art-sheet">
+      <nav class="art-breadcrumb" aria-label="パンくずリスト">
+        <ol>
+          <li><a href="../../">DH_Tool_JA Wiki（ブック版）</a></li>
+          <li aria-current="page">個人サーバー立て方・導入手順</li>
+        </ol>
+      </nav>
+
+      <header class="art-header">
+        <span class="art-kicker">Chapter I — Voyage &amp; Server Setup (v2.1.2)</span>
+        <h1 class="art-title">DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順</h1>
+        <div class="art-meta">
+          <span class="art-meta-pill">v2.1.2</span>
+          <span>対象: Windows 64-bit（Steam 版 Dread Hunger）</span>
+          <span>更新日: 2026-12-10</span>
+        </div>
+        <p class="art-lead">公式サーバー終了（サ終）後も Steam 版 DreadHunger（Dread Hunger）を仲間と遊べる非商用ランチャー <strong>DH_Tool_JA</strong> の導入ガイドです。ZIP 解凍なしでクライアント・専用サーバーの配置から DreadHunger Mods（PAK・サーバー MOD）導入、接続まで 5 ステップで解説します。</p>
+      </header>
+
+      <nav class="art-toc" aria-label="このページの目次">
+  <p class="art-toc-title">このページの内容</p>
+  <div class="art-toc-links">
+      <a href="#which-exe">どっちの EXE を使う？</a>
+      <a href="#steps">導入 5 ステップ</a>
+      <a href="#legacy-restore">旧コミュニティ MOD 確認・復元</a>
+      <a href="#update">アップデート方法</a>
+      <a href="#faq">よくある質問 (FAQ)</a>
+  </div>
+</nav>
+<section id="which-exe" class="art-section">
+  <h2 class="art-h2">どっちの EXE を使えばいい？</h2>
+  <p>ZIP の解凍や面倒なファイル差し替えはありません。Windows 64-bit（Steam 版）で 3 分ほどあれば、DreadHunger（ドレッドハンガー・ドレハン）のサ終後も個人サーバーで遊べます。</p>
+  <div class="art-grid-2">
+    <div class="art-box">
+      <span class="art-box-label">参加するプレイヤー全員</span>
+      <h3>クライアントランチャー</h3>
+      <span class="art-box-mono">DH_ClientLauncher.exe</span>
+      <ul>
+        <li>普段のゲーム起動用（<strong>Steam を起動した状態で</strong>使います）</li>
+        <li>切断後の再接続バグ修正・<kbd>F10</kbd> コンソールを自動有効化</li>
+        <li>新呪文などの PAK MOD（DreadHunger Mods）をワンクリック導入</li>
+        <li>置く場所：<code>Dread Hunger\</code> 直下</li>
+      </ul>
+    </div>
+    <div class="art-box">
+      <span class="art-box-label">部屋を立てるホストだけ</span>
+      <h3>サーバーランチャー</h3>
+      <span class="art-box-mono">DH_ServerLauncher.exe</span>
+      <ul>
+        <li>専用サーバーを立ててマップ・ルール・MOD を選ぶ用</li>
+        <li>20 種以上のサーバー MOD を画面からチェックするだけ</li>
+        <li>試合終了後の自動再起動・アプリ内管理コンソールつき</li>
+        <li>置く場所：<code>Dread Hunger\WindowsServer\</code> 直下</li>
+      </ul>
+    </div>
+  </div>
+  <div class="art-callout">
+    <p>サーバーに入るだけの人は <code>DH_ClientLauncher.exe</code> だけで OK！ 実用系・バラエティ系 MOD だけの部屋なら原版からも入れますが、再接続修正や新呪文・クエスト日本語化を使う場合は参加者もランチャーから起動してください。</p>
+  </div>
+</section>
+<section id="steps" class="art-section">
+  <h2 class="art-h2">導入から出航までの 5 ステップ</h2>
+  <div class="art-step-list">
+    <section id="step-01" class="art-step">
+      <div class="art-step-head">
+        <span class="art-step-badge">STEP 01</span>
+        <h3 class="art-step-title">GitHub Releases からランチャーをダウンロード</h3>
+      </div>
+      <p>配布元の <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ページ</a> の <strong>Assets</strong> から、参加のみの方は <code>DH_ClientLauncher.exe</code> を、サーバーを立てるホストは <code>DH_ClientLauncher.exe</code> と <code>DH_ServerLauncher.exe</code> の両方をそのまま保存します（ZIP 解凍不要・Windows 64-bit Steam 版対応）。Edge や Windows SmartScreen の警告が出た場合は <a href="../security/">安全警告の対処手順</a> に沿って保存・実行してください。</p>
+    </section>
+    <section id="step-02" class="art-step">
+      <div class="art-step-head">
+        <span class="art-step-badge">STEP 02</span>
+        <h3 class="art-step-title">Steam から Dread Hunger のインストールフォルダを開く</h3>
+      </div>
+      <p>Steam ライブラリで <strong>Dread Hunger</strong> を右クリックし、<strong>「管理」→「ローカルファイルを閲覧」</strong> からゲームのルートフォルダを開きます。</p>
+<figure class="art-plate">
+  <div class="art-plate-frame">
+    <img src="../../public/steam_ローカルファイル閲覧.png" alt="Steam ライブラリで Dread Hunger を右クリックし「管理」から「ローカルファイルを閲覧」を開く手順" width="951" height="654" loading="lazy" decoding="async">
+  </div>
+  <figcaption><code>.exe</code> 本体はこのフォルダ構成どおりに配置してください（デスクトップ等からのショートカット起動は可）。</figcaption>
+</figure>
+    </section>
+    <section id="step-03" class="art-step">
+      <div class="art-step-head">
+        <span class="art-step-badge">STEP 03</span>
+        <h3 class="art-step-title">クライアント・サーバー各 EXE を所定フォルダ直下へ配置</h3>
+      </div>
+      <p><code>DH_ClientLauncher.exe</code> は <strong><code>Dread Hunger\</code> フォルダ直下</strong>（<code>DreadHunger.exe</code> と同じ場所）へ、ホスト用の <code>DH_ServerLauncher.exe</code> は <strong><code>Dread Hunger\WindowsServer\</code> 直下</strong>（<code>DreadHungerServer.exe</code> と同じ場所）へ配置します。旧コミュニティ版 MOD が残っている場合は下の復元手順で公式オリジナル構成へ戻してください。</p>
+      <div class="art-plate-pair">
+<figure class="art-plate">
+  <div class="art-plate-frame">
+    <img src="../../public/配置位置_クライアント.png" alt="DH_ClientLauncher.exe を Dread Hunger フォルダ直下（DreadHunger.exe と同じ階層）へ配置した例" width="1122" height="686" loading="lazy" decoding="async">
+  </div>
+  <figcaption>クライアント配置例：<code>DreadHunger.exe</code> と同じ階層に並べます。</figcaption>
+</figure>
+<figure class="art-plate">
+  <div class="art-plate-frame">
+    <img src="../../public/配置位置_サーバー.png" alt="DH_ServerLauncher.exe を Dread Hunger WindowsServer フォルダ直下（DreadHungerServer.exe と同じ階層）へ配置した例" width="1122" height="686" loading="lazy" decoding="async">
+  </div>
+  <figcaption>サーバー配置例：<code>DreadHungerServer.exe</code> と同じ階層に置きます。</figcaption>
+</figure>
+      </div>
+      <div class="art-callout">
+        <p>初回起動時に設定ファイル <code>launcher_config.json</code> が同じ場所へ自動生成されます。またサーバーを動かすと <code>patch_runtime_*.log</code> が作成されますが、直近 <strong>3 試合分のみ保持</strong> して古いログは自動削除されます。</p>
+      </div>
+    </section>
+    <section id="step-04" class="art-step">
+      <div class="art-step-head">
+        <span class="art-step-badge">STEP 04</span>
+        <h3 class="art-step-title">必要に応じて PAK MOD を導入しゲームを起動</h3>
+      </div>
+      <p><strong>Steam を起動した状態</strong>で <code>DH_ClientLauncher.exe</code> を開き、新呪文 5 種・クエスト日本語化・旧広漠マップを使う場合は <strong>「MOD管理」</strong> タブからワンクリックでダウンロードします（SHA-512 検証・<code>.sig</code> 自動生成）。その後 <strong>「起動・設定」</strong> タブで <strong>「ゲーム起動」</strong> を押します（既定の EOS 修復・UE デバッグコンソールは ON のままで OK）。</p>
+    </section>
+    <section id="step-05" class="art-step">
+      <div class="art-step-head">
+        <span class="art-step-badge">STEP 05</span>
+        <h3 class="art-step-title">個人サーバーを起動して接続・出航する</h3>
+      </div>
+      <p>ホストは <code>DH_ServerLauncher.exe</code> でマップ・試合ルール・MOD を選んでサーバーを起動します（既定 UDP ポート <code>7895</code> / <code>7897</code>）。参加者はゲーム内の「出航」または <kbd>F10</kbd> コンソールからローカル IP（<code>127.0.0.1:7895</code>）や <a href="https://www.vpn.net/" target="_blank" rel="noopener noreferrer">Hamachi</a> IP（<code>25.x.x.x</code>＋ポート番号）を指定して接続します（ロビーホストが <kbd>F10</kbd> で <code>open &lt;IP&gt;:&lt;ポート&gt;</code> を実行すると全員まとめて移動可能）。</p>
+      <div class="art-box">
+        <span class="art-box-label">接続入力の例</span>
+        <ul>
+          <li><strong>自分の PC の部屋に入る（ローカル）</strong>：<code>127.0.0.1:7895</code>（ランチャー表示ポートに合わせる）</li>
+          <li><a href="https://www.vpn.net/" target="_blank" rel="noopener noreferrer">Hamachi</a> <strong>で遊ぶ</strong>：ホストの Hamachi IP（<code>25.x.x.x</code>）＋ ポート番号</li>
+          <li><strong>ロビー全員で同時移動</strong>：ロビーのホストが <kbd>F10</kbd> → <code>open 127.0.0.1:7895</code>（または <code>open &lt;IP&gt;:&lt;ポート&gt;</code>）を実行（詳しくは <a href="../console/">F10 コンソール早見表</a>）</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</section>
+<section id="legacy-restore" class="art-section">
+  <h2 class="art-h2">【ホスト重要】旧コミュニティ版 MOD の確認と公式オリジナル復元</h2>
+  <p><code>WindowsServer\DreadHunger\Binaries\Win64\</code> に昔の <code>Patches</code>・<code>frida.dll</code>・<code>frida.config</code>・<code>patched.exe</code> が残っていると、<strong>古い仕組みと競合してクラッシュします。</strong>ホストの方は起動前に必ず確認してください。</p>
+  <div class="art-callout is-ok">
+    <span class="art-callout-title">DreadHungerServer-Win64-Shipping.pdb は有無どちらでも動作します</span>
+    <p><code>DreadHungerServer-Win64-Shipping.pdb</code> は、あってもなくても問題なく動作します（Steam 復元は <code>.pdb</code> 込み 4 ファイル、簡易 ZIP は 3 ファイルでどちらも正常です）。</p>
+  </div>
+  <div class="art-plate-pair">
+<figure class="art-plate is-ok">
+  <div class="art-plate-frame">
+    <img src="../../public/正常例_公式オリジナルファイル.png" alt="正常例：公式オリジナルサーバー構成（基本 3 ファイル・.pdb の有無は問わない）" width="1120" height="685" loading="lazy" decoding="async">
+  </div>
+  <figcaption><span class="art-ok-label">OK（正常例）：</span>基本 3 ファイルのみ（<code>.pdb</code> は有無どちらでも OK）</figcaption>
+</figure>
+<figure class="art-plate is-ng">
+  <div class="art-plate-frame">
+    <img src="../../public/非対応例_旧コミュニティMOD構成.png" alt="非対応例：Patches や frida.dll 等の旧コミュニティ版 MOD ファイルが残っている状態" width="1120" height="685" loading="lazy" decoding="async">
+  </div>
+  <figcaption><span class="art-ng-label">NG（旧 MOD 混在）：</span><code>Patches</code>・<code>frida.dll</code> 等が残っている → 下の手順で公式オリジナルへ復元</figcaption>
+</figure>
+  </div>
+  <h3 class="art-h3">公式オリジナルへ戻す 2 つの方法</h3>
+  <p>念のため <code>WindowsServer\DreadHunger\Binaries\Win64\</code> の中身を別フォルダへバックアップしてから削除し、次のどちらかで復元します（<code>.pdb</code> の有無は問いません）。</p>
+  <div class="art-grid-2">
+    <div class="art-box">
+      <span class="art-box-label">方法 A（おすすめ・確実）</span>
+      <h3>Steam の整合性チェックで復元</h3>
+      <p>Steam で Dread Hunger を右クリック →「プロパティ」→「インストール済みファイル」→ <strong>「ゲームファイルの整合性を確認」</strong> を実行します（<code>.pdb</code> を含む 4 ファイルが戻ります）。</p>
+    </div>
+    <div class="art-box">
+      <span class="art-box-label">方法 B（かんたん・約 37.3 MB）</span>
+      <h3>簡易ダウンロード ZIP を使う</h3>
+      <p><a href="https://drive.google.com/file/d/1Nkk0RSHosRKIn8dsu6OkkjQXerrHHebH/view?usp=sharing" target="_blank" rel="noopener noreferrer">公式オリジナルサーバーファイル（Google Drive）</a> を解凍し、中の 3 ファイル（<code>.pdb</code> なし・そのまま動作可）を入れます。下のような画面が出たら青い <strong>「エラーを無視してダウンロード」</strong> を押してください。</p>
+    </div>
+  </div>
+<figure class="art-plate">
+  <div class="art-plate-frame">
+    <img src="../../public/公式オリジナルファイル_ダウンロード手順.png" alt="Google Drive の確認画面で青い「エラーを無視してダウンロード」ボタンをクリックする手順" width="1040" height="636" loading="lazy" decoding="async">
+  </div>
+  <figcaption>Google Drive の確認画面：サイズ上限によりスキャン省略の確認が出ますが、青いボタンから保存できます。</figcaption>
+</figure>
+</section>
+<section id="update" class="art-section">
+  <h2 class="art-h2">アップデート方法</h2>
+  <p>両ランチャー右下の <strong>「更新確認」</strong> ボタンから、最新の <strong>正式版（Release）</strong> と開発中の <strong>テスト版（Pre-Release）</strong> を確認できます。</p>
+  <p>そのままボタンひとつでダウンロード → 改ざんチェック（<strong>SHA-256</strong>）→ 自動再起動まで完了します。PAK MOD に更新がある場合は「MOD管理」タブから再ダウンロードしてください。</p>
+</section>
+<section id="faq" class="art-section">
+  <h2 class="art-h2">導入・接続のよくある質問（FAQ）</h2>
+<dl class="art-faq">
+  <div class="art-faq-item">
+    <dt>Q. DreadHunger（ドレッドハンガー・ドレハン）はサ終後（公式サービス終了後）でも遊べますか？個人サーバーの立て方は？</dt>
+    <dd>はい、Windows 64-bit Steam 版の Dread Hunger をお持ちであれば、DH_Tool_JA を使って仲間と個人用専用サーバーで遊べます。参加者は DH_ClientLauncher.exe を Dread Hunger\ 直下に配置して Steam 起動状態で「ゲーム起動」を押し、ホストは DH_ServerLauncher.exe を Dread Hunger\WindowsServer\ 直下に配置してマップ・ルール・MOD を選んで起動します（既定 UDP ポート 7895 / 7897、Hamachi やローカル IP で接続可能）。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. Steam が起動していないと出た場合はどうすればいいですか？</dt>
+    <dd>案内の「Steam を起動する」を押すか、手動で Steam にログインしてから「ゲーム起動」を押してください。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. DreadHungerServer-Win64-Shipping.pdb は必要ですか？旧コミュニティ版 MOD が残っている場合は？</dt>
+    <dd>DreadHungerServer-Win64-Shipping.pdb は、あってもなくても問題なく動作します。Steam の整合性確認で戻る 4 ファイル構成、簡易 ZIP の 3 ファイル構成のどちらも正常に起動できます。なお WindowsServer\DreadHunger\Binaries\Win64\ に旧コミュニティ版の Patches・frida.dll・frida.config・patched.exe が残っていると競合してクラッシュするため、公式オリジナル構成へ復元してから起動してください。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. 2 試合目のポート番号が変わったのはなぜですか？</dt>
+    <dd>既定では連続開局トラブル防止のため 7895 と 7897 を交互に切替えます。固定したい場合はサーバーランチャーの「基本設定」タブで交互切替を OFF にしてください。</dd>
+  </div>
+</dl>
+</section>
+
+      <aside class="art-book-banner" aria-label="ページめくりブック版への案内">
+        <div>
+          <strong>ページめくり本バージョンでも閲覧できます（全 26 ページ）</strong>
+          <p>クリック拡大・コマンドワンクリックコピー対応のグリモア版トップへ直接開きます。</p>
+        </div>
+        <a class="art-book-cta" href="../../#usage">該当章を本で読む</a>
+      </aside>
+
+      <nav class="art-pager" aria-label="前後の記事ナビゲーション">
+        <a class="art-pager-link is-next" href="../spells/">
+  <span class="art-pager-dir">次の記事 ›</span>
+  <span class="art-pager-label">カスタムスペル新呪文 5 種＆PAK MOD</span>
+</a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="art-footer">
+    <div class="art-footer-inner">
+      <nav class="art-footer-nav" aria-label="記事版ガイド一覧">
+        <a href="../../">ブック版トップ</a>
+        <a href="../setup/">個人サーバー立て方・導入手順</a>
+        <a href="../spells/">カスタムスペル新呪文 5 種＆PAK MOD</a>
+        <a href="../mods/">DreadHunger Mod / Mods 全一覧・独自VC</a>
+        <a href="../console/">F10 デバッグコンソール早見表</a>
+        <a href="../security/">安全警告（Edge / SmartScreen）対処</a>
+        <a href="../privacy/">個人情報方針・通信先一覧・奥付</a>
+      </nav>
+      <div class="art-footer-nav">
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA" target="_blank" rel="noopener noreferrer">ソースコード ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md" target="_blank" rel="noopener noreferrer">F10 コマンド完全版 (COMMANDS.md) ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">非商用ライセンス ↗</a>
+      </div>
+      <p class="art-footer-credit">DH_Tool_JA v2.1.2 — 作者：アサネオン / Build With Antigravity（Dread Hunger の権利は各権利者に帰属します）</p>
+    </div>
+  </footer>
+</body>
+</html>

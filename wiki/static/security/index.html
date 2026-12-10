@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>DreadHunger ランチャー安全警告（Edge / SmartScreen / Chrome）の理由と対処手順 | DH_Tool_JA Wiki</title>
+  <meta name="description" content="DH_Tool_JA のダウンロード時・初回起動時に Microsoft Edge・Windows SmartScreen・Google Chrome・ウイルス対策ソフトで「安全ではない」と警告が出る理由（企業電子署名なし・メモリ読込方式）と保存・実行手順をスクリーンショット 2 枚付きで解説。">
+  <meta name="keywords" content="DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,安全警告,SmartScreen,Windows Defender,Edge,保存できない,保持する,Chrome,誤検知,ウイルス対策,電子署名">
+  <meta name="author" content="アサネオン">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="google-site-verification" content="AhDZa8INUye-v-pEtQISnJxjNPaHAxZGRj2kxzgQ2QI" />
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#07090d">
+  <link rel="canonical" href="https://dh.asashishi.com/static/security/">
+  <link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/security/">
+  <link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/security/">
+
+  <!-- Open Graph / SNS シェアメタ -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://dh.asashishi.com/static/security/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:site_name" content="DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki">
+  <meta property="og:title" content="DreadHunger ランチャー安全警告（Edge / SmartScreen / Chrome）の理由と対処手順 | DH_Tool_JA Wiki">
+  <meta property="og:description" content="DH_Tool_JA のダウンロード時・初回起動時に Microsoft Edge・Windows SmartScreen・Google Chrome・ウイルス対策ソフトで「安全ではない」と警告が出る理由（企業電子署名なし・メモリ読込方式）と保存・実行手順をスクリーンショット 2 枚付きで解説。">
+  <meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- X (Twitter) Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DreadHunger ランチャー安全警告（Edge / SmartScreen / Chrome）の理由と対処手順 | DH_Tool_JA Wiki">
+  <meta name="twitter:description" content="DH_Tool_JA のダウンロード時・初回起動時に Microsoft Edge・Windows SmartScreen・Google Chrome・ウイルス対策ソフトで「安全ではない」と警告が出る理由（企業電子署名なし・メモリ読込方式）と保存・実行手順をスクリーンショット 2 枚付きで解説。">
+  <meta name="twitter:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta name="twitter:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- Favicon -->
+  <link rel="icon" href="../../public/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="../../public/favicon.png" sizes="256x256">
+  <link rel="apple-touch-icon" href="../../public/favicon.png">
+
+  <!-- 構造化データ (JSON-LD) -->
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://dh.asashishi.com/#website",
+      "url": "https://dh.asashishi.com/",
+      "name": "DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki",
+      "inLanguage": "ja",
+      "publisher": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://dh.asashishi.com/#author",
+      "name": "アサネオン",
+      "url": "https://github.com/AsaNeonSama/DH_Tool_JA"
+    },
+    {
+      "@type": "VideoGame",
+      "@id": "https://dh.asashishi.com/#videogame",
+      "name": "Dread Hunger",
+      "alternateName": [
+        "DreadHunger",
+        "ドレッドハンガー",
+        "ドレハン"
+      ],
+      "url": "https://store.steampowered.com/app/1418630/",
+      "sameAs": [
+        "https://store.steampowered.com/app/1418630/"
+      ],
+      "identifier": {
+        "@type": "PropertyValue",
+        "propertyID": "SteamAppID",
+        "value": "1418630"
+      },
+      "gamePlatform": [
+        "PC",
+        "Windows 64-bit",
+        "Steam"
+      ],
+      "applicationCategory": "Game",
+      "operatingSystem": "Windows 64-bit"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://dh.asashishi.com/static/security/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "DH_Tool_JA — DreadHunger 日本語ガイド Wiki",
+          "item": "https://dh.asashishi.com/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "安全警告（Edge / SmartScreen）対処",
+          "item": "https://dh.asashishi.com/static/security/"
+        }
+      ]
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://dh.asashishi.com/static/security/#webpage",
+      "url": "https://dh.asashishi.com/static/security/",
+      "name": "DreadHunger ランチャー安全警告（Edge / SmartScreen / Chrome）の理由と対処手順 | DH_Tool_JA Wiki",
+      "description": "DH_Tool_JA のダウンロード時・初回起動時に Microsoft Edge・Windows SmartScreen・Google Chrome・ウイルス対策ソフトで「安全ではない」と警告が出る理由（企業電子署名なし・メモリ読込方式）と保存・実行手順をスクリーンショット 2 枚付きで解説。",
+      "isPartOf": {
+        "@id": "https://dh.asashishi.com/#website"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "mainEntity": {
+        "@id": "https://dh.asashishi.com/static/security/#article"
+      },
+      "breadcrumb": {
+        "@id": "https://dh.asashishi.com/static/security/#breadcrumb"
+      },
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "@type": "TechArticle",
+      "@id": "https://dh.asashishi.com/static/security/#article",
+      "url": "https://dh.asashishi.com/static/security/",
+      "mainEntityOfPage": {
+        "@id": "https://dh.asashishi.com/static/security/#webpage"
+      },
+      "headline": "安全警告（Edge / Windows SmartScreen / Chrome）の理由と対処手順",
+      "alternativeHeadline": "DH_Tool_JA v2.1.2 警告が出る理由・安全性確認チェック・Edge 2 ステップ保存手順",
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "author": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "keywords": "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,安全警告,SmartScreen,Windows Defender,Edge,保存できない,保持する,Chrome,誤検知,ウイルス対策,電子署名",
+      "description": "DH_Tool_JA のダウンロード時・初回起動時に Microsoft Edge・Windows SmartScreen・Google Chrome・ウイルス対策ソフトで「安全ではない」と警告が出る理由（企業電子署名なし・メモリ読込方式）と保存・実行手順をスクリーンショット 2 枚付きで解説。"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://dh.asashishi.com/static/security/#faq",
+      "url": "https://dh.asashishi.com/static/security/",
+      "inLanguage": "ja",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "ブラウザや Windows SmartScreen・Defender で「安全ではない可能性があります」と警告が出るのはなぜですか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "非商用の個人制作ツールで高額な企業向け電子署名（コードサイニング証明書）を取得していないこと、およびゲーム本体ファイルを壊さないよう起動中のメモリ上へ修正パッチや MOD を読み込む方式をとっているため、ブラウザやセキュリティソフトが自動で警告・誤検知を出す場合があります。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "本当に安全かどうかを確認するチェック方法はありますか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "必ず公式の配布元である GitHub Releases から取得し、再配布ファイルは使わないでください。ソースコードは GitHub で公開済みで誰でも処理内容を確認でき、さらにランチャー更新時は SHA-256、PAK MOD 取得時は SHA-512 で改ざんチェックが自動実行されます。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Windows SmartScreen の青い警告画面は毎回表示されますか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "いいえ。初回起動時に「詳細情報」→「実行」を選択すれば、同じ実行ファイルでは次回以降表示されなくなります。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,400;1,6..96,600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif:ital,wght@0,600;0,700;1,400&family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../article.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">本文へスキップ</a>
+
+  <header class="art-topbar">
+    <div class="art-topbar-inner">
+      <a class="art-brand" href="../../" title="DH_Tool_JA ブック版トップへ">
+        <img class="art-brand-icon" src="../../public/favicon.png" alt="" width="24" height="24" loading="lazy" decoding="async" aria-hidden="true">
+        <span>DH_Tool_JA</span>
+      </a>
+
+      <nav class="art-nav" aria-label="記事版ガイドメニュー">
+        <a class="art-nav-link" href="../setup/">導入・立て方</a>
+        <a class="art-nav-link" href="../spells/">新呪文・PAK</a>
+        <a class="art-nav-link" href="../mods/">全MOD・VC</a>
+        <a class="art-nav-link" href="../console/">F10コンソール</a>
+        <a class="art-nav-link" href="../security/" aria-current="page">警告対処</a>
+        <a class="art-nav-link" href="../privacy/">プライバシー・通信</a>
+      </nav>
+
+      <a class="art-book-cta" href="../../#security">本で読む</a>
+    </div>
+  </header>
+
+  <main id="main-content" class="art-shell">
+    <article class="art-sheet">
+      <nav class="art-breadcrumb" aria-label="パンくずリスト">
+        <ol>
+          <li><a href="../../">DH_Tool_JA Wiki（ブック版）</a></li>
+          <li aria-current="page">安全警告（Edge / SmartScreen）対処</li>
+        </ol>
+      </nav>
+
+      <header class="art-header">
+        <span class="art-kicker">Chapter II — Security &amp; Browser Warnings (v2.1.2)</span>
+        <h1 class="art-title">安全警告（Edge / Windows SmartScreen / Chrome）の理由と対処手順</h1>
+        <div class="art-meta">
+          <span class="art-meta-pill">v2.1.2</span>
+          <span>対象: Windows 64-bit（Steam 版 Dread Hunger）</span>
+          <span>更新日: 2026-12-10</span>
+        </div>
+        <p class="art-lead">DH_Tool_JA のダウンロード時や初回起動時に Microsoft Edge・Windows SmartScreen・Chrome 等で警告が表示される理由と、安全に保存・起動するための対処手順を画像付きで解説します。</p>
+      </header>
+
+      <nav class="art-toc" aria-label="このページの目次">
+  <p class="art-toc-title">このページの内容</p>
+  <div class="art-toc-links">
+      <a href="#why-warning">なぜ警告が出るのか</a>
+      <a href="#safety-checks">安心して使うための 3 チェック</a>
+      <a href="#edge-steps">Edge での保存手順（画像）</a>
+      <a href="#other-screens">SmartScreen / Chrome / 除外設定</a>
+      <a href="#faq">よくある質問 (FAQ)</a>
+  </div>
+</nav>
+<section id="why-warning" class="art-section">
+  <h2 class="art-h2">なぜ「安全ではない」と警告が出るの？</h2>
+  <p>ダウンロード時や初回起動時に警告が出ますが、ウイルスだからではなく <strong>個人制作のソフトや MOD ツールに共通する仕組み</strong> によるものです。</p>
+  <div class="art-grid-2">
+    <div class="art-box">
+      <span class="art-box-label">理由 1（いちばん大きい原因）</span>
+      <h3>個人制作で「企業の電子署名」がない</h3>
+      <p>本ツールは非商用の個人制作のため、企業向けの高額な電子署名（コードサイニング証明書）を取得していません。Windows やブラウザは <strong>「発行元：不明」かつ「ダウンロード人数が少ない <code>.exe</code>」</strong> を見ると、中身が安全でも自動で警告を出します。</p>
+    </div>
+    <div class="art-box">
+      <span class="art-box-label">理由 2（MOD ツール共通の性質）</span>
+      <h3>起動中のゲームへ MOD を読み込む</h3>
+      <p>ゲーム本体のファイルを壊さないよう、起動時のメモリ上へ修正パッチや MOD を読み込む方式をとっています。セキュリティソフトによっては「別アプリにパッチを当てる動作」自体を警戒し、誤検知することがあります。</p>
+    </div>
+  </div>
+</section>
+<section id="safety-checks" class="art-section">
+  <h2 class="art-h2">安心して使うための 3 つのチェック</h2>
+  <div class="art-callout is-ok">
+    <span class="art-callout-title">安全性の確認ポイント</span>
+    <ul>
+      <li>必ず配布元の <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a> から取得する（再配布ファイルは使わない）</li>
+      <li>ソースコードは <a href="https://github.com/AsaNeonSama/DH_Tool_JA" target="_blank" rel="noopener noreferrer">GitHub リポジトリ</a> で公開済みで、誰でも処理内容を確認できる</li>
+      <li>更新は <strong>SHA-256</strong>、PAK MOD は <strong>SHA-512</strong> で改ざんを自動チェック（通信先一覧は <a href="../privacy/">プライバシー・通信先ページ</a> で公開中）</li>
+    </ul>
+  </div>
+</section>
+<section id="edge-steps" class="art-section">
+  <h2 class="art-h2">Microsoft Edge での保存手順（2 ステップ）</h2>
+  <p>Edge でダウンロードがブロックされた場合は、以下の 2 ステップでそのまま保存できます。</p>
+  <div class="art-plate-pair">
+<figure class="art-plate">
+  <div class="art-plate-frame">
+    <img src="../../public/edge_セキュリティ警告_手順1.png" alt="Microsoft Edge のダウンロード欄で「...」メニューから「保存」をクリックする手順 1" width="1698" height="1020" loading="lazy" decoding="async">
+  </div>
+  <figcaption><strong>手順 1</strong>：右上のダウンロード欄で <code>…</code> を押し <strong>「保存」</strong> をクリック</figcaption>
+</figure>
+<figure class="art-plate">
+  <div class="art-plate-frame">
+    <img src="../../public/edge_セキュリティ警告_手順2.png" alt="Microsoft Edge の警告ダイアログで青い「削除 ∨」矢印から「保持する」をクリックする手順 2" width="1698" height="1020" loading="lazy" decoding="async">
+  </div>
+  <figcaption><strong>手順 2</strong>：青い「削除 ∨」の矢印を押し <strong>「保持する」</strong> をクリック</figcaption>
+</figure>
+  </div>
+</section>
+<section id="other-screens" class="art-section">
+  <h2 class="art-h2">Windows SmartScreen・Chrome・ウイルス対策ソフトの対処法</h2>
+  <div class="art-table-wrap">
+    <table class="art-table">
+      <thead><tr><th>表示される環境</th><th>対処手順</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Windows SmartScreen</strong></td><td>初回起動の青い画面で <strong>「詳細情報」→「実行」</strong> をクリック（次回以降は表示されません）</td></tr>
+        <tr><td><strong>Google Chrome</strong></td><td><kbd>Ctrl</kbd> + <kbd>J</kbd> でダウンロード履歴を開き <strong>「保存 / 続行」</strong> を選択</td></tr>
+        <tr><td><strong>ウイルス対策ソフト</strong></td><td>配布元 Releases のファイルであることを確認し、<code>Dread Hunger</code> フォルダを除外設定へ追加</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>保存が完了したら、<a href="../setup/">個人サーバー立て方・導入手順ページ</a> に戻って配置・起動を進めてください。</p>
+</section>
+<section id="faq" class="art-section">
+  <h2 class="art-h2">安全警告に関するよくある質問（FAQ）</h2>
+<dl class="art-faq">
+  <div class="art-faq-item">
+    <dt>Q. ブラウザや Windows SmartScreen・Defender で「安全ではない可能性があります」と警告が出るのはなぜですか？</dt>
+    <dd>非商用の個人制作ツールで高額な企業向け電子署名（コードサイニング証明書）を取得していないこと、およびゲーム本体ファイルを壊さないよう起動中のメモリ上へ修正パッチや MOD を読み込む方式をとっているため、ブラウザやセキュリティソフトが自動で警告・誤検知を出す場合があります。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. 本当に安全かどうかを確認するチェック方法はありますか？</dt>
+    <dd>必ず公式の配布元である GitHub Releases から取得し、再配布ファイルは使わないでください。ソースコードは GitHub で公開済みで誰でも処理内容を確認でき、さらにランチャー更新時は SHA-256、PAK MOD 取得時は SHA-512 で改ざんチェックが自動実行されます。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. Windows SmartScreen の青い警告画面は毎回表示されますか？</dt>
+    <dd>いいえ。初回起動時に「詳細情報」→「実行」を選択すれば、同じ実行ファイルでは次回以降表示されなくなります。</dd>
+  </div>
+</dl>
+</section>
+
+      <aside class="art-book-banner" aria-label="ページめくりブック版への案内">
+        <div>
+          <strong>ページめくり本バージョンでも閲覧できます（全 26 ページ）</strong>
+          <p>クリック拡大・コマンドワンクリックコピー対応のグリモア版トップへ直接開きます。</p>
+        </div>
+        <a class="art-book-cta" href="../../#security">該当章を本で読む</a>
+      </aside>
+
+      <nav class="art-pager" aria-label="前後の記事ナビゲーション">
+        <a class="art-pager-link is-prev" href="../console/">
+  <span class="art-pager-dir">‹ 前の記事</span>
+  <span class="art-pager-label">F10 デバッグコンソール早見表</span>
+</a>
+        <a class="art-pager-link is-next" href="../privacy/">
+  <span class="art-pager-dir">次の記事 ›</span>
+  <span class="art-pager-label">個人情報方針・通信先一覧・奥付</span>
+</a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="art-footer">
+    <div class="art-footer-inner">
+      <nav class="art-footer-nav" aria-label="記事版ガイド一覧">
+        <a href="../../">ブック版トップ</a>
+        <a href="../setup/">個人サーバー立て方・導入手順</a>
+        <a href="../spells/">カスタムスペル新呪文 5 種＆PAK MOD</a>
+        <a href="../mods/">DreadHunger Mod / Mods 全一覧・独自VC</a>
+        <a href="../console/">F10 デバッグコンソール早見表</a>
+        <a href="../security/">安全警告（Edge / SmartScreen）対処</a>
+        <a href="../privacy/">個人情報方針・通信先一覧・奥付</a>
+      </nav>
+      <div class="art-footer-nav">
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA" target="_blank" rel="noopener noreferrer">ソースコード ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md" target="_blank" rel="noopener noreferrer">F10 コマンド完全版 (COMMANDS.md) ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">非商用ライセンス ↗</a>
+      </div>
+      <p class="art-footer-credit">DH_Tool_JA v2.1.2 — 作者：アサネオン / Build With Antigravity（Dread Hunger の権利は各権利者に帰属します）</p>
+    </div>
+  </footer>
+</body>
+</html>

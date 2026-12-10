@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>DreadHunger F10 デバッグコンソールコマンド早見表・ロビー全員移動 open 解説 | DH_Tool_JA Wiki</title>
+  <meta name="description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）で F10 / ~ キーから使えるデバッグコンソールコマンド早見表。ロビーホストの open IP:ポート による全員同時移動、Summon 召喚、reconnect、ToggleDebugCamera、Slomo、God、サーバー管理コンソール操作を解説。">
+  <meta name="keywords" content="DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,F10,F10コンソール,デバッグコンソール,コンソールコマンド,open,travel,Summon,ToggleDebugCamera,Slomo,God,reconnect,管理コンソール">
+  <meta name="author" content="アサネオン">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="google-site-verification" content="AhDZa8INUye-v-pEtQISnJxjNPaHAxZGRj2kxzgQ2QI" />
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#07090d">
+  <link rel="canonical" href="https://dh.asashishi.com/static/console/">
+  <link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/console/">
+  <link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/console/">
+
+  <!-- Open Graph / SNS シェアメタ -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://dh.asashishi.com/static/console/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:site_name" content="DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki">
+  <meta property="og:title" content="DreadHunger F10 デバッグコンソールコマンド早見表・ロビー全員移動 open 解説 | DH_Tool_JA Wiki">
+  <meta property="og:description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）で F10 / ~ キーから使えるデバッグコンソールコマンド早見表。ロビーホストの open IP:ポート による全員同時移動、Summon 召喚、reconnect、ToggleDebugCamera、Slomo、God、サーバー管理コンソール操作を解説。">
+  <meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- X (Twitter) Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DreadHunger F10 デバッグコンソールコマンド早見表・ロビー全員移動 open 解説 | DH_Tool_JA Wiki">
+  <meta name="twitter:description" content="DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）で F10 / ~ キーから使えるデバッグコンソールコマンド早見表。ロビーホストの open IP:ポート による全員同時移動、Summon 召喚、reconnect、ToggleDebugCamera、Slomo、God、サーバー管理コンソール操作を解説。">
+  <meta name="twitter:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta name="twitter:image:alt" content="極海に停泊する DreadHunger（Dread Hunger）の探検艦">
+
+  <!-- Favicon -->
+  <link rel="icon" href="../../public/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="../../public/favicon.png" sizes="256x256">
+  <link rel="apple-touch-icon" href="../../public/favicon.png">
+
+  <!-- 構造化データ (JSON-LD) -->
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://dh.asashishi.com/#website",
+      "url": "https://dh.asashishi.com/",
+      "name": "DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki",
+      "inLanguage": "ja",
+      "publisher": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://dh.asashishi.com/#author",
+      "name": "アサネオン",
+      "url": "https://github.com/AsaNeonSama/DH_Tool_JA"
+    },
+    {
+      "@type": "VideoGame",
+      "@id": "https://dh.asashishi.com/#videogame",
+      "name": "Dread Hunger",
+      "alternateName": [
+        "DreadHunger",
+        "ドレッドハンガー",
+        "ドレハン"
+      ],
+      "url": "https://store.steampowered.com/app/1418630/",
+      "sameAs": [
+        "https://store.steampowered.com/app/1418630/"
+      ],
+      "identifier": {
+        "@type": "PropertyValue",
+        "propertyID": "SteamAppID",
+        "value": "1418630"
+      },
+      "gamePlatform": [
+        "PC",
+        "Windows 64-bit",
+        "Steam"
+      ],
+      "applicationCategory": "Game",
+      "operatingSystem": "Windows 64-bit"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://dh.asashishi.com/static/console/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "DH_Tool_JA — DreadHunger 日本語ガイド Wiki",
+          "item": "https://dh.asashishi.com/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "F10 デバッグコンソール早見表",
+          "item": "https://dh.asashishi.com/static/console/"
+        }
+      ]
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://dh.asashishi.com/static/console/#webpage",
+      "url": "https://dh.asashishi.com/static/console/",
+      "name": "DreadHunger F10 デバッグコンソールコマンド早見表・ロビー全員移動 open 解説 | DH_Tool_JA Wiki",
+      "description": "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）で F10 / ~ キーから使えるデバッグコンソールコマンド早見表。ロビーホストの open IP:ポート による全員同時移動、Summon 召喚、reconnect、ToggleDebugCamera、Slomo、God、サーバー管理コンソール操作を解説。",
+      "isPartOf": {
+        "@id": "https://dh.asashishi.com/#website"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "mainEntity": {
+        "@id": "https://dh.asashishi.com/static/console/#article"
+      },
+      "breadcrumb": {
+        "@id": "https://dh.asashishi.com/static/console/#breadcrumb"
+      },
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "@type": "TechArticle",
+      "@id": "https://dh.asashishi.com/static/console/#article",
+      "url": "https://dh.asashishi.com/static/console/",
+      "mainEntityOfPage": {
+        "@id": "https://dh.asashishi.com/static/console/#webpage"
+      },
+      "headline": "F10 デバッグコンソールコマンド早見表・ロビー全員移動＆サーバー管理操作",
+      "alternativeHeadline": "DH_Tool_JA v2.1.2 open IP:ポート 全員同時移動・主要コマンド一覧・アプリ内蔵管理コンソールガイド",
+      "inLanguage": "ja",
+      "dateModified": "2026-12-10",
+      "author": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "keywords": "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,F10,F10コンソール,デバッグコンソール,コンソールコマンド,open,travel,Summon,ToggleDebugCamera,Slomo,God,reconnect,管理コンソール",
+      "description": "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）で F10 / ~ キーから使えるデバッグコンソールコマンド早見表。ロビーホストの open IP:ポート による全員同時移動、Summon 召喚、reconnect、ToggleDebugCamera、Slomo、God、サーバー管理コンソール操作を解説。"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://dh.asashishi.com/static/console/#faq",
+      "url": "https://dh.asashishi.com/static/console/",
+      "inLanguage": "ja",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "F10 デバッグコンソールでロビー全員をまとめて専用サーバーへ移動できますか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "はい。DH_ClientLauncher.exe の「UE デバッグコンソール」（既定 ON）を有効にしてゲームを起動し、ロビーのホストが F10（推奨）または ~ キーから「open <IP>:<ポート>」（例：open 127.0.0.1:7895）を実行すると、ロビー内のクルー全員がはぐれずまとめて専用サーバーへ移動できます。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "F10 キーを押してもデバッグコンソールが開かない場合は？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "DH_ClientLauncher.exe の「起動・設定」タブで「UE デバッグコンソール」が ON になっているか確認し、必ず DH_ClientLauncher.exe からゲームを起動してください。キーボード配列によっては F10 以外に ~ キーでも開閉できます。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Summon・Slomo・God などの検証コマンドはマルチプレイでも使えますか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "ToggleDebugCamera・Slomo・God などのクライアント検証コマンドは主にソロ・ロビー用です。専用サーバーの試合中に召喚・傀儡切替・ステータス変更・アイテム付与・キックなどを行いたい場合は、ホスト側の DH_ServerLauncher.exe に内蔵された「コンソール」タブを使用してください。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,400;1,6..96,600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif:ital,wght@0,600;0,700;1,400&family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../article.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">本文へスキップ</a>
+
+  <header class="art-topbar">
+    <div class="art-topbar-inner">
+      <a class="art-brand" href="../../" title="DH_Tool_JA ブック版トップへ">
+        <img class="art-brand-icon" src="../../public/favicon.png" alt="" width="24" height="24" loading="lazy" decoding="async" aria-hidden="true">
+        <span>DH_Tool_JA</span>
+      </a>
+
+      <nav class="art-nav" aria-label="記事版ガイドメニュー">
+        <a class="art-nav-link" href="../setup/">導入・立て方</a>
+        <a class="art-nav-link" href="../spells/">新呪文・PAK</a>
+        <a class="art-nav-link" href="../mods/">全MOD・VC</a>
+        <a class="art-nav-link" href="../console/" aria-current="page">F10コンソール</a>
+        <a class="art-nav-link" href="../security/">警告対処</a>
+        <a class="art-nav-link" href="../privacy/">プライバシー・通信</a>
+      </nav>
+
+      <a class="art-book-cta" href="../../#console">本で読む</a>
+    </div>
+  </header>
+
+  <main id="main-content" class="art-shell">
+    <article class="art-sheet">
+      <nav class="art-breadcrumb" aria-label="パンくずリスト">
+        <ol>
+          <li><a href="../../">DH_Tool_JA Wiki（ブック版）</a></li>
+          <li aria-current="page">F10 デバッグコンソール早見表</li>
+        </ol>
+      </nav>
+
+      <header class="art-header">
+        <span class="art-kicker">Chapter IV — Console &amp; Host Controls (v2.1.2)</span>
+        <h1 class="art-title">F10 デバッグコンソールコマンド早見表・ロビー全員移動＆サーバー管理操作</h1>
+        <div class="art-meta">
+          <span class="art-meta-pill">v2.1.2</span>
+          <span>対象: Windows 64-bit（Steam 版 Dread Hunger）</span>
+          <span>更新日: 2026-12-10</span>
+        </div>
+        <p class="art-lead">DreadHunger（ドレハン）で <kbd>F10</kbd> / <kbd>~</kbd> から使えるデバッグコンソールコマンドの早見表と、ロビーホストによる <code>open IP:ポート</code> 全員同時移動、サーバーランチャー内蔵の管理コンソール機能を解説します。</p>
+      </header>
+
+      <nav class="art-toc" aria-label="このページの目次">
+  <p class="art-toc-title">このページの内容</p>
+  <div class="art-toc-links">
+      <a href="#open-travel">ロビーホスト全員同時移動 (open)</a>
+      <a href="#command-table">F10 主要コマンド早見表</a>
+      <a href="#server-console">サーバー内蔵管理コンソール</a>
+      <a href="#faq">よくある質問 (FAQ)</a>
+  </div>
+</nav>
+<section id="open-travel" class="art-section">
+  <h2 class="art-h2">ロビーホストの <code>open IP:ポート</code> で全員同時移動</h2>
+  <p><code>DH_ClientLauncher.exe</code> の <strong>「UE デバッグコンソール」</strong>（既定 ON）を有効にしてゲームを起動すると、ゲーム内で <kbd>F10</kbd>（推奨）または <kbd>~</kbd> キーからコンソールを開けます。</p>
+  <div class="art-callout is-ok">
+    <span class="art-callout-title">全員まとめて専用サーバーへ入室する方法</span>
+    <p>ロビーのホストが <kbd>F10</kbd> を押し、<code>open 127.0.0.1:7895</code> のように <strong><code>open &lt;IP&gt;:&lt;ポート&gt;</code></strong> を実行すると、ロビー内のクルー全員がはぐれず同時に専用サーバーへ移動できます。</p>
+  </div>
+</section>
+<section id="command-table" class="art-section">
+  <h2 class="art-h2">F10 デバッグコンソール主要コマンド早見表</h2>
+  <p>ゲーム内で <kbd>F10</kbd>（推奨）または <kbd>~</kbd> を押して入力できる代表的なコマンドです。</p>
+  <div class="art-table-wrap">
+    <table class="art-table">
+      <thead><tr><th>コマンド・入力例</th><th>効果</th></tr></thead>
+      <tbody>
+        <tr>
+  <td><code>open &lt;IP&gt;:&lt;ポート&gt;</code><span class="art-cmd-example">例: <code>open 127.0.0.1:7895</code></span></td>
+  <td>専用サーバーへ接続。<strong>ロビーのホストが実行すると全員同時移動</strong>。</td>
+</tr>
+        <tr>
+  <td><code>Summon &lt;完全パス&gt;</code><span class="art-cmd-example">例: <code>Summon /Game/Blueprints/Ship/BP_Warship.BP_Warship_C</code></span></td>
+  <td>船・動物・アイテム等を目の前に召喚（ロビー未ロード時は完全パス推奨／削除は <code>DestroyTarget</code>）。</td>
+</tr>
+        <tr>
+  <td><code>reconnect / disconnect</code><span class="art-cmd-example">例: <code>reconnect</code></span></td>
+  <td>直前のサーバーへ再接続 ／ 切断してロビーへ戻る。</td>
+</tr>
+        <tr>
+  <td><code>ToggleDebugCamera</code><span class="art-cmd-example">例: <code>ToggleDebugCamera</code></span></td>
+  <td>自由に飛べるフリーカメラを切替（ソロ・ロビー用）。</td>
+</tr>
+        <tr>
+  <td><code>Slomo &lt;倍率&gt; / God</code><span class="art-cmd-example">例: <code>Slomo 2</code></span></td>
+  <td>時間速度を変更（<code>1</code> が通常） ／ 無敵モード切替（ソロ・ロビー用）。</td>
+</tr>
+      </tbody>
+    </table>
+  </div>
+  <p>召喚（<code>Summon</code>）全表などの完全版リストは <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md" target="_blank" rel="noopener noreferrer">GitHub の COMMANDS.md ↗</a> をご覧ください。</p>
+</section>
+<section id="server-console" class="art-section">
+  <h2 class="art-h2">サーバーランチャー内蔵「管理コンソール」でできる操作</h2>
+  <p>ホスト用の <code>DH_ServerLauncher.exe</code> では、常時自動適用の <code>default/コンソール連携.js</code> により、ランチャー内の <strong>「コンソール」</strong> タブから安全にゲーム本体を操作できます（PC 内部通信 <code>127.0.0.1</code> のみ・外部公開なし）。</p>
+  <ul>
+    <li><strong>演出・進行操作</strong>：召喚（動物・アイテム等）、傀儡切替、スペルチャージ付与、暴風雪の開始、ゲーム速度（加速）、無敵切替、試合終了</li>
+    <li><strong>プレイヤー管理</strong>：ステータス設定、アイテム付与、所持枠（バックパック）変更、ゲーム内通知チャット送信、キック</li>
+    <li><strong>自動告知コントロール</strong>：操作実行時のゲーム内自動告知は ON / OFF を切替可能</li>
+  </ul>
+</section>
+<section id="faq" class="art-section">
+  <h2 class="art-h2">コンソール操作のよくある質問（FAQ）</h2>
+<dl class="art-faq">
+  <div class="art-faq-item">
+    <dt>Q. F10 デバッグコンソールでロビー全員をまとめて専用サーバーへ移動できますか？</dt>
+    <dd>はい。DH_ClientLauncher.exe の「UE デバッグコンソール」（既定 ON）を有効にしてゲームを起動し、ロビーのホストが F10（推奨）または ~ キーから「open &lt;IP&gt;:&lt;ポート&gt;」（例：open 127.0.0.1:7895）を実行すると、ロビー内のクルー全員がはぐれずまとめて専用サーバーへ移動できます。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. F10 キーを押してもデバッグコンソールが開かない場合は？</dt>
+    <dd>DH_ClientLauncher.exe の「起動・設定」タブで「UE デバッグコンソール」が ON になっているか確認し、必ず DH_ClientLauncher.exe からゲームを起動してください。キーボード配列によっては F10 以外に ~ キーでも開閉できます。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. Summon・Slomo・God などの検証コマンドはマルチプレイでも使えますか？</dt>
+    <dd>ToggleDebugCamera・Slomo・God などのクライアント検証コマンドは主にソロ・ロビー用です。専用サーバーの試合中に召喚・傀儡切替・ステータス変更・アイテム付与・キックなどを行いたい場合は、ホスト側の DH_ServerLauncher.exe に内蔵された「コンソール」タブを使用してください。</dd>
+  </div>
+</dl>
+</section>
+
+      <aside class="art-book-banner" aria-label="ページめくりブック版への案内">
+        <div>
+          <strong>ページめくり本バージョンでも閲覧できます（全 26 ページ）</strong>
+          <p>クリック拡大・コマンドワンクリックコピー対応のグリモア版トップへ直接開きます。</p>
+        </div>
+        <a class="art-book-cta" href="../../#console">該当章を本で読む</a>
+      </aside>
+
+      <nav class="art-pager" aria-label="前後の記事ナビゲーション">
+        <a class="art-pager-link is-prev" href="../mods/">
+  <span class="art-pager-dir">‹ 前の記事</span>
+  <span class="art-pager-label">DreadHunger Mod / Mods 全一覧・独自VC</span>
+</a>
+        <a class="art-pager-link is-next" href="../security/">
+  <span class="art-pager-dir">次の記事 ›</span>
+  <span class="art-pager-label">安全警告（Edge / SmartScreen）対処</span>
+</a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="art-footer">
+    <div class="art-footer-inner">
+      <nav class="art-footer-nav" aria-label="記事版ガイド一覧">
+        <a href="../../">ブック版トップ</a>
+        <a href="../setup/">個人サーバー立て方・導入手順</a>
+        <a href="../spells/">カスタムスペル新呪文 5 種＆PAK MOD</a>
+        <a href="../mods/">DreadHunger Mod / Mods 全一覧・独自VC</a>
+        <a href="../console/">F10 デバッグコンソール早見表</a>
+        <a href="../security/">安全警告（Edge / SmartScreen）対処</a>
+        <a href="../privacy/">個人情報方針・通信先一覧・奥付</a>
+      </nav>
+      <div class="art-footer-nav">
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA" target="_blank" rel="noopener noreferrer">ソースコード ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md" target="_blank" rel="noopener noreferrer">F10 コマンド完全版 (COMMANDS.md) ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">非商用ライセンス ↗</a>
+      </div>
+      <p class="art-footer-credit">DH_Tool_JA v2.1.2 — 作者：アサネオン / Build With Antigravity（Dread Hunger の権利は各権利者に帰属します）</p>
+    </div>
+  </footer>
+</body>
+</html>
