@@ -1219,7 +1219,7 @@
     bottom.appendChild(fb);
 
     bottom.appendChild(el("h1", "cover-h1", "DH_Tool_JA ガイド Wiki"));
-    bottom.appendChild(el("p", "cover-lead", "公式サーバー終了後も仲間と手軽に遊ぶための、非商用・ソース公開の日本語ランチャー＆MOD ツールです。"));
+    bottom.appendChild(el("p", "cover-lead", "DreadHunger（ドレハン）サ終後も個人サーバーで仲間と遊べる、非商用・ソース公開の日本語ランチャー＆新サボ・MOD ツールです。"));
 
     const acts = el("div", "cover-actions");
     acts.appendChild(extLink(LINKS.releases, "GitHub Releases", "cover-btn-ghost"));

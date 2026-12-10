@@ -4,34 +4,90 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://dh.asashishi.com/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/"/>
+  </url>
+  <url>
+    <loc>https://dh.asashishi.com/static/setup/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/setup/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/setup/"/>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/steam_%E3%83%AD%E3%83%BC%E3%82%AB%E3%83%AB%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB%E9%96%B2%E8%A6%A7.png</image:loc>
+      <image:title>Steam ライブラリで Dread Hunger を右クリックし「管理」から「ローカルファイルを閲覧」を開く手順</image:title>
     </image:image>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/%E9%85%8D%E7%BD%AE%E4%BD%8D%E7%BD%AE_%E3%82%AF%E3%83%A9%E3%82%A4%E3%82%A2%E3%83%B3%E3%83%88.png</image:loc>
+      <image:title>DH_ClientLauncher.exe を Dread Hunger フォルダ直下（DreadHunger.exe と同じ階層）へ配置した例</image:title>
     </image:image>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/%E9%85%8D%E7%BD%AE%E4%BD%8D%E7%BD%AE_%E3%82%B5%E3%83%BC%E3%83%90%E3%83%BC.png</image:loc>
+      <image:title>DH_ServerLauncher.exe を Dread Hunger WindowsServer フォルダ直下（DreadHungerServer.exe と同じ階層）へ配置した例</image:title>
     </image:image>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/%E6%AD%A3%E5%B8%B8%E4%BE%8B_%E5%85%AC%E5%BC%8F%E3%82%AA%E3%83%AA%E3%82%B8%E3%83%8A%E3%83%AB%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB.png</image:loc>
+      <image:title>正常例：公式オリジナルサーバー構成（基本 3 ファイル・.pdb の有無は問わない）</image:title>
     </image:image>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/%E9%9D%9E%E5%AF%BE%E5%BF%9C%E4%BE%8B_%E6%97%A7%E3%82%B3%E3%83%9F%E3%83%A5%E3%83%8B%E3%83%86%E3%82%A3MOD%E6%A7%8B%E6%88%90.png</image:loc>
+      <image:title>非対応例：Patches や frida.dll 等の旧コミュニティ版 MOD ファイルが残っている状態</image:title>
     </image:image>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/%E5%85%AC%E5%BC%8F%E3%82%AA%E3%83%AA%E3%82%B8%E3%83%8A%E3%83%AB%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB_%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E6%89%8B%E9%A0%86.png</image:loc>
+      <image:title>Google Drive の確認画面で青い「エラーを無視してダウンロード」ボタンをクリックする手順</image:title>
     </image:image>
+  </url>
+  <url>
+    <loc>https://dh.asashishi.com/static/spells/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/spells/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/spells/"/>
+  </url>
+  <url>
+    <loc>https://dh.asashishi.com/static/mods/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/mods/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/mods/"/>
+  </url>
+  <url>
+    <loc>https://dh.asashishi.com/static/console/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/console/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/console/"/>
+  </url>
+  <url>
+    <loc>https://dh.asashishi.com/static/security/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/security/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/security/"/>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/edge_%E3%82%BB%E3%82%AD%E3%83%A5%E3%83%AA%E3%83%86%E3%82%A3%E8%AD%A6%E5%91%8A_%E6%89%8B%E9%A0%861.png</image:loc>
+      <image:title>Microsoft Edge のダウンロード欄で「...」メニューから「保存」をクリックする手順 1</image:title>
     </image:image>
     <image:image>
       <image:loc>https://dh.asashishi.com/public/edge_%E3%82%BB%E3%82%AD%E3%83%A5%E3%83%AA%E3%83%86%E3%82%A3%E8%AD%A6%E5%91%8A_%E6%89%8B%E9%A0%862.png</image:loc>
+      <image:title>Microsoft Edge の警告ダイアログで青い「削除 ∨」矢印から「保持する」をクリックする手順 2</image:title>
     </image:image>
+  </url>
+  <url>
+    <loc>https://dh.asashishi.com/static/privacy/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/privacy/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/privacy/"/>
   </url>
 </urlset>

@@ -3,7 +3,7 @@
    ===================================================================== */
 .top-bar {
   position: relative;
-  z-index: 20;
+  z-index: 30;
   contain: layout style;
   min-height: calc(var(--bar-top-h) + env(safe-area-inset-top, 0px));
   height: auto;
@@ -178,15 +178,116 @@
   opacity: 1;
 }
 
+/* 右スロット: 検索・印刷向け記事版ガイドへのネイティブ HTML5 ドロップダウン（ゼロ JS） */
+.guide-links-menu {
+  grid-column: 3;
+  justify-self: end;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.guide-links-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 3px;
+  border: 1px solid rgba(202, 169, 107, 0.36);
+  background: linear-gradient(180deg, rgba(24, 24, 28, 0.86) 0%, rgba(13, 14, 18, 0.92) 100%);
+  color: #dfd5c3;
+  font-family: var(--font-serif-jp);
+  font-size: 0.83rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.12), 0 2px 8px rgba(0, 0, 0, 0.42);
+  transition: color 0.16s, border-color 0.16s, background 0.16s;
+}
+
+.guide-links-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.guide-links-trigger::after {
+  content: "▾";
+  font-size: 0.72rem;
+  color: var(--brass);
+  transition: transform 0.16s ease;
+}
+
+.guide-links-trigger:hover,
+.guide-links-menu[open] > .guide-links-trigger {
+  color: #f6e1ae;
+  border-color: rgba(226, 196, 136, 0.65);
+  background: linear-gradient(180deg, rgba(36, 33, 28, 0.92) 0%, rgba(18, 17, 15, 0.96) 100%);
+}
+
+.guide-links-menu[open] > .guide-links-trigger::after {
+  transform: rotate(180deg);
+}
+
+.guide-links-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: max-content;
+  min-width: 268px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: linear-gradient(180deg, rgba(18, 21, 27, 0.98) 0%, rgba(10, 12, 17, 0.99) 100%);
+  border: 1px solid rgba(202, 169, 107, 0.45);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 214, 0.12),
+    0 14px 32px rgba(0, 0, 0, 0.74);
+}
+
+.guide-links-panel a {
+  display: block;
+  padding: 8px 11px;
+  border-radius: 2px;
+  color: #e4dccd;
+  text-decoration: none;
+  font-family: var(--font-serif-jp);
+  font-size: 0.83rem;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.guide-links-panel a + a {
+  border-top: 1px solid rgba(202, 169, 107, 0.12);
+}
+
+.guide-links-panel a:hover,
+.guide-links-panel a:focus-visible {
+  background: rgba(202, 169, 107, 0.16);
+  color: #f6e1ae;
+}
+
 @media (min-width: 861px) and (max-width: 1120px) {
   .top-bar {
     display: flex;
     justify-content: space-between;
+    gap: 10px;
   }
 
   .chap-tab {
-    padding: 8px 11px;
-    font-size: 0.84rem;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+  }
+
+  .guide-links-trigger {
+    padding: 5px 10px;
+    font-size: 0.79rem;
   }
 }
 
@@ -448,6 +549,11 @@
     font-size: 1rem;
   }
 
+  .guide-links-trigger {
+    padding: 7px 14px;
+    font-size: 0.92rem;
+  }
+
   .nav-btn {
     min-width: 156px;
     height: 45px;
@@ -500,6 +606,11 @@
   .chap-tab {
     padding: 5px 12px;
     font-size: 0.83rem;
+  }
+
+  .guide-links-trigger {
+    padding: 4px 10px;
+    font-size: 0.78rem;
   }
 
   .nav-btn {

@@ -18,9 +18,9 @@
   /** 表紙（既定状態）のフォールバック SEO メタ情報。 */
   const FALLBACK_DEFAULT_SEO = Object.freeze({
     title:
-      "DreadHunger (Dread Hunger) 日本語ガイド Wiki — DH_Tool_JA | ドレッドハンガー個人サーバー・MOD導入",
+      "DreadHunger (Dread Hunger) 日本語ガイド Wiki — DH_Tool_JA | ドレッドハンガー サ終後の個人サーバー立て方・新サボ・MOD導入",
     description:
-      "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サービス終了後も個人・専用サーバーで遊べる非商用ランチャー「DH_Tool_JA」日本語ガイドWiki。サーバー建て方・導入手順、安全警告対処、EOS再接続修正、独自VC、新呪文5種・クエスト日本語化・F10コンソール・20種以上のMODを解説。",
+      "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（サービス終了後）も個人・専用サーバーで遊べる非商用ランチャー「DH_Tool_JA」日本語ガイドWiki。サーバー立て方・導入手順、警告対処、EOS再接続修正、独自VC（ボイチャ）、新呪文5種（新サボ）・クエスト日本語化・旧広漠・F10・20種以上のDreadHunger Modsを解説。",
   });
 
   /** ページ番号（1〜26）とページ ID の対応表（v2.1.2 全 26 ページ構成）。 */
@@ -70,17 +70,17 @@
     toc: Object.freeze({
       title: "目次・全 26 ページ案内",
       description:
-        "DreadHunger（ドレッドハンガー）向け日本語ランチャー DH_Tool_JA の全 26 ページ目次。導入手順・安全警告対処・プライバシー方針・MOD・新呪文 5 種・F10 コマンドへ直接移動できます。",
+        "DreadHunger（ドレッドハンガー・ドレハン）向け日本語ランチャー DH_Tool_JA の全 26 ページ目次。サ終後のサーバー立て方・安全警告対処・プライバシー方針・MOD・新呪文 5 種（新サボ）・F10 コマンドへ直接移動できます。",
     }),
     quickstart: Object.freeze({
       title: "目的別クイック案内",
       description:
-        "DreadHunger（ドレハン）個人サーバーへの参加方法・ホスト構築・警告対処・収録 MOD 確認まで、目的別に最短ルートで案内します。",
+        "DreadHunger（ドレハン）サ終後の個人サーバー参加方法・サーバー立て方・警告対処・新サボ／収録 MOD 確認まで、目的別に最短ルートで案内します。",
     }),
     usage: Object.freeze({
-      title: "使い方・導入手順（個人サーバー・ランチャー）",
+      title: "使い方・導入手順（サ終後の個人サーバー立て方・ランチャー）",
       description:
-        "DreadHunger（ドレッドハンガー）サービス終了後も Steam 版で個人サーバーを建てて遊ぶ導入手順。クライアントランチャーとサーバーランチャーの使い分けを解説。",
+        "DreadHunger（ドレッドハンガー・ドレハン）サ終後（サービス終了後）も Steam 版で個人サーバーを立てて遊ぶ導入手順。クライアントランチャーとサーバーランチャーの使い分けを解説。",
     }),
     download: Object.freeze({
       title: "ダウンロード手順・Steam フォルダの開き方",
@@ -138,24 +138,24 @@
         "DH_Tool_JA のコード上で発生する全 5 種の通信先（Steam/EOS/ゲーム UDP、GitHub、Cloudflare R2 dh.asashishi.jp、Google Fonts、ローカル 127.0.0.1）を公開。",
     }),
     features: Object.freeze({
-      title: "機能・クライアント設定・連携 MOD 一覧",
+      title: "機能・クライアント設定・DreadHunger Mods・新サボ一覧",
       description:
-        "DreadHunger の EOS 再接続修正・F10 デバッグコンソール・独自 3D 近接ボイスチャット（自有音声）・カスタムスペル新呪文 5 種など DH_Tool_JA の主要機能一覧。",
+        "DreadHunger Mod / DreadHunger Mods の主要機能一覧。EOS 再接続修正・F10 デバッグコンソール・独自 3D 近接ボイスチャット（ボイチャ／自有音声）・カスタムスペル新呪文 5 種（新サボ）を解説。",
     }),
     pak: Object.freeze({
-      title: "クライアント PAK MOD 一覧（新呪文・クエスト日本語化・旧広漠）",
+      title: "クライアント PAK MOD 一覧（新サボ・クエスト日本語化・旧広漠）",
       description:
-        "DH_ClientLauncher.exe「MOD管理」タブから SHA-512 検証付きで導入できるクライアント PAK MOD 3 種（カスタムスペル 5 種・全 14 種クエスト日本語化・旧広漠マップ）。",
+        "DH_ClientLauncher.exe「MOD管理」タブから SHA-512 検証付きで導入できる DreadHunger Mods クライアント PAK 3 種（カスタムスペル新呪文 5 種／新サボ・全 14 種クエスト日本語化・旧広漠マップ Old Expanse）。",
     }),
     spells: Object.freeze({
-      title: "カスタムスペル新呪文 5 種（爆弾ネズミ・船体爆破・テレポート）",
+      title: "カスタムスペル新呪文 5 種・新サボ（爆弾ネズミ・船体爆破・テレポート）",
       description:
-        "DreadHunger カスタムスペル（新呪文 5 種）のうち爆弾ネズミ・船体爆破・テレポートのクールダウン・段階 1〜3 効果・ロビー馬車での装備方法を解説。",
+        "DreadHunger カスタムスペル（新呪文 5 種・新サボ）のうち爆弾ネズミ・船体爆破・テレポートのクールダウン・段階 1〜3 効果・ロビー馬車での装備方法を解説。",
     }),
     "spells-2": Object.freeze({
-      title: "カスタムスペル新呪文 5 種（威嚇・エネルギー譲渡）",
+      title: "カスタムスペル新呪文 5 種・新サボ（威嚇・エネルギー譲渡）",
       description:
-        "DreadHunger カスタムスペル（新呪文 5 種）の威嚇（半径 50m 丸腰状態）・エネルギー譲渡（仲間傀儡へのチャージ譲渡）の段階別効果と前提条件。",
+        "DreadHunger カスタムスペル（新呪文 5 種・新サボ）の威嚇（半径 50m 丸腰状態）・エネルギー譲渡（仲間傀儡へのチャージ譲渡）の段階別効果と前提条件。",
     }),
     "default-js": Object.freeze({
       title: "サーバー自動適用 JS パッチ 5 種（接続保護・食人鬼登攀補強）",
@@ -165,7 +165,7 @@
     practical: Object.freeze({
       title: "実用系サーバー MOD 一覧（01〜07）",
       description:
-        "参加者側の追加導入不要で使える DreadHunger 実用系サーバー MOD（01 役職ランダム〜07 骨の短剣モード・狂人モード・マップ補強・全サボタージュ）。",
+        "参加者側の追加導入不要で使える Dread Hunger Mods 実用系サーバー MOD（01 役職ランダム〜07 骨の短剣モード・狂人モード・マップ補強・全サボタージュ）。",
     }),
     "practical-2": Object.freeze({
       title: "実用系サーバー MOD 一覧（08〜13）",

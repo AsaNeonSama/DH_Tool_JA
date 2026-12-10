@@ -50,6 +50,11 @@
     );
   }
 
+  .guide-links-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   /* モバイルでは常駐 SVG feTurbulence と過大な画面外ブラー影・不要な孤立合成グループを排除して GPU タイル欠損を防止 */
   body::after {
     background-image:
@@ -295,6 +300,10 @@
   .chapter-tabs {
     display: none;
   }
+
+  .guide-links-menu {
+    margin-left: auto;
+  }
 }
 
 @media (max-width: 640px) {
@@ -333,6 +342,20 @@
   .brand-icon {
     width: 24px;
     height: 24px;
+  }
+
+  .guide-links-trigger {
+    padding: 5px 10px;
+    font-size: 0.78rem;
+  }
+
+  .guide-links-panel {
+    min-width: 248px;
+  }
+
+  .guide-links-panel a {
+    padding: 9px 11px;
+    font-size: 0.81rem;
   }
 
   .stage {
