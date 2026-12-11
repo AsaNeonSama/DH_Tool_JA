@@ -1,5 +1,5 @@
 /**
- * @fileoverview DH_Tool_JA ガイド Wiki の静的 SEO 記事ページ（6 種）および sitemap.xml を
+ * @fileoverview DH_Tool_JA ガイド Wiki の静的 SEO 記事ページ（7 種）および sitemap.xml を
  * `wiki/js/catalog.js` を単一情報源（Single Source of Truth）として生成するスクリプト。
  *
  * 実行方法:
@@ -36,17 +36,18 @@ const SITEMAP_PATH = path.join(WIKI_DIR, "sitemap.xml");
 /** サイト共通メタ定数。 */
 const SITE = Object.freeze({
   origin: "https://dh.asashishi.com",
-  name: "DH_Tool_JA — DreadHunger (Dread Hunger) 日本語ガイド Wiki",
+  name: "DH_Tool_JA — Dread Hunger 日本語ガイド Wiki",
   author: "アサネオン",
   verificationToken: "AhDZa8INUye-v-pEtQISnJxjNPaHAxZGRj2kxzgQ2QI",
-  lastModified: "2026-12-10",
+  publishedDate: "2026-04-01",
+  lastModified: "2026-12-11",
   ogImage:
     "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
   ogImageWidth: 1920,
   ogImageHeight: 1080,
-  ogImageAlt: "極海に停泊する DreadHunger（Dread Hunger）の探検艦",
+  ogImageAlt: "極海に停泊する Dread Hunger（ドレッドハンガー）の探検艦",
   fontsHref:
-    "https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,400;1,6..96,600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif:ital,wght@0,600;0,700;1,400&family=Shippori+Mincho:wght@500;600;700&display=swap",
+    "https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,700&family=IBM+Plex+Mono:wght@400;500&display=swap",
 });
 
 /** 外部参照リンク定数（`js/dom.js` と同一）。 */
@@ -64,8 +65,16 @@ const LINKS = Object.freeze({
 /** 簡易インライン記法（**太字** / `コード` / [[キー]]）。 */
 const INLINE_TOKEN_RE = /\*\*([^*]+)\*\*|`([^`]+)`|\[\[([^\]]+)\]\]/g;
 
-/** 静的記事ページ 6 種のナビゲーション定義（ページャー順と一致）。 */
+/** 静的記事ページ 7 種のナビゲーション定義（ページャー順と一致）。 */
 const NAV_PAGES = Object.freeze([
+  Object.freeze({
+    slug: "play",
+    navLabel: "サ終後の遊び方",
+    crumbLabel: "サ終後の遊び方・自鯖比較ガイド",
+    bookHash: "quickstart",
+    priority: "0.95",
+    changefreq: "weekly",
+  }),
   Object.freeze({
     slug: "setup",
     navLabel: "導入・立て方",
@@ -85,7 +94,7 @@ const NAV_PAGES = Object.freeze([
   Object.freeze({
     slug: "mods",
     navLabel: "全MOD・VC",
-    crumbLabel: "DreadHunger Mod / Mods 全一覧・独自VC",
+    crumbLabel: "Dread Hunger MOD 全一覧・独自VC",
     bookHash: "features",
     priority: "0.9",
     changefreq: "weekly",
@@ -186,7 +195,7 @@ const SETUP_HOWTO_STEPS = Object.freeze([
     id: "step-03",
     badge: "STEP 03",
     name: "クライアント・サーバー各 EXE を所定フォルダ直下へ配置",
-    text: "DH_ClientLauncher.exe は Dread Hunger\\ フォルダ直下（DreadHunger.exe と同じ場所）へ、ホスト用の DH_ServerLauncher.exe は Dread Hunger\\WindowsServer\\ 直下（DreadHungerServer.exe と同じ場所）へ配置します。旧コミュニティ版 MOD が残っている場合は公式オリジナル構成へ復元してください。",
+    text: "DH_ClientLauncher.exe は Dread Hunger\\ フォルダ直下（DreadHunger.exe と同じ場所）へ、ホスト用の DH_ServerLauncher.exe は Dread Hunger\\WindowsServer\\ 直下（DreadHungerServer.exe と同じ場所）へ配置します。旧コミュニティ版 MOD が残っている場合は、先に WindowsServer\\DreadHunger\\Binaries\\Win64 フォルダを丸ごと削除してから Steam の整合性確認または公式オリジナル ZIP で復元してください。",
   }),
   Object.freeze({
     id: "step-04",
@@ -204,10 +213,28 @@ const SETUP_HOWTO_STEPS = Object.freeze([
 
 /** ページ別 FAQ データ（可視 <dl> 本文と FAQPage JSON-LD で 100% 同一文言を使用）。 */
 const PAGE_FAQS = Object.freeze({
+  play: Object.freeze([
+    Object.freeze({
+      q: "Dread Hunger（ドレッドハンガー・ドレハン）は公式サーバー終了後（サ終後）でも現在遊べますか？",
+      a: "はい、Steam ライブラリに Windows 64-bit 版の Dread Hunger を所有していれば現在もマルチプレイで遊べます。公式ゲームフォルダ内に同梱されている専用サーバー（WindowsServer）を利用し、DH_Tool_JA のサーバーランチャーとクライアントランチャーで自鯖（個人・ローカルサーバー）を立てて仲間とプレイできます。",
+    }),
+    Object.freeze({
+      q: "今から Steam で Dread Hunger を新規購入できますか？",
+      a: "2023 年 12 月 1 日をもって Steam ストアでの新規販売は終了しており、2024 年 1 月 1 日に公式サーバーも終了しました。すでに Steam ライブラリに購入済みのアカウントであれば、現在もゲームのインストールおよび個人サーバーでのプレイが可能です。",
+    }),
+    Object.freeze({
+      q: "個人サーバー（自鯖）を立てるのにルーターのポート開放は必須ですか？",
+      a: "必須ではありません。ポート開放（既定 UDP 7895 / 7897）の代わりに、Hamachi などの仮想 LAN ツールを使えばホストの仮想 IP（例：25.x.x.x:7895）へ直接接続できます。また独自 3D 近接ボイスチャットを使う場合もゲーム本体と同じ UDP ポートを共有するため追加のポート開放は不要です。",
+    }),
+    Object.freeze({
+      q: "Discord のサーバーボットと個人サーバー（DH_Tool_JA 自鯖）の違いは何ですか？",
+      a: "Discord のサーバーボットはコマンドだけで外部クラウド上に部屋を立てられる手軽さがある一方、DH_Tool_JA を使った自鯖は手元の PC で身内専用サーバーを無料・無制限に運用でき、EOS 再接続バグ修正・同ポート連続開局・独自 3D 近接ボイチャ・クエスト日本語化・旧広漠マップ・新呪文 5 種（新サボ）・20 種以上のサーバー MOD・アプリ内管理コンソールを日本語 GUI から一括操作できる点が大きな特徴です。",
+    }),
+  ]),
   setup: Object.freeze([
     Object.freeze({
       q: "DreadHunger（ドレッドハンガー・ドレハン）はサ終後（公式サービス終了後）でも遊べますか？個人サーバーの立て方は？",
-      a: "はい、Windows 64-bit Steam 版の Dread Hunger をお持ちであれば、DH_Tool_JA を使って仲間と個人用専用サーバーで遊べます。参加者は DH_ClientLauncher.exe を Dread Hunger\\ 直下に配置して Steam 起動状態で「ゲーム起動」を押し、ホストは DH_ServerLauncher.exe を Dread Hunger\\WindowsServer\\ 直下に配置してマップ・ルール・MOD を選んで起動します（既定 UDP ポート 7895 / 7897、Hamachi やローカル IP で接続可能）。",
+      a: "はい、Windows 64-bit Steam 版の Dread Hunger をお持ちであれば、DH_Tool_JA を使って仲間と個人用専用サーバー（自鯖）で遊べます。参加者は DH_ClientLauncher.exe を Dread Hunger\\ 直下に配置して Steam 起動状態で「ゲーム起動」を押し、ホストは DH_ServerLauncher.exe を Dread Hunger\\WindowsServer\\ 直下に配置してマップ・ルール・MOD を選んで起動します（既定 UDP ポート 7895 / 7897、Hamachi やローカル IP で接続可能）。",
     }),
     Object.freeze({
       q: "Steam が起動していないと出た場合はどうすればいいですか？",
@@ -215,7 +242,7 @@ const PAGE_FAQS = Object.freeze({
     }),
     Object.freeze({
       q: "DreadHungerServer-Win64-Shipping.pdb は必要ですか？旧コミュニティ版 MOD が残っている場合は？",
-      a: "DreadHungerServer-Win64-Shipping.pdb は、あってもなくても問題なく動作します。Steam の整合性確認で戻る 4 ファイル構成、簡易 ZIP の 3 ファイル構成のどちらも正常に起動できます。なお WindowsServer\\DreadHunger\\Binaries\\Win64\\ に旧コミュニティ版の Patches・frida.dll・frida.config・patched.exe が残っていると競合してクラッシュするため、公式オリジナル構成へ復元してから起動してください。",
+      a: "DreadHungerServer-Win64-Shipping.pdb は、あってもなくても問題なく動作します。Steam の整合性確認で戻る 4 ファイル構成、簡易 ZIP の 3 ファイル構成のどちらも正常に起動できます。なお WindowsServer\\DreadHunger\\Binaries\\Win64\\ に旧コミュニティ版の Patches・frida.dll・frida.config・patched.exe が残っていると競合してクラッシュします。Steam の整合性確認だけでは残った旧 MOD ファイルは消えないため、必ず先に WindowsServer\\DreadHunger\\Binaries\\Win64 フォルダを丸ごと削除してから復元してください。",
     }),
     Object.freeze({
       q: "2 試合目のポート番号が変わったのはなぜですか？",
@@ -553,7 +580,7 @@ function createArticleGraphNodes(page) {
         {
           "@type": "ListItem",
           position: 1,
-          name: "DH_Tool_JA — DreadHunger 日本語ガイド Wiki",
+          name: "DH_Tool_JA — Dread Hunger 日本語ガイド Wiki",
           item: `${SITE.origin}/`,
         },
         {
@@ -575,6 +602,7 @@ function createArticleGraphNodes(page) {
       mainEntity: { "@id": articleId },
       breadcrumb: { "@id": breadcrumbId },
       inLanguage: "ja",
+      datePublished: SITE.publishedDate,
       dateModified: SITE.lastModified,
       primaryImageOfPage: {
         "@type": "ImageObject",
@@ -591,8 +619,16 @@ function createArticleGraphNodes(page) {
       headline: page.headline,
       alternativeHeadline: page.altHeadline,
       inLanguage: "ja",
+      datePublished: SITE.publishedDate,
       dateModified: SITE.lastModified,
+      image: {
+        "@type": "ImageObject",
+        url: SITE.ogImage,
+        width: SITE.ogImageWidth,
+        height: SITE.ogImageHeight,
+      },
       author: { "@id": `${SITE.origin}/#author` },
+      publisher: { "@id": `${SITE.origin}/#author` },
       about: { "@id": `${SITE.origin}/#videogame` },
       keywords: page.keywords,
       description: page.description,
@@ -710,6 +746,8 @@ function renderFullHtml(page, catalog) {
   <meta property="og:image:height" content="${SITE.ogImageHeight}">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:alt" content="${escapeHtml(SITE.ogImageAlt)}">
+  <meta property="article:published_time" content="${SITE.publishedDate}T00:00:00+09:00">
+  <meta property="article:modified_time" content="${SITE.lastModified}T00:00:00+09:00">
 
   <!-- X (Twitter) Card -->
   <meta name="twitter:card" content="summary_large_image">
@@ -808,16 +846,180 @@ ${jsonLd}
 }
 
 // ============================================================================
-// 3. 6 ページの個別コンテンツビルダー
+// 3. 7 ページの個別コンテンツビルダー
 // ============================================================================
 
 /**
- * 1. `wiki/static/setup/index.html`（個人サーバー立て方・導入手順・旧 MOD 復元）を構築する。
+ * 1. `wiki/static/play/index.html`（サ終後の遊び方・自鯖比較・マップ／役職／呪文ガイド）を構築する。
+ * @param {Record<string, any>} catalog カタログデータ
+ * @returns {object} ページ定義
+ */
+function buildPlayPage(catalog) {
+  const nav = NAV_PAGES[0];
+  const version = catalog.meta.version;
+  const faqs = PAGE_FAQS.play;
+  const totalServerMods =
+    catalog.linkedServerMods.length +
+    catalog.defaultPatches.length +
+    catalog.practicalMods.length +
+    catalog.funMods.length;
+
+  const toc = renderInPageToc([
+    { id: "after-shutdown", label: "2024 年公式サ終後の現状と遊べる条件" },
+    { id: "compare-methods", label: "サ終後に遊ぶ 3 つの方法の比較" },
+    { id: "game-basics", label: "マップ・役職・呪文（新サボ）対応表" },
+    { id: "route-guide", label: "目的別ガイドへの最短ルート" },
+    { id: "faq", label: "よくある質問 (FAQ)" },
+  ]);
+
+  const compareRows = [
+    [
+      "**DH_Tool_JA＋個人サーバー（自鯖）**",
+      "無料・日本語 GUI で起動＆設定",
+      "EOS 再接続バグ修正・同ポート連続開局・乱入防止・独自 3D ボイチャ・新呪文 5 種（新サボ）・クエスト日本語化・旧広漠・20 種以上の MOD・アプリ内管理コンソール対応。ポート開放または Hamachi で身内プレイ可能。",
+    ],
+    [
+      "**Discord サーバーボット**",
+      "Discord コマンドでクラウド部屋生成",
+      "自宅 PC でサーバーを動かさず IP を発行できる手軽さがある一方、細かな日本語 GUI 管理・クライアント側の EOS 再接続修正・独自 3D ボイチャ・クエスト日本語化等は別途必要。",
+    ],
+    [
+      "**公式同梱 WindowsServer をそのまま起動**",
+      "追加ツール不要（コマンド操作）",
+      "バニラ（原版）構成でローカルサーバーを動かせるが、切断後の再接続不能バグ・同ポート連続開局不可・途中乱入・空室 10 秒終了などの不具合や MOD 管理を自力で対処する必要がある。",
+    ],
+  ];
+  const compareRowsHtml = compareRows
+    .map(
+      ([method, ease, detail]) =>
+        `<tr><td>${richHtml(method)}</td><td>${escapeHtml(ease)}</td><td>${richHtml(detail)}</td></tr>`,
+    )
+    .join("\n        ");
+
+  const elementRows = [
+    [
+      "**マップ 3 種**",
+      "広漠の地（Expanse）／ 進入路（Approach）／ 山頂（Summit）",
+      "旧広漠マップ復元 PAK（`Old_Expanse_p.pak`）、マップ補強（山頂・広漠）、観光モード（山頂・広漠）に対応。",
+    ],
+    [
+      "**陣営・役職（8 役職）**",
+      "探検家（クルー：船長・牧師・料理人・医師・技師・猟師・海兵・航海士）vs 闇の傀儡（スラール／裏切り者）",
+      "役職ランダム、狂人モード、ミステリーモード（傀儡 0 人＋AI 悪霊）、全員バックパック等のサーバー MOD で試合展開を拡張可能。",
+    ],
+    [
+      "**トーテム呪文（サボタージュ）**",
+      "原版 5 種（幽霊歩き・ホワイトアウト・人食い人種・ドッペルゲンガー・沈黙）＋ 新呪文 5 種（新サボ）",
+      "新サボ（爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）、開幕沈黙、全サボタージュ、スペルチャージ無限などに対応。",
+    ],
+    [
+      "**クエスト・通信・VC**",
+      "英語のままだった全 14 種クエスト・EOS 接続・近接ボイスチャット",
+      "全 14 種クエスト日本語化 PAK、EOS 再接続修正、同 UDP ポート共有の独自 3D 近接ボイチャ、F10 `open` 全員移動を搭載。",
+    ],
+  ];
+  const elementRowsHtml = elementRows
+    .map(
+      ([cat, vanilla, dhTool]) =>
+        `<tr><td>${richHtml(cat)}</td><td>${escapeHtml(vanilla)}</td><td>${richHtml(dhTool)}</td></tr>`,
+    )
+    .join("\n        ");
+
+  const bodyHtml = [
+    toc,
+    `<section id="after-shutdown" class="art-section">`,
+    `  <h2 class="art-h2">2024 年の公式サーバー終了（サ終）後も現在遊べる理由</h2>`,
+    `  <p>極地サバイバル人狼ゲーム <strong>Dread Hunger（ドレッドハンガー / ドレハン）</strong>は、2023 年 12 月 1 日に Steam での新規販売が停止され、<strong>2024 年 1 月 1 日をもって公式サーバーが終了（サ終）</strong>しました。</p>`,
+    `  <p>しかし、開発元より専用サーバープログラム（<code>WindowsServer</code> / <code>LinuxServer</code>）が Steam のゲームフォルダ内に同梱公開されているため、<strong>すでに Steam ライブラリに Dread Hunger（Windows 64-bit 版）を所有しているプレイヤーであれば、個人サーバー（自鯖・ローカルサーバー）を立てて現在も仲間とマルチプレイが可能</strong>です。</p>`,
+    `  <div class="art-callout is-ok">`,
+    `    <span class="art-callout-title">DH_Tool_JA（無料・非商用・ソース公開）でできること</span>`,
+    `    <p><strong>DH_Tool_JA</strong> は、サ終後の自鯖運用でつまずきやすい「起動・ポート切替・切断後の再接続不能（EOS バグ）・部外者の乱入・旧コミュニティ MOD との競合」をまとめて解決し、さらに<strong>新呪文 5 種（新サボ）・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse）・全 ${totalServerMods} 種のサーバー MOD・独自 3D 近接ボイチャ</strong>を日本語画面からワンクリックで扱えるランチャーです。</p>`,
+    `  </div>`,
+    `</section>`,
+
+    `<section id="compare-methods" class="art-section">`,
+    `  <h2 class="art-h2">サ終後に Dread Hunger を遊ぶ 3 つの方法の比較</h2>`,
+    `  <p>現在、日本のドレハンプレイヤーがマルチプレイを行う方法は大きく 3 パターンに分かれます。身内での定期開催や日本語環境・MOD 導入を重視する場合は <strong>DH_Tool_JA を使った自鯖（個人サーバー）</strong>が最も扱いやすい構成です。</p>`,
+    `  <div class="art-table-wrap">`,
+    `    <table class="art-table">`,
+    `      <thead><tr><th>プレイ方式</th><th>特徴</th><th>できること・注意点</th></tr></thead>`,
+    `      <tbody>`,
+    `        ${compareRowsHtml}`,
+    `      </tbody>`,
+    `    </table>`,
+    `  </div>`,
+    `  <p>具体的なサーバー立て方とクライアント導入手順（画像 6 枚付き）は <a href="../setup/">個人サーバー立て方・自鯖導入手順ページ</a> で 5 ステップに分けて解説しています。</p>`,
+    `</section>`,
+
+    `<section id="game-basics" class="art-section">`,
+    `  <h2 class="art-h2">マップ・役職・サボタージュ（呪文）と DH_Tool_JA 対応早見表</h2>`,
+    `  <p>Dread Hunger（極地サバイバル人狼）は、8 人の探検家（クルー）が船で脱出を目指す中で、2 人の闇の傀儡（スラール／裏切り者）がトーテム呪文（サボタージュ）や妨害で進行を阻むマルチプレイゲームです。DH_Tool_JA では原版の各要素を壊さずに拡張できます。</p>`,
+    `  <div class="art-table-wrap">`,
+    `    <table class="art-table">`,
+    `      <thead><tr><th>ゲーム要素</th><th>原版（バニラ）構成</th><th>DH_Tool_JA の対応・拡張機能</th></tr></thead>`,
+    `      <tbody>`,
+    `        ${elementRowsHtml}`,
+    `      </tbody>`,
+    `    </table>`,
+    `  </div>`,
+    `  <p>新呪文 5 種（新サボ）やクエスト日本語化・旧広漠 PAK の詳細は <a href="../spells/">新サボ＆クライアント PAK MOD ガイド</a>、全 ${totalServerMods} 種のサーバー MOD と独自 3D ボイチャは <a href="../mods/">Dread Hunger MOD 全一覧ページ</a> をご覧ください。</p>`,
+    `</section>`,
+
+    `<section id="route-guide" class="art-section">`,
+    `  <h2 class="art-h2">目的別ガイドへの最短ルート</h2>`,
+    `  <div class="art-grid-2">`,
+    `    <div class="art-box">`,
+    `      <span class="art-box-label">これから始める方</span>`,
+    `      <h3>導入・自鯖の立て方</h3>`,
+    `      <ul>`,
+    `        <li><a href="../setup/">個人サーバー立て方・導入手順（画像 6 枚）</a></li>`,
+    `        <li><a href="../security/">Edge・Windows SmartScreen 警告の対処手順</a></li>`,
+    `        <li><a href="../privacy/">個人情報方針・全 5 種の通信先一覧・ライセンス</a></li>`,
+    `      </ul>`,
+    `    </div>`,
+    `    <div class="art-box">`,
+    `      <span class="art-box-label">MOD・上級操作を探す方</span>`,
+    `      <h3>新サボ・MOD・F10 コマンド</h3>`,
+    `      <ul>`,
+    `        <li><a href="../spells/">カスタムスペル新呪文 5 種（新サボ）＆PAK MOD</a></li>`,
+    `        <li><a href="../mods/">サーバー MOD 全一覧・EOS 再接続修正・独自ボイチャ</a></li>`,
+    `        <li><a href="../console/">F10 デバッグコンソール早見表・open 全員移動</a></li>`,
+    `      </ul>`,
+    `    </div>`,
+    `  </div>`,
+    `</section>`,
+
+    `<section id="faq" class="art-section">`,
+    `  <h2 class="art-h2">サ終後の遊び方・自鯖に関するよくある質問（FAQ）</h2>`,
+    renderFaqList(faqs),
+    `</section>`,
+  ].join("\n");
+
+  return {
+    slug: nav.slug,
+    nav,
+    title: "Dread Hunger サ終後の遊び方・自鯖とDiscord Bot比較｜DH_Tool_JA Wiki",
+    description:
+      "ドレッドハンガー（DreadHunger・ドレハン）2024年公式サーバー終了後も現在遊ぶ方法を解説。Steam所有済みアカウントでの個人サーバー（自鯖）構築とDiscordボットの違い、広漠の地・進入路・山頂や傀儡の新サボ・日本語化MOD対応をまとめました。",
+    keywords:
+      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,サ終,サ終後,サービス終了後,公式サーバー終了,2024年1月1日,今から遊ぶ方法,現在,遊び方,自鯖,個人サーバー,ローカルサーバー,Discord Bot,サーバーボット,サバイバル人狼,広漠の地,進入路,山頂,傀儡,スラール,サボタージュ,新サボ,MOD,DH_Tool_JA",
+    kicker: `Overview — Playing After Official Shutdown (${version})`,
+    headline: "Dread Hunger サ終後の遊び方・自鯖比較・マップ／傀儡ガイド",
+    altHeadline: `2024 年公式サーバー終了後も Steam 版で遊べる個人サーバー（自鯖）と DH_Tool_JA ${version} 全体ガイド`,
+    lead: "2024 年 1 月 1 日の公式サーバー終了（サ終）後も、所有済みの Steam 版 **Dread Hunger（ドレッドハンガー・ドレハン）**は個人サーバー（自鯖）で仲間と遊べます。現在の遊び方の比較と、DH_Tool_JA で拡張できるマップ・役職・新サボ・MOD の全体像をまとめました。",
+    bodyHtml,
+    extraJsonLd: [createFaqJsonLd(nav.slug, faqs)],
+    sitemapImages: [],
+  };
+}
+
+/**
+ * 2. `wiki/static/setup/index.html`（個人サーバー立て方・導入手順・旧 MOD 復元）を構築する。
  * @param {Record<string, any>} catalog カタログデータ
  * @returns {object} ページ定義
  */
 function buildSetupPage(catalog) {
-  const nav = NAV_PAGES[0];
+  const nav = NAV_PAGES[1];
   const version = catalog.meta.version;
   const canonicalUrl = staticPageUrl(nav.slug);
   const faqs = PAGE_FAQS.setup;
@@ -960,17 +1162,17 @@ function buildSetupPage(catalog) {
     `  </div>`,
 
     `  <h3 class="art-h3">公式オリジナルへ戻す 2 つの方法</h3>`,
-    `  <p>${richHtml("念のため `WindowsServer\\DreadHunger\\Binaries\\Win64\\` の中身を別フォルダへバックアップしてから削除し、次のどちらかで復元します（`.pdb` の有無は問いません）。")}</p>`,
+    `  <p>${richHtml("念のため既存の `Win64` フォルダを別場所へバックアップしたうえで、次のどちらかで復元します（`.pdb` の有無は問いません）。")}</p>`,
     `  <div class="art-grid-2">`,
     `    <div class="art-box">`,
     `      <span class="art-box-label">方法 A（おすすめ・確実）</span>`,
     `      <h3>Steam の整合性チェックで復元</h3>`,
-    `      <p>${richHtml("Steam で Dread Hunger を右クリック →「プロパティ」→「インストール済みファイル」→ **「ゲームファイルの整合性を確認」** を実行します（`.pdb` を含む 4 ファイルが戻ります）。")}</p>`,
+    `      <p>${richHtml("**前提：先に `WindowsServer\\DreadHunger\\Binaries\\Win64` フォルダを丸ごと削除してください**（残った旧 MOD ファイルは整合性チェックでは消えません）。その後、Steam で Dread Hunger を右クリック →「プロパティ」→「インストール済みファイル」→ **「ゲームファイルの整合性を確認」** を実行します（`.pdb` を含む 4 ファイルが戻ります）。")}</p>`,
     `    </div>`,
     `    <div class="art-box">`,
     `      <span class="art-box-label">方法 B（かんたん・約 37.3 MB）</span>`,
     `      <h3>簡易ダウンロード ZIP を使う</h3>`,
-    `      <p>${extLinkHtml(LINKS.vanillaZip, "公式オリジナルサーバーファイル（Google Drive）")} ${richHtml("を解凍し、中の 3 ファイル（`.pdb` なし・そのまま動作可）を入れます。下のような画面が出たら青い **「エラーを無視してダウンロード」** を押してください。")}</p>`,
+    `      <p>${richHtml("`Win64` フォルダ内を空にしてから")} ${extLinkHtml(LINKS.vanillaZip, "公式オリジナルサーバーファイル（Google Drive）")} ${richHtml("を解凍し、中の 3 ファイル（`.pdb` なし・そのまま動作可）を入れます。下のような画面が出たら青い **「エラーを無視してダウンロード」** を押してください。")}</p>`,
     `    </div>`,
     `  </div>`,
     renderPlate({
@@ -1017,15 +1219,15 @@ function buildSetupPage(catalog) {
   return {
     slug: nav.slug,
     nav,
-    title: "DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順 | DH_Tool_JA 日本語ガイド Wiki",
+    title: "Dread Hunger サ終後の個人サーバー立て方・自鯖導入手順｜DH_Tool_JA Wiki",
     description:
-      "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（公式サービス終了後）も Steam 版で個人・専用サーバーを立てて遊ぶ導入手順ガイド。DH_ClientLauncher.exe / DH_ServerLauncher.exe の配置、旧コミュニティ MOD（DreadHunger Mods）復元、Hamachi・F10 接続方法、よくある質問を画像 6 枚付きで解説。",
+      "ドレッドハンガー（DreadHunger・ドレハン）公式サーバー終了後もSteam版で遊べる個人・ローカルサーバー（自鯖）の立て方と無料ランチャー導入ガイド。配置・旧MOD復元（Win64削除→Steam整合性チェック）・Hamachi/F10 IP接続を画像6枚付きで解説。",
     keywords:
-      "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,サ終,サ終後,サービス終了後,個人サーバー,専用サーバー,サーバー 立て方,サーバー 建て方,導入手順,遊び方,MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mod,Dread Hunger Mods,旧MOD復元,Hamachi,F10",
+      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,サ終,サ終後,サービス終了後,個人サーバー,自鯖,ローカルサーバー,専用サーバー,サーバー立て方,サーバー建て方,導入手順,遊び方,MOD,Mods,DreadHunger Mods,旧MOD復元,WindowsServer,Win64,整合性チェック,Hamachi,F10,IP接続",
     kicker: `Chapter I — Voyage & Server Setup (${version})`,
-    headline: "DreadHunger サ終後の個人サーバー立て方・ランチャー導入手順",
+    headline: "Dread Hunger サ終後の個人サーバー立て方・自鯖導入手順",
     altHeadline: `DH_Tool_JA ${version} クライアント・サーバー配置、旧 MOD 復元、接続・アップデート完全ガイド`,
-    lead: "公式サーバー終了（サ終）後も Steam 版 DreadHunger（Dread Hunger）を仲間と遊べる非商用ランチャー **DH_Tool_JA** の導入ガイドです。ZIP 解凍なしでクライアント・専用サーバーの配置から DreadHunger Mods（PAK・サーバー MOD）導入、接続まで 5 ステップで解説します。",
+    lead: "公式サーバー終了（サ終）後も Steam 版 Dread Hunger（ドレッドハンガー・ドレハン）を仲間と遊べる無料ランチャー **DH_Tool_JA** の導入ガイドです（自鯖と他方式の比較はサ終後の遊び方ガイドも参照）。ZIP 解凍なしで配置から MOD 導入・IP 接続まで 5 ステップで解説します。",
     bodyHtml,
     extraJsonLd: [howToJsonLd, createFaqJsonLd(nav.slug, faqs)],
     sitemapImages: [
@@ -1040,12 +1242,12 @@ function buildSetupPage(catalog) {
 }
 
 /**
- * 2. `wiki/static/spells/index.html`（カスタムスペル新呪文 5 種＆クライアント PAK MOD）を構築する。
+ * 3. `wiki/static/spells/index.html`（カスタムスペル新呪文 5 種＆クライアント PAK MOD）を構築する。
  * @param {Record<string, any>} catalog カタログデータ
  * @returns {object} ページ定義
  */
 function buildSpellsPage(catalog) {
-  const nav = NAV_PAGES[1];
+  const nav = NAV_PAGES[2];
   const version = catalog.meta.version;
   const pakMods = catalog.pakMods;
   const customSpells = catalog.customSpells;
@@ -1141,15 +1343,15 @@ function buildSpellsPage(catalog) {
   return {
     slug: nav.slug,
     nav,
-    title: "DreadHunger カスタムスペル新呪文 5 種（新サボ）＆クライアント PAK MOD ガイド | DH_Tool_JA Wiki",
+    title: "Dread Hunger 新サボ（新呪文5種）・旧広漠・日本語化PAK｜DH_Tool_JA",
     description:
-      "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）のカスタムスペル新呪文 5 種（新サボ：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）とクライアント PAK MOD（DreadHunger Mods：クエスト日本語化・旧広漠マップ Old Expanse）の効果・段階 1〜3・導入手順を解説。",
+      "ドレッドハンガー（DreadHunger・ドレハン）傀儡向け新サボ（カスタムスペル新呪文5種：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）と全14種クエスト日本語化・旧広漠マップ（Old Expanse）PAK MODの効果とワンクリック導入手順を解説。",
     keywords:
-      "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,カスタムスペル,新呪文,新サボ,サボタージュ,爆弾ネズミ,船体爆破,テレポート,威嚇,エネルギー譲渡,クエスト日本語化,旧広漠,Old Expanse,OldSky,PAK MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mod,Dread Hunger Mods",
+      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,カスタムスペル,新呪文,新サボ,新スペル,サボタージュ,トーテム呪文,傀儡,スラール,爆弾ネズミ,船体爆破,テレポート,威嚇,エネルギー譲渡,クエスト日本語化,旧広漠,Old Expanse,OldSky,PAK MOD,Mods,DreadHunger Mods",
     kicker: `Chapter IV — Grimoire & Client PAKs (${version})`,
     headline: `カスタムスペル新呪文 ${customSpells.length} 種（新サボ）＆クライアント PAK MOD 完全ガイド`,
     altHeadline: `DH_Tool_JA ${version} 新呪文 ${customSpells.length} 種・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse + OldSky）解説`,
-    lead: "DreadHunger（ドレハン）向けクライアント PAK MOD（DreadHunger Mods）3 種と、ロビーの馬車から装備できる **カスタムスペル新呪文 5 種（新サボ）** のクールダウン・段階別効果・導入手順をまとめました。",
+    lead: "Dread Hunger（ドレハン）向けクライアント PAK MOD 3 種と、ロビーの馬車から装備できる **カスタムスペル新呪文 5 種（新サボ）** のクールダウン・段階別効果・導入手順をまとめました。",
     bodyHtml,
     extraJsonLd: [createFaqJsonLd(nav.slug, faqs)],
     sitemapImages: [],
@@ -1157,12 +1359,12 @@ function buildSpellsPage(catalog) {
 }
 
 /**
- * 3. `wiki/static/mods/index.html`（サーバー MOD 全一覧・EOS 再接続修正・独自 3D ボイチャ・管理機能）を構築する。
+ * 4. `wiki/static/mods/index.html`（サーバー MOD 全一覧・EOS 再接続修正・独自 3D ボイチャ・管理機能）を構築する。
  * @param {Record<string, any>} catalog カタログデータ
  * @returns {object} ページ定義
  */
 function buildModsPage(catalog) {
-  const nav = NAV_PAGES[2];
+  const nav = NAV_PAGES[3];
   const version = catalog.meta.version;
   const canonicalUrl = staticPageUrl(nav.slug);
   const clientOptions = catalog.clientOptions;
@@ -1368,14 +1570,14 @@ function buildModsPage(catalog) {
   return {
     slug: nav.slug,
     nav,
-    title: "DreadHunger Mod / Mods 全一覧（サーバー MOD・EOS 再接続修正・独自 3D ボイチャ）| DH_Tool_JA Wiki",
-    description: `DreadHunger Mod / DreadHunger Mods（Dread Hunger Mods）の完全カタログ。DH_Tool_JA ${version} 収録のサーバー MOD 全 ${totalServerMods} 種（連携 ${linked.length}・自動適用 ${defaults.length}・実用系 ${practical.length}・バラエティ ${fun.length}）、EOS 再接続バグ修正、独自 3D 近接ボイスチャット（ボイチャ）、管理コンソール＆交互ポート 7895/7897 を解説。`,
+    title: "Dread Hunger MOD一覧（サーバーMOD・EOS再接続修正・独自VC）｜DH_Tool_JA",
+    description: `DreadHunger Mods（ドレハンMOD）完全一覧。狂人モード・骨の短剣・全サボタージュ・観光モード等サーバーMOD全${totalServerMods}種、切断後のEOS再接続バグ修正、ポート開放不要の独自3D近接ボイチャ（VC）、試合ルール設定と管理コンソールを網羅。`,
     keywords:
-      "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mod,Dread Hunger Mods,サーバーMOD,EOS修復,再接続修正,独自VC,ボイチャ,ボイスチャット,狂人モード,骨の短剣,全サボタージュ,観光モード,交互ポート,7895,7897",
-    kicker: `Chapter IV — DreadHunger Mods & Server Arsenal (${version})`,
-    headline: "DreadHunger Mod / Mods 全一覧・EOS 再接続修正・独自 3D ボイチャ・サーバー管理",
+      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,MOD,Mods,DreadHunger Mod,DreadHunger Mods,Dread Hunger Mods,サーバーMOD,EOS修復,再接続修正,独自VC,ボイチャ,ボイスチャット,ポート開放不要,狂人モード,骨の短剣,全サボタージュ,観光モード,交互ポート,7895,7897",
+    kicker: `Chapter IV — Dread Hunger Mods & Server Arsenal (${version})`,
+    headline: "Dread Hunger MOD 全一覧・EOS 再接続修正・独自 3D ボイチャ・サーバー管理",
     altHeadline: `DH_Tool_JA ${version} サーバー MOD 全 ${totalServerMods} 種（連携 ${linked.length}・自動適用 ${defaults.length}・実用 ${practical.length}・バラエティ ${fun.length}）と管理機能`,
-    lead: `**DreadHunger Mod / DreadHunger Mods（Dread Hunger Mods）** をワンクリックで扱える DH_Tool_JA ${version} の全機能カタログです。サーバー MOD 全 ${totalServerMods} 種（連携 ${linked.length}・自動適用 ${defaults.length}・実用系 ${practical.length}・バラエティ ${fun.length}）、EOS 再接続修正、独自 3D 近接ボイスチャット（ボイチャ）、試合ルール調整と交互ポート 7895/7897 の仕様を網羅しています。`,
+    lead: `**Dread Hunger MOD（DreadHunger Mods）** をワンクリックで扱える DH_Tool_JA ${version} の全機能カタログです。サーバー MOD 全 ${totalServerMods} 種（連携 ${linked.length}・自動適用 ${defaults.length}・実用系 ${practical.length}・バラエティ ${fun.length}）、EOS 再接続修正、独自 3D 近接ボイスチャット（ボイチャ）、試合ルール調整と交互ポート 7895/7897 の仕様を網羅しています。`,
     bodyHtml,
     extraJsonLd: [softwareJsonLd],
     sitemapImages: [],
@@ -1383,12 +1585,12 @@ function buildModsPage(catalog) {
 }
 
 /**
- * 4. `wiki/static/console/index.html`（F10 デバッグコンソール＆管理コンソール）を構築する。
+ * 5. `wiki/static/console/index.html`（F10 デバッグコンソール＆管理コンソール）を構築する。
  * @param {Record<string, any>} catalog カタログデータ
  * @returns {object} ページ定義
  */
 function buildConsolePage(catalog) {
-  const nav = NAV_PAGES[3];
+  const nav = NAV_PAGES[4];
   const version = catalog.meta.version;
   const commands = catalog.consoleCommands;
   const commandsUrl = catalog.meta.commandsDocUrl;
@@ -1457,15 +1659,15 @@ function buildConsolePage(catalog) {
   return {
     slug: nav.slug,
     nav,
-    title: "DreadHunger F10 デバッグコンソールコマンド早見表・ロビー全員移動 open 解説 | DH_Tool_JA Wiki",
+    title: "Dread Hunger F10コンソールコマンド早見表・open全員接続｜DH_Tool_JA",
     description:
-      "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）で F10 / ~ キーから使えるデバッグコンソールコマンド早見表。ロビーホストの open IP:ポート による全員同時移動、Summon 召喚、reconnect、ToggleDebugCamera、Slomo、God、サーバー管理コンソール操作を解説。",
+      "ドレッドハンガー（DreadHunger・ドレハン）でF10 / ~キーから使えるUEデバッグコンソールコマンド一覧。ロビーホストのopen IP:ポート全員同時移動、Summon召喚、reconnect、ToggleDebugCamera、Slomo、Godとサーバー管理コンソールを解説。",
     keywords:
-      "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,F10,F10コンソール,デバッグコンソール,コンソールコマンド,open,travel,Summon,ToggleDebugCamera,Slomo,God,reconnect,管理コンソール",
+      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,F10,F10コンソール,デバッグコンソール,コンソールコマンド,open,travel,IP接続,Summon,ToggleDebugCamera,Slomo,God,reconnect,管理コンソール",
     kicker: `Chapter IV — Console & Host Controls (${version})`,
     headline: "F10 デバッグコンソールコマンド早見表・ロビー全員移動＆サーバー管理操作",
     altHeadline: `DH_Tool_JA ${version} open IP:ポート 全員同時移動・主要コマンド一覧・アプリ内蔵管理コンソールガイド`,
-    lead: "DreadHunger（ドレハン）で [[F10]] / [[~]] から使えるデバッグコンソールコマンドの早見表と、ロビーホストによる `open IP:ポート` 全員同時移動、サーバーランチャー内蔵の管理コンソール機能を解説します。",
+    lead: "Dread Hunger（ドレハン）で [[F10]] / [[~]] から使えるデバッグコンソールコマンドの早見表と、ロビーホストによる `open IP:ポート` 全員同時移動、サーバーランチャー内蔵の管理コンソール機能を解説します。",
     bodyHtml,
     extraJsonLd: [createFaqJsonLd(nav.slug, faqs)],
     sitemapImages: [],
@@ -1473,12 +1675,12 @@ function buildConsolePage(catalog) {
 }
 
 /**
- * 5. `wiki/static/security/index.html`（Edge・SmartScreen・Chrome 安全警告の理由と対処手順）を構築する。
+ * 6. `wiki/static/security/index.html`（Edge・SmartScreen・Chrome 安全警告の理由と対処手順）を構築する。
  * @param {Record<string, any>} catalog カタログデータ
  * @returns {object} ページ定義
  */
 function buildSecurityPage(catalog) {
-  const nav = NAV_PAGES[4];
+  const nav = NAV_PAGES[5];
   const version = catalog.meta.version;
   const faqs = PAGE_FAQS.security;
 
@@ -1573,11 +1775,11 @@ function buildSecurityPage(catalog) {
   return {
     slug: nav.slug,
     nav,
-    title: "DreadHunger ランチャー安全警告（Edge / SmartScreen / Chrome）の理由と対処手順 | DH_Tool_JA Wiki",
+    title: "DH_Tool_JA 安全警告（Edge・SmartScreen）の理由と対処手順｜Dread Hunger",
     description:
-      "DH_Tool_JA のダウンロード時・初回起動時に Microsoft Edge・Windows SmartScreen・Google Chrome・ウイルス対策ソフトで「安全ではない」と警告が出る理由（企業電子署名なし・メモリ読込方式）と保存・実行手順をスクリーンショット 2 枚付きで解説。",
+      "Dread Hunger向けランチャーDH_Tool_JAのダウンロード・初回起動時にEdge・Windows SmartScreen・Chrome・Defenderで警告が出る理由（個人制作・電子署名なし）と、安全な保存・実行手順を画像2枚付きでわかりやすく解説します。",
     keywords:
-      "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,安全警告,SmartScreen,Windows Defender,Edge,保存できない,保持する,Chrome,誤検知,ウイルス対策,電子署名",
+      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,安全警告,SmartScreen,Windows Defender,Edge,保存できない,保持する,Chrome,誤検知,ウイルス対策,電子署名",
     kicker: `Chapter II — Security & Browser Warnings (${version})`,
     headline: "安全警告（Edge / Windows SmartScreen / Chrome）の理由と対処手順",
     altHeadline: `DH_Tool_JA ${version} 警告が出る理由・安全性確認チェック・Edge 2 ステップ保存手順`,
@@ -1589,12 +1791,12 @@ function buildSecurityPage(catalog) {
 }
 
 /**
- * 6. `wiki/static/privacy/index.html`（個人情報方針・ローカルファイル・全 5 種の通信先・奥付）を構築する。
+ * 7. `wiki/static/privacy/index.html`（個人情報方針・ローカルファイル・全 5 種の通信先・奥付）を構築する。
  * @param {Record<string, any>} catalog カタログデータ
  * @returns {object} ページ定義
  */
 function buildPrivacyPage(catalog) {
-  const nav = NAV_PAGES[5];
+  const nav = NAV_PAGES[6];
   const version = catalog.meta.version;
 
   const toc = renderInPageToc([
@@ -1711,10 +1913,10 @@ function buildPrivacyPage(catalog) {
   return {
     slug: nav.slug,
     nav,
-    title: "DH_Tool_JA 個人情報方針・全 5 種の通信先一覧・奥付と非商用ライセンス | DreadHunger Wiki",
-    description: `DreadHunger 向けランチャー DH_Tool_JA ${version} のプライバシー方針、PC 内に作られる 3 種のローカルファイル、コード上で発生する全 5 種の通信先一覧（Steam/EOS、GitHub、Cloudflare R2、Google Fonts、127.0.0.1）、作者クレジット・非商用ライセンスを公開。`,
+    title: "DH_Tool_JA プライバシー方針・通信先一覧・非商用ライセンス｜Dread Hunger",
+    description: `Dread Hunger向け非商用・オープンソースランチャーDH_Tool_JA ${version}の個人情報方針、PC内に作られる3種のファイル、コード上で発生する全5種の通信先一覧（Steam/EOS・GitHub・Cloudflare R2等）とクレジット・ライセンスを公開。`,
     keywords:
-      "DreadHunger,Dread Hunger,ドレッドハンガー,ドレハン,DH_Tool_JA,個人情報,プライバシーポリシー,通信先,安全性,ローカルファイル,非商用ライセンス,クレジット,奥付",
+      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,個人情報,プライバシーポリシー,通信先,安全性,ローカルファイル,オープンソース,非商用ライセンス,クレジット,奥付",
     kicker: `Chapter III & Colophon — Privacy & Network Ledger (${version})`,
     headline: "個人情報方針・全 5 種の通信先一覧・奥付と非商用ライセンス",
     altHeadline: `DH_Tool_JA ${version} プライバシー方針・ローカル生成ファイル 3 種・ネットワーク透明性・ライセンス表記`,
@@ -1726,7 +1928,7 @@ function buildPrivacyPage(catalog) {
 }
 
 /**
- * 全 7 URL（トップ + 静的記事 6 ページ）と画像エントリを含む `sitemap.xml` を生成する。
+ * 全 8 URL（トップ + 静的記事 7 ページ）と画像エントリを含む `sitemap.xml` を生成する。
  * @param {Array<object>} pages 生成対象ページ定義配列
  * @returns {string} XML 文字列
  */
@@ -1793,11 +1995,12 @@ function writeUtf8File(filePath, content) {
 // ============================================================================
 
 /**
- * 静的 SEO ページ 6 本と `sitemap.xml` を一括生成する。
+ * 静的 SEO ページ 7 本と `sitemap.xml` を一括生成する。
  */
 function main() {
   const catalog = loadCatalog();
   const pages = [
+    buildPlayPage(catalog),
     buildSetupPage(catalog),
     buildSpellsPage(catalog),
     buildModsPage(catalog),

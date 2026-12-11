@@ -398,18 +398,19 @@
         const frag = document.createDocumentFragment();
         frag.appendChild(el("span", "p-kicker", "Recovery Guide"));
         frag.appendChild(el("h1", "p-h1", "公式オリジナルへ戻す手順"));
-        frag.appendChild(rp("念のため `WindowsServer\\DreadHunger\\Binaries\\Win64\\` の中身を別フォルダへバックアップしてから削除し、次のどちらかで復元します（`.pdb` の有無は問いません）。"));
+        frag.appendChild(rp("念のため既存の `Win64` フォルダを別場所へバックアップしたうえで、次のどちらかで復元します（`.pdb` の有無は問いません）。"));
 
         const mA = el("div", "p-box");
         mA.appendChild(el("span", "p-box-label", "方法 A（おすすめ・確実）"));
         mA.appendChild(el("h3", "", "Steam の整合性チェックで復元"));
-        mA.appendChild(rp("Steam で Dread Hunger を右クリック →「プロパティ」→「インストール済みファイル」→ **「ゲームファイルの整合性を確認」** を実行します（`.pdb` を含む 4 ファイルが戻ります）。"));
+        mA.appendChild(rp("**前提：先に `WindowsServer\\DreadHunger\\Binaries\\Win64` フォルダを丸ごと削除してください**（残った旧 MOD ファイルは整合性チェックでは消えません）。その後、Steam で Dread Hunger を右クリック →「プロパティ」→「インストール済みファイル」→ **「ゲームファイルの整合性を確認」** を実行します（`.pdb` を含む 4 ファイルが戻ります）。"));
         frag.appendChild(mA);
 
         const mB = el("div", "p-box");
         mB.appendChild(el("span", "p-box-label", "方法 B（かんたん・約 37.3 MB）"));
         mB.appendChild(el("h3", "", "簡易ダウンロード ZIP を使う"));
         const mp = el("p");
+        mp.appendChild(rich("`Win64` フォルダ内を空にしてから "));
         mp.appendChild(extLink(LINKS.vanillaZip, "公式オリジナルサーバーファイル（Google Drive）"));
         mp.appendChild(rich(" を解凍し、中の 3 ファイル（`.pdb` なし・そのまま動作可）を入れます。下のような画面が出たら青い **「エラーを無視してダウンロード」** を押してください。"));
         mB.appendChild(mp);
