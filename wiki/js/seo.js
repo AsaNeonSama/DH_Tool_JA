@@ -13,14 +13,14 @@
   const NS = (root.DHWiki = root.DHWiki || {});
 
   /** ページタイトル末尾に付与する共通サイト名。 */
-  const SITE_SUFFIX = " | DreadHunger (Dread Hunger) 日本語ガイド Wiki — DH_Tool_JA";
+  const SITE_SUFFIX = "｜Dread Hunger Wiki（DH_Tool_JA）";
 
   /** 表紙（既定状態）のフォールバック SEO メタ情報。 */
   const FALLBACK_DEFAULT_SEO = Object.freeze({
     title:
-      "DreadHunger (Dread Hunger) 日本語ガイド Wiki — DH_Tool_JA | ドレッドハンガー サ終後の個人サーバー立て方・新サボ・MOD導入",
+      "Dread Hunger 日本語ガイド Wiki｜サ終後のサーバー立て方・MOD・新サボ【DH_Tool_JA】",
     description:
-      "DreadHunger（Dread Hunger / ドレッドハンガー・ドレハン）サ終後（サービス終了後）も個人・専用サーバーで遊べる非商用ランチャー「DH_Tool_JA」日本語ガイドWiki。サーバー立て方・導入手順、警告対処、EOS再接続修正、独自VC（ボイチャ）、新呪文5種（新サボ）・クエスト日本語化・旧広漠・F10・20種以上のDreadHunger Modsを解説。",
+      "ドレッドハンガー（DreadHunger / ドレハン）の2024年公式サーバー終了後もSteam版で遊べる個人サーバー（自鯖）立て方＆無料ランチャー「DH_Tool_JA」日本語Wiki。EOS再接続修正・独自VC・新呪文5種（新サボ）・旧広漠・クエスト日本語化・20種以上のMOD導入を解説。",
   });
 
   /** ページ番号（1〜26）とページ ID の対応表（v2.1.2 全 26 ページ構成）。 */
@@ -78,9 +78,9 @@
         "DreadHunger（ドレハン）サ終後の個人サーバー参加方法・サーバー立て方・警告対処・新サボ／収録 MOD 確認まで、目的別に最短ルートで案内します。",
     }),
     usage: Object.freeze({
-      title: "使い方・導入手順（サ終後の個人サーバー立て方・ランチャー）",
+      title: "使い方・導入手順（サ終後の個人サーバー・自鯖立て方）",
       description:
-        "DreadHunger（ドレッドハンガー・ドレハン）サ終後（サービス終了後）も Steam 版で個人サーバーを立てて遊ぶ導入手順。クライアントランチャーとサーバーランチャーの使い分けを解説。",
+        "ドレッドハンガー（Dread Hunger・ドレハン）公式サーバー終了後も Steam 版で個人・ローカルサーバー（自鯖）を立てて遊ぶ導入手順。クライアントとサーバーランチャーの使い分けを解説。",
     }),
     download: Object.freeze({
       title: "ダウンロード手順・Steam フォルダの開き方",
@@ -105,7 +105,7 @@
     restore: Object.freeze({
       title: "公式オリジナルサーバーファイルへの復元手順",
       description:
-        "Steam のゲームファイル整合性チェック（4 ファイル）または簡易 ZIP（3 ファイル）で Dread Hunger 専用サーバーを公式オリジナル構成へ戻す手順。",
+        "WindowsServer\\DreadHunger\\Binaries\\Win64 フォルダを丸ごと削除してから Steam の整合性チェック（4 ファイル）または簡易 ZIP（3 ファイル）で Dread Hunger 専用サーバーを公式オリジナル構成へ戻す手順。",
     }),
     launch: Object.freeze({
       title: "起動・PAK MOD 導入・サーバー接続方法",

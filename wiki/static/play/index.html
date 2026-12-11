@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Dread Hunger サ終後の遊び方・自鯖とDiscord Bot比較｜DH_Tool_JA Wiki</title>
+  <meta name="description" content="ドレッドハンガー（DreadHunger・ドレハン）2024年公式サーバー終了後も現在遊ぶ方法を解説。Steam所有済みアカウントでの個人サーバー（自鯖）構築とDiscordボットの違い、広漠の地・進入路・山頂や傀儡の新サボ・日本語化MOD対応をまとめました。">
+  <meta name="keywords" content="Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,サ終,サ終後,サービス終了後,公式サーバー終了,2024年1月1日,今から遊ぶ方法,現在,遊び方,自鯖,個人サーバー,ローカルサーバー,Discord Bot,サーバーボット,サバイバル人狼,広漠の地,進入路,山頂,傀儡,スラール,サボタージュ,新サボ,MOD,DH_Tool_JA">
+  <meta name="author" content="アサネオン">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="google-site-verification" content="AhDZa8INUye-v-pEtQISnJxjNPaHAxZGRj2kxzgQ2QI" />
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#07090d">
+  <link rel="canonical" href="https://dh.asashishi.com/static/play/">
+  <link rel="alternate" hreflang="ja" href="https://dh.asashishi.com/static/play/">
+  <link rel="alternate" hreflang="x-default" href="https://dh.asashishi.com/static/play/">
+
+  <!-- Open Graph / SNS シェアメタ -->
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://dh.asashishi.com/static/play/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:site_name" content="DH_Tool_JA — Dread Hunger 日本語ガイド Wiki">
+  <meta property="og:title" content="Dread Hunger サ終後の遊び方・自鯖とDiscord Bot比較｜DH_Tool_JA Wiki">
+  <meta property="og:description" content="ドレッドハンガー（DreadHunger・ドレハン）2024年公式サーバー終了後も現在遊ぶ方法を解説。Steam所有済みアカウントでの個人サーバー（自鯖）構築とDiscordボットの違い、広漠の地・進入路・山頂や傀儡の新サボ・日本語化MOD対応をまとめました。">
+  <meta property="og:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:alt" content="極海に停泊する Dread Hunger（ドレッドハンガー）の探検艦">
+  <meta property="article:published_time" content="2026-04-01T00:00:00+09:00">
+  <meta property="article:modified_time" content="2026-12-11T00:00:00+09:00">
+
+  <!-- X (Twitter) Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Dread Hunger サ終後の遊び方・自鯖とDiscord Bot比較｜DH_Tool_JA Wiki">
+  <meta name="twitter:description" content="ドレッドハンガー（DreadHunger・ドレハン）2024年公式サーバー終了後も現在遊ぶ方法を解説。Steam所有済みアカウントでの個人サーバー（自鯖）構築とDiscordボットの違い、広漠の地・進入路・山頂や傀儡の新サボ・日本語化MOD対応をまとめました。">
+  <meta name="twitter:image" content="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg">
+  <meta name="twitter:image:alt" content="極海に停泊する Dread Hunger（ドレッドハンガー）の探検艦">
+
+  <!-- Favicon -->
+  <link rel="icon" href="../../public/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="../../public/favicon.png" sizes="256x256">
+  <link rel="apple-touch-icon" href="../../public/favicon.png">
+
+  <!-- 構造化データ (JSON-LD) -->
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://dh.asashishi.com/#website",
+      "url": "https://dh.asashishi.com/",
+      "name": "DH_Tool_JA — Dread Hunger 日本語ガイド Wiki",
+      "inLanguage": "ja",
+      "publisher": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      }
+    },
+    {
+      "@type": "Person",
+      "@id": "https://dh.asashishi.com/#author",
+      "name": "アサネオン",
+      "url": "https://github.com/AsaNeonSama/DH_Tool_JA"
+    },
+    {
+      "@type": "VideoGame",
+      "@id": "https://dh.asashishi.com/#videogame",
+      "name": "Dread Hunger",
+      "alternateName": [
+        "DreadHunger",
+        "ドレッドハンガー",
+        "ドレハン"
+      ],
+      "url": "https://store.steampowered.com/app/1418630/",
+      "sameAs": [
+        "https://store.steampowered.com/app/1418630/"
+      ],
+      "identifier": {
+        "@type": "PropertyValue",
+        "propertyID": "SteamAppID",
+        "value": "1418630"
+      },
+      "gamePlatform": [
+        "PC",
+        "Windows 64-bit",
+        "Steam"
+      ],
+      "applicationCategory": "Game",
+      "operatingSystem": "Windows 64-bit"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://dh.asashishi.com/static/play/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "DH_Tool_JA — Dread Hunger 日本語ガイド Wiki",
+          "item": "https://dh.asashishi.com/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "サ終後の遊び方・自鯖比較ガイド",
+          "item": "https://dh.asashishi.com/static/play/"
+        }
+      ]
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://dh.asashishi.com/static/play/#webpage",
+      "url": "https://dh.asashishi.com/static/play/",
+      "name": "Dread Hunger サ終後の遊び方・自鯖とDiscord Bot比較｜DH_Tool_JA Wiki",
+      "description": "ドレッドハンガー（DreadHunger・ドレハン）2024年公式サーバー終了後も現在遊ぶ方法を解説。Steam所有済みアカウントでの個人サーバー（自鯖）構築とDiscordボットの違い、広漠の地・進入路・山頂や傀儡の新サボ・日本語化MOD対応をまとめました。",
+      "isPartOf": {
+        "@id": "https://dh.asashishi.com/#website"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "mainEntity": {
+        "@id": "https://dh.asashishi.com/static/play/#article"
+      },
+      "breadcrumb": {
+        "@id": "https://dh.asashishi.com/static/play/#breadcrumb"
+      },
+      "inLanguage": "ja",
+      "datePublished": "2026-04-01",
+      "dateModified": "2026-12-11",
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
+        "width": 1920,
+        "height": 1080
+      }
+    },
+    {
+      "@type": "TechArticle",
+      "@id": "https://dh.asashishi.com/static/play/#article",
+      "url": "https://dh.asashishi.com/static/play/",
+      "mainEntityOfPage": {
+        "@id": "https://dh.asashishi.com/static/play/#webpage"
+      },
+      "headline": "Dread Hunger サ終後の遊び方・自鯖比較・マップ／傀儡ガイド",
+      "alternativeHeadline": "2024 年公式サーバー終了後も Steam 版で遊べる個人サーバー（自鯖）と DH_Tool_JA v2.1.2 全体ガイド",
+      "inLanguage": "ja",
+      "datePublished": "2026-04-01",
+      "dateModified": "2026-12-11",
+      "image": {
+        "@type": "ImageObject",
+        "url": "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
+        "width": 1920,
+        "height": 1080
+      },
+      "author": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "publisher": {
+        "@id": "https://dh.asashishi.com/#author"
+      },
+      "about": {
+        "@id": "https://dh.asashishi.com/#videogame"
+      },
+      "keywords": "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,サ終,サ終後,サービス終了後,公式サーバー終了,2024年1月1日,今から遊ぶ方法,現在,遊び方,自鯖,個人サーバー,ローカルサーバー,Discord Bot,サーバーボット,サバイバル人狼,広漠の地,進入路,山頂,傀儡,スラール,サボタージュ,新サボ,MOD,DH_Tool_JA",
+      "description": "ドレッドハンガー（DreadHunger・ドレハン）2024年公式サーバー終了後も現在遊ぶ方法を解説。Steam所有済みアカウントでの個人サーバー（自鯖）構築とDiscordボットの違い、広漠の地・進入路・山頂や傀儡の新サボ・日本語化MOD対応をまとめました。"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://dh.asashishi.com/static/play/#faq",
+      "url": "https://dh.asashishi.com/static/play/",
+      "inLanguage": "ja",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Dread Hunger（ドレッドハンガー・ドレハン）は公式サーバー終了後（サ終後）でも現在遊べますか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "はい、Steam ライブラリに Windows 64-bit 版の Dread Hunger を所有していれば現在もマルチプレイで遊べます。公式ゲームフォルダ内に同梱されている専用サーバー（WindowsServer）を利用し、DH_Tool_JA のサーバーランチャーとクライアントランチャーで自鯖（個人・ローカルサーバー）を立てて仲間とプレイできます。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "今から Steam で Dread Hunger を新規購入できますか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "2023 年 12 月 1 日をもって Steam ストアでの新規販売は終了しており、2024 年 1 月 1 日に公式サーバーも終了しました。すでに Steam ライブラリに購入済みのアカウントであれば、現在もゲームのインストールおよび個人サーバーでのプレイが可能です。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "個人サーバー（自鯖）を立てるのにルーターのポート開放は必須ですか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "必須ではありません。ポート開放（既定 UDP 7895 / 7897）の代わりに、Hamachi などの仮想 LAN ツールを使えばホストの仮想 IP（例：25.x.x.x:7895）へ直接接続できます。また独自 3D 近接ボイスチャットを使う場合もゲーム本体と同じ UDP ポートを共有するため追加のポート開放は不要です。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Discord のサーバーボットと個人サーバー（DH_Tool_JA 自鯖）の違いは何ですか？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Discord のサーバーボットはコマンドだけで外部クラウド上に部屋を立てられる手軽さがある一方、DH_Tool_JA を使った自鯖は手元の PC で身内専用サーバーを無料・無制限に運用でき、EOS 再接続バグ修正・同ポート連続開局・独自 3D 近接ボイチャ・クエスト日本語化・旧広漠マップ・新呪文 5 種（新サボ）・20 種以上のサーバー MOD・アプリ内管理コンソールを日本語 GUI から一括操作できる点が大きな特徴です。"
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../article.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">本文へスキップ</a>
+
+  <header class="art-topbar">
+    <div class="art-topbar-inner">
+      <a class="art-brand" href="../../" title="DH_Tool_JA ブック版トップへ">
+        <img class="art-brand-icon" src="../../public/favicon.png" alt="" width="24" height="24" loading="lazy" decoding="async" aria-hidden="true">
+        <span>DH_Tool_JA</span>
+      </a>
+
+      <nav class="art-nav" aria-label="記事版ガイドメニュー">
+        <a class="art-nav-link" href="../play/" aria-current="page">サ終後の遊び方</a>
+        <a class="art-nav-link" href="../setup/">導入・立て方</a>
+        <a class="art-nav-link" href="../spells/">新呪文・PAK</a>
+        <a class="art-nav-link" href="../mods/">全MOD・VC</a>
+        <a class="art-nav-link" href="../console/">F10コンソール</a>
+        <a class="art-nav-link" href="../security/">警告対処</a>
+        <a class="art-nav-link" href="../privacy/">プライバシー・通信</a>
+      </nav>
+
+      <a class="art-book-cta" href="../../#quickstart">本で読む</a>
+    </div>
+  </header>
+
+  <main id="main-content" class="art-shell">
+    <article class="art-sheet">
+      <nav class="art-breadcrumb" aria-label="パンくずリスト">
+        <ol>
+          <li><a href="../../">DH_Tool_JA Wiki（ブック版）</a></li>
+          <li aria-current="page">サ終後の遊び方・自鯖比較ガイド</li>
+        </ol>
+      </nav>
+
+      <header class="art-header">
+        <span class="art-kicker">Overview — Playing After Official Shutdown (v2.1.2)</span>
+        <h1 class="art-title">Dread Hunger サ終後の遊び方・自鯖比較・マップ／傀儡ガイド</h1>
+        <div class="art-meta">
+          <span class="art-meta-pill">v2.1.2</span>
+          <span>対象: Windows 64-bit（Steam 版 Dread Hunger）</span>
+          <span>更新日: 2026-12-11</span>
+        </div>
+        <p class="art-lead">2024 年 1 月 1 日の公式サーバー終了（サ終）後も、所有済みの Steam 版 <strong>Dread Hunger（ドレッドハンガー・ドレハン）</strong>は個人サーバー（自鯖）で仲間と遊べます。現在の遊び方の比較と、DH_Tool_JA で拡張できるマップ・役職・新サボ・MOD の全体像をまとめました。</p>
+      </header>
+
+      <nav class="art-toc" aria-label="このページの目次">
+  <p class="art-toc-title">このページの内容</p>
+  <div class="art-toc-links">
+      <a href="#after-shutdown">2024 年公式サ終後の現状と遊べる条件</a>
+      <a href="#compare-methods">サ終後に遊ぶ 3 つの方法の比較</a>
+      <a href="#game-basics">マップ・役職・呪文（新サボ）対応表</a>
+      <a href="#route-guide">目的別ガイドへの最短ルート</a>
+      <a href="#faq">よくある質問 (FAQ)</a>
+  </div>
+</nav>
+<section id="after-shutdown" class="art-section">
+  <h2 class="art-h2">2024 年の公式サーバー終了（サ終）後も現在遊べる理由</h2>
+  <p>極地サバイバル人狼ゲーム <strong>Dread Hunger（ドレッドハンガー / ドレハン）</strong>は、2023 年 12 月 1 日に Steam での新規販売が停止され、<strong>2024 年 1 月 1 日をもって公式サーバーが終了（サ終）</strong>しました。</p>
+  <p>しかし、開発元より専用サーバープログラム（<code>WindowsServer</code> / <code>LinuxServer</code>）が Steam のゲームフォルダ内に同梱公開されているため、<strong>すでに Steam ライブラリに Dread Hunger（Windows 64-bit 版）を所有しているプレイヤーであれば、個人サーバー（自鯖・ローカルサーバー）を立てて現在も仲間とマルチプレイが可能</strong>です。</p>
+  <div class="art-callout is-ok">
+    <span class="art-callout-title">DH_Tool_JA（無料・非商用・ソース公開）でできること</span>
+    <p><strong>DH_Tool_JA</strong> は、サ終後の自鯖運用でつまずきやすい「起動・ポート切替・切断後の再接続不能（EOS バグ）・部外者の乱入・旧コミュニティ MOD との競合」をまとめて解決し、さらに<strong>新呪文 5 種（新サボ）・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse）・全 29 種のサーバー MOD・独自 3D 近接ボイチャ</strong>を日本語画面からワンクリックで扱えるランチャーです。</p>
+  </div>
+</section>
+<section id="compare-methods" class="art-section">
+  <h2 class="art-h2">サ終後に Dread Hunger を遊ぶ 3 つの方法の比較</h2>
+  <p>現在、日本のドレハンプレイヤーがマルチプレイを行う方法は大きく 3 パターンに分かれます。身内での定期開催や日本語環境・MOD 導入を重視する場合は <strong>DH_Tool_JA を使った自鯖（個人サーバー）</strong>が最も扱いやすい構成です。</p>
+  <div class="art-table-wrap">
+    <table class="art-table">
+      <thead><tr><th>プレイ方式</th><th>特徴</th><th>できること・注意点</th></tr></thead>
+      <tbody>
+        <tr><td><strong>DH_Tool_JA＋個人サーバー（自鯖）</strong></td><td>無料・日本語 GUI で起動＆設定</td><td>EOS 再接続バグ修正・同ポート連続開局・乱入防止・独自 3D ボイチャ・新呪文 5 種（新サボ）・クエスト日本語化・旧広漠・20 種以上の MOD・アプリ内管理コンソール対応。ポート開放または Hamachi で身内プレイ可能。</td></tr>
+        <tr><td><strong>Discord サーバーボット</strong></td><td>Discord コマンドでクラウド部屋生成</td><td>自宅 PC でサーバーを動かさず IP を発行できる手軽さがある一方、細かな日本語 GUI 管理・クライアント側の EOS 再接続修正・独自 3D ボイチャ・クエスト日本語化等は別途必要。</td></tr>
+        <tr><td><strong>公式同梱 WindowsServer をそのまま起動</strong></td><td>追加ツール不要（コマンド操作）</td><td>バニラ（原版）構成でローカルサーバーを動かせるが、切断後の再接続不能バグ・同ポート連続開局不可・途中乱入・空室 10 秒終了などの不具合や MOD 管理を自力で対処する必要がある。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>具体的なサーバー立て方とクライアント導入手順（画像 6 枚付き）は <a href="../setup/">個人サーバー立て方・自鯖導入手順ページ</a> で 5 ステップに分けて解説しています。</p>
+</section>
+<section id="game-basics" class="art-section">
+  <h2 class="art-h2">マップ・役職・サボタージュ（呪文）と DH_Tool_JA 対応早見表</h2>
+  <p>Dread Hunger（極地サバイバル人狼）は、8 人の探検家（クルー）が船で脱出を目指す中で、2 人の闇の傀儡（スラール／裏切り者）がトーテム呪文（サボタージュ）や妨害で進行を阻むマルチプレイゲームです。DH_Tool_JA では原版の各要素を壊さずに拡張できます。</p>
+  <div class="art-table-wrap">
+    <table class="art-table">
+      <thead><tr><th>ゲーム要素</th><th>原版（バニラ）構成</th><th>DH_Tool_JA の対応・拡張機能</th></tr></thead>
+      <tbody>
+        <tr><td><strong>マップ 3 種</strong></td><td>広漠の地（Expanse）／ 進入路（Approach）／ 山頂（Summit）</td><td>旧広漠マップ復元 PAK（<code>Old_Expanse_p.pak</code>）、マップ補強（山頂・広漠）、観光モード（山頂・広漠）に対応。</td></tr>
+        <tr><td><strong>陣営・役職（8 役職）</strong></td><td>探検家（クルー：船長・牧師・料理人・医師・技師・猟師・海兵・航海士）vs 闇の傀儡（スラール／裏切り者）</td><td>役職ランダム、狂人モード、ミステリーモード（傀儡 0 人＋AI 悪霊）、全員バックパック等のサーバー MOD で試合展開を拡張可能。</td></tr>
+        <tr><td><strong>トーテム呪文（サボタージュ）</strong></td><td>原版 5 種（幽霊歩き・ホワイトアウト・人食い人種・ドッペルゲンガー・沈黙）＋ 新呪文 5 種（新サボ）</td><td>新サボ（爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）、開幕沈黙、全サボタージュ、スペルチャージ無限などに対応。</td></tr>
+        <tr><td><strong>クエスト・通信・VC</strong></td><td>英語のままだった全 14 種クエスト・EOS 接続・近接ボイスチャット</td><td>全 14 種クエスト日本語化 PAK、EOS 再接続修正、同 UDP ポート共有の独自 3D 近接ボイチャ、F10 <code>open</code> 全員移動を搭載。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>新呪文 5 種（新サボ）やクエスト日本語化・旧広漠 PAK の詳細は <a href="../spells/">新サボ＆クライアント PAK MOD ガイド</a>、全 29 種のサーバー MOD と独自 3D ボイチャは <a href="../mods/">Dread Hunger MOD 全一覧ページ</a> をご覧ください。</p>
+</section>
+<section id="route-guide" class="art-section">
+  <h2 class="art-h2">目的別ガイドへの最短ルート</h2>
+  <div class="art-grid-2">
+    <div class="art-box">
+      <span class="art-box-label">これから始める方</span>
+      <h3>導入・自鯖の立て方</h3>
+      <ul>
+        <li><a href="../setup/">個人サーバー立て方・導入手順（画像 6 枚）</a></li>
+        <li><a href="../security/">Edge・Windows SmartScreen 警告の対処手順</a></li>
+        <li><a href="../privacy/">個人情報方針・全 5 種の通信先一覧・ライセンス</a></li>
+      </ul>
+    </div>
+    <div class="art-box">
+      <span class="art-box-label">MOD・上級操作を探す方</span>
+      <h3>新サボ・MOD・F10 コマンド</h3>
+      <ul>
+        <li><a href="../spells/">カスタムスペル新呪文 5 種（新サボ）＆PAK MOD</a></li>
+        <li><a href="../mods/">サーバー MOD 全一覧・EOS 再接続修正・独自ボイチャ</a></li>
+        <li><a href="../console/">F10 デバッグコンソール早見表・open 全員移動</a></li>
+      </ul>
+    </div>
+  </div>
+</section>
+<section id="faq" class="art-section">
+  <h2 class="art-h2">サ終後の遊び方・自鯖に関するよくある質問（FAQ）</h2>
+<dl class="art-faq">
+  <div class="art-faq-item">
+    <dt>Q. Dread Hunger（ドレッドハンガー・ドレハン）は公式サーバー終了後（サ終後）でも現在遊べますか？</dt>
+    <dd>はい、Steam ライブラリに Windows 64-bit 版の Dread Hunger を所有していれば現在もマルチプレイで遊べます。公式ゲームフォルダ内に同梱されている専用サーバー（WindowsServer）を利用し、DH_Tool_JA のサーバーランチャーとクライアントランチャーで自鯖（個人・ローカルサーバー）を立てて仲間とプレイできます。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. 今から Steam で Dread Hunger を新規購入できますか？</dt>
+    <dd>2023 年 12 月 1 日をもって Steam ストアでの新規販売は終了しており、2024 年 1 月 1 日に公式サーバーも終了しました。すでに Steam ライブラリに購入済みのアカウントであれば、現在もゲームのインストールおよび個人サーバーでのプレイが可能です。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. 個人サーバー（自鯖）を立てるのにルーターのポート開放は必須ですか？</dt>
+    <dd>必須ではありません。ポート開放（既定 UDP 7895 / 7897）の代わりに、Hamachi などの仮想 LAN ツールを使えばホストの仮想 IP（例：25.x.x.x:7895）へ直接接続できます。また独自 3D 近接ボイスチャットを使う場合もゲーム本体と同じ UDP ポートを共有するため追加のポート開放は不要です。</dd>
+  </div>
+  <div class="art-faq-item">
+    <dt>Q. Discord のサーバーボットと個人サーバー（DH_Tool_JA 自鯖）の違いは何ですか？</dt>
+    <dd>Discord のサーバーボットはコマンドだけで外部クラウド上に部屋を立てられる手軽さがある一方、DH_Tool_JA を使った自鯖は手元の PC で身内専用サーバーを無料・無制限に運用でき、EOS 再接続バグ修正・同ポート連続開局・独自 3D 近接ボイチャ・クエスト日本語化・旧広漠マップ・新呪文 5 種（新サボ）・20 種以上のサーバー MOD・アプリ内管理コンソールを日本語 GUI から一括操作できる点が大きな特徴です。</dd>
+  </div>
+</dl>
+</section>
+
+      <aside class="art-book-banner" aria-label="ページめくりブック版への案内">
+        <div>
+          <strong>ページめくり本バージョンでも閲覧できます（全 26 ページ）</strong>
+          <p>クリック拡大・コマンドワンクリックコピー対応のグリモア版トップへ直接開きます。</p>
+        </div>
+        <a class="art-book-cta" href="../../#quickstart">該当章を本で読む</a>
+      </aside>
+
+      <nav class="art-pager" aria-label="前後の記事ナビゲーション">
+        <a class="art-pager-link is-next" href="../setup/">
+  <span class="art-pager-dir">次の記事 ›</span>
+  <span class="art-pager-label">個人サーバー立て方・導入手順</span>
+</a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="art-footer">
+    <div class="art-footer-inner">
+      <nav class="art-footer-nav" aria-label="記事版ガイド一覧">
+        <a href="../../">ブック版トップ</a>
+        <a href="../play/">サ終後の遊び方・自鯖比較ガイド</a>
+        <a href="../setup/">個人サーバー立て方・導入手順</a>
+        <a href="../spells/">カスタムスペル新呪文 5 種＆PAK MOD</a>
+        <a href="../mods/">Dread Hunger MOD 全一覧・独自VC</a>
+        <a href="../console/">F10 デバッグコンソール早見表</a>
+        <a href="../security/">安全警告（Edge / SmartScreen）対処</a>
+        <a href="../privacy/">個人情報方針・通信先一覧・奥付</a>
+      </nav>
+      <div class="art-footer-nav">
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/releases" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA" target="_blank" rel="noopener noreferrer">ソースコード ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md" target="_blank" rel="noopener noreferrer">F10 コマンド完全版 (COMMANDS.md) ↗</a>
+        <a href="https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">非商用ライセンス ↗</a>
+      </div>
+      <p class="art-footer-credit">DH_Tool_JA v2.1.2 — 作者：アサネオン / Build With Antigravity（Dread Hunger の権利は各権利者に帰属します）</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -36,9 +36,9 @@
   --art-cover-ink: #ece5d8;
   --art-cover-muted: #bfb5a2;
 
-  --art-font-serif-jp: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
-  --art-font-serif-en: "Bodoni Moda", "Noto Serif", Georgia, serif;
-  --art-font-sans: "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif;
+  --art-font-serif-jp: "Hiragino Mincho ProN", "Yu Mincho", "BIZ UDPMincho", Georgia, serif;
+  --art-font-serif-en: "Bodoni Moda", Georgia, "Times New Roman", serif;
+  --art-font-sans: "Hiragino Sans", "Yu Gothic UI", "BIZ UDPGothic", "Meiryo", sans-serif;
   --art-font-mono: "IBM Plex Mono", Consolas, monospace;
 }
 
