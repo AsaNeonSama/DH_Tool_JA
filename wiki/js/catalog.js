@@ -76,7 +76,7 @@
     {
       title: "カスタムスペル（新呪文 6 種）",
       file: "DH_TotemSpells_Client_p.pak",
-      image: "https://dh.asashishi.jp/DH_TotemSpells_Client_p.jpg",
+      image: "https://dh.asashishi.jp/DH_TotemSpells_Client_p.jpg?v=2.2.0",
       description:
         "新呪文 6 種のアイコン・エフェクト・音声・ロビー図鑑（解説＆動画）を追加する必須 PAK です。導入済みの場合、ターゲット判定・魔導書ページ送り・幽体視界・錯乱演出の補助機能も自動で有効になります。",
       keywords: "カスタムスペル 新呪文 6種 錯乱 DH_TotemSpells_Client_p.pak ロビー 馬車 図鑑 解説動画 スキル選択",
