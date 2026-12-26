@@ -43,7 +43,7 @@
 <table width="100%">
 <thead>
   <tr>
-    <th width="280" align="left">項目</th>
+    <th width="400" align="left">項目</th>
     <th colspan="2" align="left">詳細</th>
   </tr>
 </thead>
@@ -60,13 +60,13 @@
   </tr>
   <tr>
     <td><img src="./public/icons/collaborators.svg" width="16" height="16" alt=""> <b>オリジナル品の協力者</b></td>
-    <td align="center" width="460">
+    <td align="center" width="400">
       <a href="https://x.com/0achad0">
         <img src="./public/collaborators/hinamon.png" width="56" height="56" alt="ひなもん"><br>
         <b>ひなもん</b>
       </a>
     </td>
-    <td align="center" width="460">
+    <td align="center" width="400">
       <img src="./public/collaborators/tomatin.png" width="56" height="56" alt="とまとざうるす"><br>
       <b>とまとざうるす</b>
     </td>

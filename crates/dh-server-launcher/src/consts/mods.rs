@@ -137,6 +137,16 @@ pub const SELECTABLE_CONTENT_MOD_OPTIONS: &[ModMenuOption] = &[
                 ),
                 asset_bundle: None,
             },
+            PatchScript {
+                id: "content:totem_spells_hell_manifest_win64",
+                file_name: "カスタムスペル_錯乱.js",
+                label_code: ModLabelCode::ContentTotemSpellsScriptHellManifest,
+                group: ModGroup::ContentMod,
+                source: include_str!(
+                    "../../../../assets/advanced_content/server/totem_spells/カスタムスペル_錯乱.js"
+                ),
+                asset_bundle: None,
+            },
         ],
         dlls: &[],
     },
@@ -151,7 +161,7 @@ pub const SELECTABLE_CONTENT_MOD_OPTIONS: &[ModMenuOption] = &[
     },
 ];
 
-/// Selectable server-only JS MOD menu options (`1..=22`, no client `.pak` required).
+/// Selectable server-only JS MOD menu options (`1..=24`, no client `.pak` required).
 pub const SELECTABLE_MOD_OPTIONS: &[ModMenuOption] = &[
     ModMenuOption {
         id: "rand_role",
@@ -218,17 +228,17 @@ pub const SELECTABLE_MOD_OPTIONS: &[ModMenuOption] = &[
         dlls: &[],
     },
     ModMenuOption {
-        id: "spell_custom",
+        id: "five_sabotage_three_custom",
         number: 5,
-        label_code: ModLabelCode::SpellCustom,
+        label_code: ModLabelCode::FiveSabotageThreeCustom,
         kind: ModKind::Single,
-        conflicts_with: &[],
+        conflicts_with: &["spell_custom"],
         scripts: &[PatchScript {
-            id: "single:spell_custom_win64",
-            file_name: "全サボタージュ.js",
-            label_code: ModLabelCode::SpellCustom,
+            id: "single:five_sabotage_three_custom_win64",
+            file_name: "五サボ三カスタム.js",
+            label_code: ModLabelCode::FiveSabotageThreeCustom,
             group: ModGroup::Single,
-            source: include_str!("../../../../assets/patches/single/全サボタージュ.js"),
+            source: include_str!("../../../../assets/patches/single/五サボ三カスタム.js"),
             asset_bundle: None,
         }],
         dlls: &[],
@@ -467,10 +477,10 @@ pub const SELECTABLE_MOD_OPTIONS: &[ModMenuOption] = &[
         conflicts_with: &[],
         scripts: &[PatchScript {
             id: "single:spell_no_cd_win64",
-            file_name: "スペルチャージ無限.js",
+            file_name: "スペルチャージCDなし.js",
             label_code: ModLabelCode::SpellNoCd,
             group: ModGroup::Single,
-            source: include_str!("../../../../assets/patches/single/スペルチャージ無限.js"),
+            source: include_str!("../../../../assets/patches/single/スペルチャージCDなし.js"),
             asset_bundle: None,
         }],
         dlls: &[],
@@ -519,6 +529,38 @@ pub const SELECTABLE_MOD_OPTIONS: &[ModMenuOption] = &[
             label_code: ModLabelCode::SightseeingExpanse,
             group: ModGroup::Single,
             source: include_str!("../../../../assets/patches/single/観光モード_広漠.js"),
+            asset_bundle: None,
+        }],
+        dlls: &[],
+    },
+    ModMenuOption {
+        id: "skip_poker",
+        number: 23,
+        label_code: ModLabelCode::SkipPoker,
+        kind: ModKind::Single,
+        conflicts_with: &[],
+        scripts: &[PatchScript {
+            id: "single:skip_poker_win64",
+            file_name: "ポーカースキップ.js",
+            label_code: ModLabelCode::SkipPoker,
+            group: ModGroup::Single,
+            source: include_str!("../../../../assets/patches/single/ポーカースキップ.js"),
+            asset_bundle: None,
+        }],
+        dlls: &[],
+    },
+    ModMenuOption {
+        id: "spell_custom",
+        number: 24,
+        label_code: ModLabelCode::SpellCustom,
+        kind: ModKind::Single,
+        conflicts_with: &["five_sabotage_three_custom"],
+        scripts: &[PatchScript {
+            id: "single:spell_custom_win64",
+            file_name: "全サボタージュ.js",
+            label_code: ModLabelCode::SpellCustom,
+            group: ModGroup::Single,
+            source: include_str!("../../../../assets/patches/single/全サボタージュ.js"),
             asset_bundle: None,
         }],
         dlls: &[],

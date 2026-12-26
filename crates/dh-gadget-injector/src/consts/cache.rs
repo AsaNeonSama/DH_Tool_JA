@@ -2,7 +2,7 @@
 
 use std::sync::atomic::AtomicU64;
 
-/// Embedded zstd-22 compressed `frida-gadget-17.27.4-windows-x86_64.dll`.
+/// Embedded zstd-22 compressed `frida-gadget-17.31.1-windows-x86_64.dll`.
 pub const EMBEDDED_GADGET_ZST: &[u8] = include_bytes!(env!("DH_FRIDA_GADGET_ZST_PATH"));
 /// Frida Gadget version string embedded at build time.
 pub const FRIDA_GADGET_VERSION: &str = env!("DH_FRIDA_GADGET_VERSION");

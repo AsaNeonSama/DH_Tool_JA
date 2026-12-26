@@ -40,12 +40,16 @@ fn partitions_mods_into_client_required_practical_and_fun_sections() {
 
     assert_eq!(catalog.client_required_mods[0].id, "content_totem_spells");
     assert_eq!(
+        catalog.client_required_mods[0].label,
+        "カスタムスペル(新呪文6種)"
+    );
+    assert_eq!(
         catalog.client_required_mods[0].requirement_badge.as_deref(),
         Some("[PAK必須]")
     );
     assert_eq!(
         catalog.client_required_mods[0].description.as_deref(),
-        Some("新呪文5種を追加します。クライアント側へ対応 .pak/.sig の導入が必須です。")
+        Some("新呪文6種を追加します。クライアント側へ対応 .pak/.sig の導入が必須です。")
     );
 
     assert_eq!(catalog.client_required_mods[1].id, "content_ue_voice");
@@ -73,11 +77,11 @@ fn partitions_mods_into_client_required_practical_and_fun_sections() {
     assert_eq!(catalog.practical_mods[0].number, 1);
     assert_eq!(catalog.practical_mods[12].number, 13);
 
-    assert_eq!(catalog.fun_mods.len(), 9);
+    assert_eq!(catalog.fun_mods.len(), 11);
     assert_eq!(catalog.fun_mods[0].number, 14);
-    assert_eq!(catalog.fun_mods[8].number, 22);
+    assert_eq!(catalog.fun_mods[10].number, 24);
 
-    assert_eq!(catalog.conflict_pairs.len(), 5);
+    assert_eq!(catalog.conflict_pairs.len(), 6);
 
     let maps = build_map_option_dtos();
     assert_eq!(maps.len(), 3);
@@ -186,8 +190,8 @@ fn records_ansi_free_console_logs_and_preserves_ui_draft_in_state_snapshots() {
     let app_state = GuiAppState::initialize();
     let e1 = app_state.push_console_log(cmd_rec);
     let e2 = app_state.push_console_log(kick_err);
-    assert_eq!(e1.id, 1);
-    assert_eq!(e2.id, 2);
+    assert!(e1.id >= 1);
+    assert_eq!(e2.id, e1.id + 1);
 
     {
         let mut guard = app_state.lock_shared();
@@ -255,12 +259,12 @@ fn saves_and_validates_config_preserving_backwards_compatibility() {
 fn classifies_patch_progress_categories_accurately() {
     let patches = build_injection_plan_with_content_mods(&[1, 2], &[1], 7893, None);
     let progress = build_patch_progress_list(&patches);
-    assert_eq!(progress.len(), 12);
+    assert_eq!(progress.len(), 13);
     assert_eq!(progress[0].category, PatchProgressCategory::Default);
     assert_eq!(progress[4].category, PatchProgressCategory::Default);
     assert_eq!(progress[5].category, PatchProgressCategory::ClientRequired);
-    assert_eq!(progress[10].category, PatchProgressCategory::ClientRequired);
-    assert_eq!(progress[11].category, PatchProgressCategory::ServerOnly);
+    assert_eq!(progress[11].category, PatchProgressCategory::ClientRequired);
+    assert_eq!(progress[12].category, PatchProgressCategory::ServerOnly);
     assert!(progress
         .iter()
         .all(|p| p.status == PatchProgressStatus::Pending));
@@ -375,6 +379,10 @@ fn embedded_server_app_version_and_pending_update_cache_support_release_and_prer
     let state = GuiAppState::initialize();
     let snap = state.build_snapshot();
     assert_eq!(snap.app_version, version);
+    assert_eq!(snap.wiki_url, "https://dh.asashishi.com/");
+    assert!(dh_win32::validate_https_url(&snap.wiki_url).is_ok());
+    let snap_json = serde_json::to_string(&snap).expect("serialize GuiSnapshot");
+    assert!(snap_json.contains(r#""wikiUrl":"https://dh.asashishi.com/""#));
     assert!(state
         .pending_update
         .lock()

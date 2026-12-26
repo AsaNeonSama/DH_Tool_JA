@@ -9,19 +9,20 @@ pub fn label(code: ModLabelCode) -> &'static str {
         ModLabelCode::DefaultDeathOfflineAnnouncement => "オフラインアナウンス",
         ModLabelCode::DefaultNetworkFix => "ネットワーク接続保護・乱入防止",
         ModLabelCode::DefaultCannibalClimb => "食人鬼登攀補強",
-        ModLabelCode::ContentTotemSpells => "カスタムスペル(新呪文5種)",
+        ModLabelCode::ContentTotemSpells => "カスタムスペル(新呪文6種)",
         ModLabelCode::ContentTotemSpellsScriptBase => "カスタムスペル (共通基盤)",
         ModLabelCode::ContentTotemSpellsScriptBombMice => "カスタムスペル (爆弾ネズミ)",
         ModLabelCode::ContentTotemSpellsScriptBoomShip => "カスタムスペル (船体爆破)",
         ModLabelCode::ContentTotemSpellsScriptTeleport => "カスタムスペル (テレポート)",
         ModLabelCode::ContentTotemSpellsScriptIntimidate => "カスタムスペル (威嚇)",
         ModLabelCode::ContentTotemSpellsScriptTransfer => "カスタムスペル (エネルギー譲渡)",
+        ModLabelCode::ContentTotemSpellsScriptHellManifest => "カスタムスペル (錯乱)",
         ModLabelCode::ContentUeVoice => "自有音声サーバー",
         ModLabelCode::RandRole => "役職ランダム",
         ModLabelCode::SpellCastStart => "開幕沈黙",
         ModLabelCode::ResourcesSpawnerDeparture => "マップ補強(山頂)",
         ModLabelCode::ResourcesSpawnerExpanse => "マップ補強(広漠)",
-        ModLabelCode::SpellCustom => "全サボタージュ",
+        ModLabelCode::FiveSabotageThreeCustom => "五サボ三カスタム",
         ModLabelCode::MadmateNormalNolimit => "狂人モード",
         ModLabelCode::BoneDaggerMode => "骨の短剣モード",
         ModLabelCode::BoneDaggerScriptMain => "骨の短剣モード (短剣本体)",
@@ -38,10 +39,12 @@ pub fn label(code: ModLabelCode) -> &'static str {
         ModLabelCode::NorthGhost => "ミステリーモード",
         ModLabelCode::Grenade => "グレネード",
         ModLabelCode::MoonJump => "八艘飛び",
-        ModLabelCode::SpellNoCd => "スペルチャージ無限",
+        ModLabelCode::SpellNoCd => "スペルチャージCDなし",
         ModLabelCode::NoDeath => "無限復活",
         ModLabelCode::SightseeingDeparture => "観光モード(山頂)",
         ModLabelCode::SightseeingExpanse => "観光モード(広漠)",
+        ModLabelCode::SkipPoker => "ポーカースキップ",
+        ModLabelCode::SpellCustom => "全サボタージュ",
     }
 }
 
@@ -50,7 +53,7 @@ pub fn label(code: ModLabelCode) -> &'static str {
 pub fn description(code: ModLabelCode) -> Option<&'static str> {
     match code {
         ModLabelCode::ContentTotemSpells => {
-            Some("新呪文5種を追加します。クライアント側へ対応 .pak/.sig の導入が必須です。")
+            Some("新呪文6種を追加します。クライアント側へ対応 .pak/.sig の導入が必須です。")
         }
         ModLabelCode::ContentUeVoice => {
             Some("クライアント側で「自有音声クライアント」を有効化してください。")

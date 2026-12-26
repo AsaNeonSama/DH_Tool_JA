@@ -1,4 +1,4 @@
-//! Reusable Frida Gadget 17.27.4 and multi-DLL early OEP injection runtime with
+//! Reusable Frida Gadget 17.31.1 and multi-DLL early OEP injection runtime with
 //! separated `RW`/`RX` remote pages, NTFS hard-link caching, Frida 16->17 compatibility
 //! prelude, and authenticated loopback NDJSON log/handshake streaming.
 

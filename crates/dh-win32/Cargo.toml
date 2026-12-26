@@ -8,7 +8,7 @@ description = "Typed Win32 wrappers for DH_Tool_JA (Job Objects, processes, PEB/
 
 [dependencies]
 thiserror = "2"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",

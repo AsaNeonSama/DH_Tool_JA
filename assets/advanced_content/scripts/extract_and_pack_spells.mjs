@@ -1157,7 +1157,7 @@ function buildUFunctionPayload(nmNone, superIdx, props, kb, funcFlags) {
 //            TickInterval=0.0f) in the active UWorld gives native every-frame
 //            ReceiveTick(DeltaSeconds) execution, ULevel GC rooting, automatic
 //            map-travel cleanup, and zero CDO state mutation.
-//         3. Victim identity, 5000 UU range, exact 5/10/15s tier duration,
+//         3. Victim identity, 2000 UU range, exact 5/10/15s tier duration,
 //            multi-thrall stacking, and victim death are all synced reliably
 //            via ADH_HumanCharacter::SanityBoostRemaining (+0xFF0, COND_OwnerOnly,
 //            written -1.0f while intimidated / 0.0f otherwise; verified zero

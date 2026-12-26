@@ -420,6 +420,33 @@ function syncChannelActionButton(btn, channel, busy) {
 // ==================== モーダル制御関数 ====================
 
 /**
+ * コンパイル時に埋め込まれた公式日本語ガイド Wiki を既定のブラウザで開く。
+ */
+export async function openOfficialWiki() {
+  if (state.isOpeningWiki) {
+    return;
+  }
+  if (!hasTauri()) {
+    showToast("Tauri バックエンドに接続できません (ブラウザ単体プレビュー中)", "warn");
+    return;
+  }
+  state.isOpeningWiki = true;
+  if (els.footerWikiBtn) {
+    els.footerWikiBtn.disabled = true;
+  }
+  try {
+    await invokeCmd("open_wiki_url");
+  } catch (err) {
+    showToast("公式 Wiki を開けませんでした: " + String(err), "error");
+  } finally {
+    state.isOpeningWiki = false;
+    if (els.footerWikiBtn) {
+      els.footerWikiBtn.disabled = false;
+    }
+  }
+}
+
+/**
  * ライセンスモーダルを開き、未取得の場合はバックエンドから本文を読み込む。
  */
 export async function openLicenseModal() {
@@ -790,6 +817,12 @@ export async function cancelLauncherUpdate() {
  * フッターおよびライセンス・自動更新モーダルの操作イベントを登録する。
  */
 export function bindModalEvents() {
+  if (els.footerWikiBtn) {
+    els.footerWikiBtn.addEventListener("click", function () {
+      openOfficialWiki();
+    });
+  }
+
   if (els.footerUpdateBtn) {
     els.footerUpdateBtn.addEventListener("click", function () {
       checkForLauncherUpdate(true);

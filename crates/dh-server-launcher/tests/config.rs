@@ -1,11 +1,17 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use dh_server_launcher::config::{
-    load_or_create_config_at, parse_config_value, validate_app_config, AppConfig,
-    ConfigLoadOutcome, CONFIG_RELATIVE_PATH, MAX_RESTART_WAIT_SECONDS,
+    load_or_create_config_at, parse_config_value, resolve_base_dir_from, save_config_at,
+    validate_app_config, AppConfig, ConfigLoadOutcome, CONFIG_RELATIVE_PATH,
+    MAX_RESTART_WAIT_SECONDS,
 };
+use dh_server_launcher::consts::config::DEFAULT_SHIPPING_EXECUTABLE;
+use dh_server_launcher::discovery::{
+    auto_detect_server_exe, init_startup_config_in, parse_steam_library_folders_vdf,
+};
+use dh_server_launcher::structs::config::{AutoDetectServerResponse, StartupServerConfigInit};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -195,4 +201,137 @@ fn enforces_restart_wait_upper_and_lower_bounds() {
 
     cfg.restart_wait_seconds = MAX_RESTART_WAIT_SECONDS;
     assert!(validate_app_config(&cfg).is_ok());
+}
+
+fn create_temp_dir(prefix: &str) -> PathBuf {
+    let dir: PathBuf = env::temp_dir().join(format!("dh_srv_{prefix}_{}", Uuid::new_v4()));
+    assert!(
+        fs::create_dir_all(&dir).is_ok(),
+        "create temp test dir: {}",
+        dir.display()
+    );
+    dir
+}
+
+fn touch_file(path: &Path) {
+    if let Some(parent) = path.parent() {
+        assert!(
+            fs::create_dir_all(parent).is_ok(),
+            "create parent dirs: {}",
+            parent.display()
+        );
+    }
+    assert!(
+        fs::write(path, b"stub").is_ok(),
+        "write stub file: {}",
+        path.display()
+    );
+}
+
+#[test]
+fn resolve_base_dir_from_matches_client_priority_with_canonical_server_path() {
+    let wrong_cwd: PathBuf = create_temp_dir("wrong_cwd");
+    let server_dir: PathBuf = create_temp_dir("server_dir");
+    touch_file(&server_dir.join("DreadHunger/Binaries/Win64/DreadHungerServer-Win64-Shipping.exe"));
+
+    // Mismatched cwd (e.g. System32 / Downloads) falls back to exe_dir containing canonical server exe.
+    assert_eq!(
+        resolve_base_dir_from(
+            Some(&wrong_cwd),
+            Some(&server_dir),
+            DEFAULT_SHIPPING_EXECUTABLE,
+        ),
+        server_dir
+    );
+
+    // Stray launcher_config.json in wrong_cwd still yields to real server layout in exe_dir.
+    touch_file(&wrong_cwd.join(CONFIG_RELATIVE_PATH));
+    assert_eq!(
+        resolve_base_dir_from(
+            Some(&wrong_cwd),
+            Some(&server_dir),
+            DEFAULT_SHIPPING_EXECUTABLE,
+        ),
+        server_dir
+    );
+
+    // Standalone exe_dir with neither server exe still wins over empty cwd so config stays beside exe.
+    let standalone_exe: PathBuf = create_temp_dir("standalone_exe");
+    let empty_cwd: PathBuf = create_temp_dir("empty_cwd");
+    assert_eq!(
+        resolve_base_dir_from(
+            Some(&empty_cwd),
+            Some(&standalone_exe),
+            DEFAULT_SHIPPING_EXECUTABLE,
+        ),
+        standalone_exe
+    );
+
+    let _ = fs::remove_dir_all(&wrong_cwd);
+    let _ = fs::remove_dir_all(&server_dir);
+    let _ = fs::remove_dir_all(&standalone_exe);
+    let _ = fs::remove_dir_all(&empty_cwd);
+}
+
+#[test]
+fn server_discovery_and_startup_init_match_client_single_canonical_fallback() {
+    // 1. Canonical layout detected cleanly and needs no extra relative guesses.
+    let server_dir: PathBuf = create_temp_dir("disc_canonical");
+    touch_file(&server_dir.join("DreadHunger/Binaries/Win64/DreadHungerServer-Win64-Shipping.exe"));
+    let hit: AutoDetectServerResponse = auto_detect_server_exe(&server_dir, false);
+    assert_eq!(hit.found.as_deref(), Some(DEFAULT_SHIPPING_EXECUTABLE));
+    assert_eq!(hit.checked_count, 1);
+
+    let first_init: StartupServerConfigInit = init_startup_config_in(&server_dir, false);
+    assert!(!first_init.had_existing_config);
+    assert_eq!(first_init.auto_detected_path, None);
+    assert_eq!(first_init.loaded.outcome, ConfigLoadOutcome::CreatedDefault);
+    assert_eq!(
+        first_init.loaded.config.shipping_executable,
+        DEFAULT_SHIPPING_EXECUTABLE
+    );
+
+    // 2. Existing config with valid custom exe is preserved verbatim.
+    let custom_exe: PathBuf = server_dir.join("CustomServer.exe");
+    touch_file(&custom_exe);
+    let custom_cfg: AppConfig = AppConfig {
+        shipping_executable: "./CustomServer.exe".to_string(),
+        ..AppConfig::default()
+    };
+    let _ = save_config_at(&server_dir.join(CONFIG_RELATIVE_PATH), &custom_cfg)
+        .expect("save custom server config");
+    let custom_init: StartupServerConfigInit = init_startup_config_in(&server_dir, false);
+    assert!(custom_init.had_existing_config);
+    assert_eq!(custom_init.auto_detected_path, None);
+    assert_eq!(
+        custom_init.loaded.config.shipping_executable,
+        "./CustomServer.exe"
+    );
+
+    // 3. Existing config with stale missing path heals back to canonical relative exe.
+    let stale_cfg: AppConfig = AppConfig {
+        shipping_executable: "./MissingServer.exe".to_string(),
+        ..AppConfig::default()
+    };
+    let _ = save_config_at(&server_dir.join(CONFIG_RELATIVE_PATH), &stale_cfg)
+        .expect("save stale server config");
+    let healed: StartupServerConfigInit = init_startup_config_in(&server_dir, false);
+    assert!(healed.had_existing_config);
+    assert_eq!(
+        healed.auto_detected_path.as_deref(),
+        Some(DEFAULT_SHIPPING_EXECUTABLE)
+    );
+    assert_eq!(
+        healed.loaded.config.shipping_executable,
+        DEFAULT_SHIPPING_EXECUTABLE
+    );
+
+    // 4. Steam VDF parser extracts deduplicated roots identically to client.
+    let vdf: &str = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}\n";
+    assert_eq!(
+        parse_steam_library_folders_vdf(vdf),
+        vec![PathBuf::from(r"D:\SteamLibrary")]
+    );
+
+    let _ = fs::remove_dir_all(&server_dir);
 }

@@ -99,10 +99,24 @@ fn embedded_pak_manifest_is_valid_and_matches_staged_totem_spells_pak_sha512() {
         .iter()
         .find(|e| e.id == "totem_spells")
         .expect("totem_spells entry must exist");
+    assert_eq!(totem.name, "カスタムスペル (新呪文6種)");
     assert_eq!(totem.pak_filename, "DH_TotemSpells_Client_p.pak");
     assert_eq!(
         totem.image_filename.as_deref(),
         Some("DH_TotemSpells_Client_p.jpg")
+    );
+    assert!(
+        totem.description.contains("新呪文6種"),
+        "totem_spells description must reference 新呪文6種"
+    );
+    assert!(
+        !totem.description.contains("骨刀の雨")
+            && !totem.description.contains("短剣の雨")
+            && !totem.description.contains("地獄顕現")
+            && !totem.description.contains("降誕")
+            && !totem.description.contains("Rush")
+            && !totem.description.contains("代償"),
+        "totem_spells description must not contain retired or excluded spell names"
     );
     for spell_name in [
         "爆弾ネズミ",
@@ -110,6 +124,7 @@ fn embedded_pak_manifest_is_valid_and_matches_staged_totem_spells_pak_sha512() {
         "テレポート",
         "威嚇",
         "エネルギー譲渡",
+        "錯乱",
     ] {
         assert!(
             totem.description.contains(spell_name),
@@ -466,6 +481,7 @@ fn verify_embedded_sig_generation_pre_launch_gate_and_isolated_delete_work_witho
     );
     assert_eq!(overview_ok.attention_count, 0);
     assert_eq!(overview_ok.mods[0].status, PakModStatusKind::Verified);
+    assert_eq!(overview_ok.mods[0].status_detail, "");
 
     // 3. Mismatched/custom PAK -> MOD tab surfaces HashMismatch, but pre-launch NEVER blocks startup
     //    (and skips adding the unverified mod ID to verified_mod_ids for companion DLLs).
@@ -588,6 +604,10 @@ fn generic_pak_companion_registry_activates_and_verifies_sha512_only_when_pak_is
         pre_launch_verify_entries_detailed(std::slice::from_ref(&entry), Some(&paths))
             .expect("installed pak must verify and auto-repair sig");
     assert_eq!(present.verified_mod_ids, vec!["totem_spells".to_string()]);
+    assert_eq!(
+        present.matched_pak_paths.get("totem_spells"),
+        Some(&PathBuf::from(MANAGED_PAK_MODS_DIR_NAME).join(&entry.pak_filename))
+    );
     assert_eq!(present.repair_notices.len(), 1);
 
     // Single-MOD evaluation verifies only the requested entry and rejects unknown IDs cleanly.
@@ -605,6 +625,300 @@ fn generic_pak_companion_registry_activates_and_verifies_sha512_only_when_pak_is
         "nonexistent_mod",
     )
     .is_err());
+}
+
+fn setup_fake_game_paks(prefix: &str) -> (TempDirGuard, ResolvedPakPaths) {
+    let tmp: TempDirGuard = TempDirGuard::new(prefix);
+    let game_root: PathBuf = tmp.path().join("Game");
+    let shipping_exe: PathBuf = game_root
+        .join("DreadHunger")
+        .join("Binaries")
+        .join("Win64")
+        .join("DreadHunger-Win64-Shipping.exe");
+    let paks_dir: PathBuf = game_root.join("DreadHunger").join("Content").join("Paks");
+    write_bytes(&shipping_exe, b"MZ");
+    assert!(
+        fs::create_dir_all(&paks_dir).is_ok(),
+        "create paks dir: {}",
+        paks_dir.display()
+    );
+    let paths: ResolvedPakPaths = match resolve_pak_paths(
+        &game_root,
+        "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
+    ) {
+        Ok(resolved) => resolved,
+        Err(err) => panic!("resolve paths: {err}"),
+    };
+    (tmp, paths)
+}
+
+fn collect_dir_entry_names(dir: &Path) -> Vec<String> {
+    let entries = match fs::read_dir(dir) {
+        Ok(iter) => iter,
+        Err(err) => panic!("read dir {}: {err}", dir.display()),
+    };
+    let mut names: Vec<String> = Vec::new();
+    for res in entries {
+        match res {
+            Ok(entry) => names.push(entry.file_name().to_string_lossy().to_string()),
+            Err(err) => panic!("read dir entry in {}: {err}", dir.display()),
+        }
+    }
+    names.sort();
+    names
+}
+
+#[test]
+fn recursive_paks_scan_detects_pak_in_paks_root_without_managed_dir() {
+    use dh_client_launcher::pak_mods::companions::resolve_active_pak_companions;
+    use dh_client_launcher::pak_mods::verify::pre_launch_verify_entries_detailed;
+    use dh_client_launcher::structs::pak_companions::{
+        PakCompanionDllSpec, PreLaunchPakVerifyOutcome,
+    };
+
+    let (_tmp, paths): (TempDirGuard, ResolvedPakPaths) = setup_fake_game_paks("root_paks");
+    assert!(!paths.managed_dir.exists());
+
+    let pak_bytes: &[u8] = b"SYNTHETIC_TOTEM_SPELLS_IN_PAKS_ROOT";
+    let entry: PakModManifestEntry = PakModManifestEntry {
+        id: "totem_spells".to_string(),
+        name: "カスタムスペル".to_string(),
+        description: "テスト".to_string(),
+        pak_filename: "DH_TotemSpells_Client_p.pak".to_string(),
+        image_filename: None,
+        sha512: sha512_bytes_hex(pak_bytes),
+    };
+
+    write_bytes(&paths.paks_dir.join(&entry.pak_filename), pak_bytes);
+
+    let outcome: PreLaunchPakVerifyOutcome =
+        pre_launch_verify_entries_detailed(std::slice::from_ref(&entry), Some(&paths))
+            .expect("scan in Paks root must succeed without ~dh_tool_mods");
+    assert_eq!(outcome.verified_mod_ids, vec!["totem_spells".to_string()]);
+    assert_eq!(
+        outcome.matched_pak_paths.get("totem_spells"),
+        Some(&PathBuf::from("DH_TotemSpells_Client_p.pak"))
+    );
+    assert_eq!(outcome.repair_notices, Vec::<String>::new());
+
+    let active_companions: Vec<&PakCompanionDllSpec> =
+        resolve_active_pak_companions(&outcome.verified_mod_ids);
+    assert_eq!(active_companions.len(), 1);
+    assert_eq!(active_companions[0].file_name, "dh_client_totem_spells.dll");
+
+    // External Content\Paks\ root must remain completely unmodified (no ~dh_tool_mods or .sig created).
+    assert!(!paths.managed_dir.exists());
+    assert_eq!(
+        collect_dir_entry_names(&paths.paks_dir),
+        vec!["DH_TotemSpells_Client_p.pak".to_string()]
+    );
+}
+
+#[test]
+fn recursive_paks_scan_detects_tilde_mods_and_nested_renamed_paks_read_only() {
+    use dh_client_launcher::pak_mods::companions::resolve_active_pak_companions;
+    use dh_client_launcher::pak_mods::verify::pre_launch_verify_entries_detailed;
+    use dh_client_launcher::structs::pak_companions::PreLaunchPakVerifyOutcome;
+
+    let totem_bytes: &[u8] = b"SYNTHETIC_TOTEM_SPELLS_PAYLOAD_V2";
+    let second_bytes: &[u8] = b"SYNTHETIC_SECOND_MOD_PAYLOAD_V2";
+    let entries: Vec<PakModManifestEntry> = vec![
+        PakModManifestEntry {
+            id: "totem_spells".to_string(),
+            name: "カスタムスペル".to_string(),
+            description: "テスト".to_string(),
+            pak_filename: "DH_TotemSpells_Client_p.pak".to_string(),
+            image_filename: None,
+            sha512: sha512_bytes_hex(totem_bytes),
+        },
+        PakModManifestEntry {
+            id: "quest_ja".to_string(),
+            name: "クエスト日本語化".to_string(),
+            description: "テスト".to_string(),
+            pak_filename: "DH_QuestJa_Client_p.pak".to_string(),
+            image_filename: None,
+            sha512: sha512_bytes_hex(second_bytes),
+        },
+    ];
+
+    // Case 1: Placed inside Content\Paks\~mods\ -> detected & ~mods\ stays untouched (no .sig written).
+    let (_tmp_tilde, paths_tilde): (TempDirGuard, ResolvedPakPaths) =
+        setup_fake_game_paks("tilde_mods");
+    let tilde_dir: PathBuf = paths_tilde.paks_dir.join("~mods");
+    write_bytes(&tilde_dir.join("DH_TotemSpells_Client_p.pak"), totem_bytes);
+
+    let tilde_outcome: PreLaunchPakVerifyOutcome =
+        pre_launch_verify_entries_detailed(&entries, Some(&paths_tilde))
+            .expect("scan in ~mods must succeed");
+    assert_eq!(
+        tilde_outcome.verified_mod_ids,
+        vec!["totem_spells".to_string()]
+    );
+    assert_eq!(
+        tilde_outcome.matched_pak_paths.get("totem_spells"),
+        Some(&PathBuf::from("~mods").join("DH_TotemSpells_Client_p.pak"))
+    );
+    assert_eq!(tilde_outcome.repair_notices, Vec::<String>::new());
+    assert!(!paths_tilde.managed_dir.exists());
+    assert_eq!(
+        collect_dir_entry_names(&tilde_dir),
+        vec!["DH_TotemSpells_Client_p.pak".to_string()]
+    );
+    assert_eq!(
+        resolve_active_pak_companions(&tilde_outcome.verified_mod_ids).len(),
+        1
+    );
+
+    // Case 2: Deeply nested + renamed `.pak` and uppercase `.PAK` -> detected in canonical manifest order.
+    let (_tmp_nested, paths_nested): (TempDirGuard, ResolvedPakPaths) =
+        setup_fake_game_paks("nested_renamed");
+    let nested_dir: PathBuf = paths_nested.paks_dir.join("custom").join("sub");
+    write_bytes(&nested_dir.join("renamed_p.pak"), totem_bytes);
+    write_bytes(&paths_nested.paks_dir.join("a_first.PAK"), second_bytes);
+
+    let nested_outcome: PreLaunchPakVerifyOutcome =
+        pre_launch_verify_entries_detailed(&entries, Some(&paths_nested))
+            .expect("scan in nested dirs must succeed");
+    // Even though `a_first.PAK` is discovered first at depth 0, manifest order (`totem_spells`, `quest_ja`) is preserved.
+    assert_eq!(
+        nested_outcome.verified_mod_ids,
+        vec!["totem_spells".to_string(), "quest_ja".to_string()]
+    );
+    assert_eq!(
+        nested_outcome.matched_pak_paths.get("totem_spells"),
+        Some(&PathBuf::from("custom").join("sub").join("renamed_p.pak"))
+    );
+    assert_eq!(
+        nested_outcome.matched_pak_paths.get("quest_ja"),
+        Some(&PathBuf::from("a_first.PAK"))
+    );
+    assert_eq!(nested_outcome.repair_notices, Vec::<String>::new());
+    assert_eq!(
+        collect_dir_entry_names(&nested_dir),
+        vec!["renamed_p.pak".to_string()]
+    );
+}
+
+#[test]
+fn recursive_paks_scan_skips_vanilla_base_pak_and_rejects_corrupted_archives() {
+    use dh_client_launcher::consts::pak_mods::{
+        MAX_COMPANION_SCAN_PAK_BYTES, MAX_PAK_SCAN_DEPTH, MAX_PAK_SCAN_FILES,
+        VANILLA_BASE_PAK_FILENAME,
+    };
+    use dh_client_launcher::pak_mods::companions::resolve_active_pak_companions;
+    use dh_client_launcher::pak_mods::verify::pre_launch_verify_entries_detailed;
+    use dh_client_launcher::structs::pak_companions::PreLaunchPakVerifyOutcome;
+
+    assert_eq!(VANILLA_BASE_PAK_FILENAME, "DreadHunger-WindowsNoEditor.pak");
+    assert_eq!(MAX_PAK_SCAN_DEPTH, 16);
+    assert_eq!(MAX_PAK_SCAN_FILES, 4096);
+    assert_eq!(MAX_COMPANION_SCAN_PAK_BYTES, 512 * 1024 * 1024);
+
+    let (_tmp, paths): (TempDirGuard, ResolvedPakPaths) = setup_fake_game_paks("skip_vanilla");
+    let valid_bytes: &[u8] = b"SYNTHETIC_TOTEM_SPELLS_STRICT_HASH";
+    let entry: PakModManifestEntry = PakModManifestEntry {
+        id: "totem_spells".to_string(),
+        name: "カスタムスペル".to_string(),
+        description: "テスト".to_string(),
+        pak_filename: "DH_TotemSpells_Client_p.pak".to_string(),
+        image_filename: None,
+        sha512: sha512_bytes_hex(valid_bytes),
+    };
+
+    // Even if `DreadHunger-WindowsNoEditor.pak` (exact or different ASCII case) somehow had matching
+    // bytes, it MUST be skipped without hashing.
+    write_bytes(&paths.paks_dir.join(VANILLA_BASE_PAK_FILENAME), valid_bytes);
+    write_bytes(
+        &paths
+            .paks_dir
+            .join("backup")
+            .join("dreadhunger-windowsnoeditor.pak"),
+        valid_bytes,
+    );
+    // Corrupted / mismatched PAKs in Paks root and ~mods must NEVER activate companion DLLs.
+    write_bytes(
+        &paths.paks_dir.join("DH_TotemSpells_Client_p.pak"),
+        b"CORRUPTED_ROOT_PAK",
+    );
+    write_bytes(
+        &paths
+            .paks_dir
+            .join("~mods")
+            .join("DH_TotemSpells_Client_p.pak"),
+        b"CORRUPTED_TILDE_MODS_PAK",
+    );
+    // Non-.pak file with matching bytes must also be ignored.
+    write_bytes(
+        &paths.paks_dir.join("DH_TotemSpells_Client_p.pak.part"),
+        valid_bytes,
+    );
+
+    let outcome: PreLaunchPakVerifyOutcome =
+        pre_launch_verify_entries_detailed(std::slice::from_ref(&entry), Some(&paths))
+            .expect("scan with vanilla + corrupted paks must succeed cleanly");
+    assert_eq!(outcome.verified_mod_ids, Vec::<String>::new());
+    assert!(outcome.matched_pak_paths.is_empty());
+    assert_eq!(outcome.repair_notices, Vec::<String>::new());
+    assert_eq!(
+        resolve_active_pak_companions(&outcome.verified_mod_ids),
+        Vec::<&dh_client_launcher::structs::pak_companions::PakCompanionDllSpec>::new()
+    );
+}
+
+#[test]
+fn recursive_paks_scan_deduplicates_and_prefers_managed_path_when_duplicates_exist() {
+    use dh_client_launcher::pak_mods::verify::pre_launch_verify_entries_detailed;
+    use dh_client_launcher::structs::pak_companions::PreLaunchPakVerifyOutcome;
+
+    let (_tmp, paths): (TempDirGuard, ResolvedPakPaths) = setup_fake_game_paks("dedup_managed");
+    let totem_bytes: &[u8] = b"SYNTHETIC_TOTEM_SPELLS_DUPLICATED";
+    let entries: Vec<PakModManifestEntry> = vec![
+        PakModManifestEntry {
+            id: "totem_spells".to_string(),
+            name: "カスタムスペル".to_string(),
+            description: "テスト".to_string(),
+            pak_filename: "DH_TotemSpells_Client_p.pak".to_string(),
+            image_filename: None,
+            sha512: sha512_bytes_hex(totem_bytes),
+        },
+        // Include an uninstalled second entry so Step B still executes across all of Content\Paks\.
+        PakModManifestEntry {
+            id: "quest_ja".to_string(),
+            name: "クエスト日本語化".to_string(),
+            description: "テスト".to_string(),
+            pak_filename: "DH_QuestJa_Client_p.pak".to_string(),
+            image_filename: None,
+            sha512: sha512_bytes_hex(b"UNINSTALLED_QUEST_PAK"),
+        },
+    ];
+
+    let tilde_dir: PathBuf = paths.paks_dir.join("~mods");
+    write_bytes(
+        &paths.managed_dir.join("DH_TotemSpells_Client_p.pak"),
+        totem_bytes,
+    );
+    write_bytes(&tilde_dir.join("DH_TotemSpells_Client_p.pak"), totem_bytes);
+    write_bytes(&paths.paks_dir.join("extra_copy_p.pak"), totem_bytes);
+
+    let outcome: PreLaunchPakVerifyOutcome =
+        pre_launch_verify_entries_detailed(&entries, Some(&paths))
+            .expect("duplicate valid paks must deduplicate cleanly");
+    assert_eq!(outcome.verified_mod_ids, vec!["totem_spells".to_string()]);
+    assert_eq!(
+        outcome.matched_pak_paths.get("totem_spells"),
+        Some(&PathBuf::from(MANAGED_PAK_MODS_DIR_NAME).join("DH_TotemSpells_Client_p.pak"))
+    );
+    // `.sig` auto-repair runs strictly inside `~dh_tool_mods`, never in `~mods` or `Paks` root.
+    assert_eq!(outcome.repair_notices.len(), 1);
+    assert!(paths
+        .managed_dir
+        .join("DH_TotemSpells_Client_p.sig")
+        .is_file());
+    assert_eq!(
+        collect_dir_entry_names(&tilde_dir),
+        vec!["DH_TotemSpells_Client_p.pak".to_string()]
+    );
+    assert!(!paths.paks_dir.join("extra_copy_p.sig").exists());
 }
 
 #[test]

@@ -14,8 +14,9 @@ use dh_win32::process::{
     build_command_line, build_unicode_environment_block, build_unicode_environment_block_filtered,
     find_processes_by_name, is_process_alive, is_process_alive_or_denied, list_processes,
     parse_dos_lfanew, parse_pe32_plus_entry_rva, read_remote_peb_and_oep,
-    resolve_pe32_plus_oep_from_headers, shell_open_uri, spawn_detached_gui, spawn_suspended,
-    spawn_suspended_console, spawn_suspended_gui, SpawnOptions,
+    resolve_pe32_plus_oep_from_headers, shell_open_https_url, shell_open_uri, spawn_detached_gui,
+    spawn_suspended, spawn_suspended_console, spawn_suspended_gui, validate_https_url,
+    SpawnOptions,
 };
 use dh_win32::structs::process::ProcessBasicInformation;
 
@@ -467,4 +468,77 @@ fn spawn_detached_gui_strips_selected_env_vars_and_returns_pid() {
         !content.trim().is_empty(),
         "detached child should inherit SystemRoot; got: {content:?}"
     );
+}
+
+#[test]
+fn https_url_validation_accepts_safe_urls_and_rejects_malicious_inputs() {
+    for good_url in [
+        "https://dh.asashishi.com/",
+        "https://dh.asashishi.com",
+        "HTTPS://dh.asashishi.com/guide?tab=spells#totem",
+        "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE",
+        "https://sub-1.example.co.jp:443/path/to_page.html",
+    ] {
+        assert!(
+            validate_https_url(good_url).is_ok(),
+            "validate_https_url must accept {good_url:?}"
+        );
+    }
+
+    let oversized_url: String = format!("https://dh.asashishi.com/{}", "a".repeat(2100));
+    let bad_urls: Vec<&str> = vec![
+        "",
+        "dh.asashishi.com",
+        "://dh.asashishi.com/",
+        "http://dh.asashishi.com/",
+        "steam://open/main",
+        "file:///C:/Windows/System32/cmd.exe",
+        "javascript:alert(1)",
+        "ms-msdt://test",
+        "cmd.exe",
+        "https://",
+        "https:///only-path",
+        "https://?query=1",
+        "https://#frag",
+        "https://localhost/",
+        "https://.dh.asashishi.com/",
+        "https://dh.asashishi.com./",
+        "https://dh..asashishi.com/",
+        "https://-bad.asashishi.com/",
+        "https://bad-.asashishi.com/",
+        "https://user@dh.asashishi.com/",
+        "https://user:pass@dh.asashishi.com/",
+        "https://dh.asashishi.com:/",
+        "https://dh.asashishi.com:0/",
+        "https://dh.asashishi.com:99999/",
+        "https://dh.asashishi.com:abc/",
+        "https://dh.asashishi.com:443:80/",
+        "  https://dh.asashishi.com/",
+        "https://dh.asashishi.com/  ",
+        "https://dh.asashishi.com/with space",
+        "https://dh.asashishi.com/\" --flag",
+        "https://dh.asashishi.com/'quote'",
+        "https://dh.asashishi.com/<script>",
+        "https://dh.asashishi.com/|calc",
+        "https://dh.asashishi.com/\\back",
+        "https://dh.asashishi.com/`cmd`",
+        "https://dh.asashishi.com/^caret",
+        "https://dh.asashishi.com/{brace}",
+        "https://dh.asashishi.com/\0nul",
+        "https://dh.asashishi.com/\r\n",
+        "https://dh.asashishi.com/日本語",
+        oversized_url.as_str(),
+    ];
+
+    for bad_url in bad_urls {
+        assert!(
+            validate_https_url(bad_url).is_err(),
+            "validate_https_url must reject {bad_url:?}"
+        );
+        // Must reject cleanly before ever reaching ShellExecuteW.
+        assert!(
+            shell_open_https_url(bad_url).is_err(),
+            "shell_open_https_url must reject {bad_url:?}"
+        );
+    }
 }

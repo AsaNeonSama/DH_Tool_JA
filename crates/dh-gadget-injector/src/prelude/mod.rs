@@ -48,7 +48,7 @@ pub fn preprocess_mod_source<S: BuildHasher>(
     cleaned
 }
 
-/// Assembles the aggregated `bundle.js` executed by `frida-gadget-17.27.4` (QuickJS):
+/// Assembles the aggregated `bundle.js` executed by `frida-gadget-17.31.1` (QuickJS):
 /// - Block A: `WINDOWS_NATIVE_FUNCTION_PRELUDE` (`exceptions: "propagate"`)
 /// - Block B: Frida 16 -> 17 `Object.create(Module)` / `Object.create(Memory)` compatibility shim
 /// - Block C: Loopback NDJSON log/handshake client with early queue & `new File(..., 'a')` fallback

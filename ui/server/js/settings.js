@@ -38,7 +38,7 @@ export function renderExeStatus() {
 
   if (exeChip) {
     if (state.serverExeExists) {
-      exeChip.textContent = "実行ファイル検出済";
+      exeChip.textContent = "検出済み";
       exeChip.className = "chip ok";
     } else {
       exeChip.textContent = "未検出 — パスを確認してください";

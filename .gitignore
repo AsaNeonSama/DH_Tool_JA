@@ -13,3 +13,6 @@ r2_config.env
 /r2_cli/node_modules/
 /secrets/
 *.secret
+note.md
+/assets/advanced_content/client/source/
+/assets/advanced_content/scripts/assets/

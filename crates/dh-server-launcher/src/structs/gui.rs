@@ -535,6 +535,8 @@ pub struct GuiSnapshot {
     pub app_version: String,
     /// Repository license URL.
     pub license_url: String,
+    /// Official Japanese guide Wiki URL.
+    pub wiki_url: String,
     /// Active persisted launcher configuration.
     pub config: AppConfig,
     /// String tag describing startup config load outcome.

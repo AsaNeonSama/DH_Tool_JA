@@ -9,7 +9,7 @@ import {
   MAX_SERVER_LOGS,
   SERVER_LOG_EMPTY_TEXT,
 } from "./constants.js";
-import { setTextById, showToast } from "./dom.js";
+import { byId, setTextById, showToast } from "./dom.js";
 import { scheduleDraftSync } from "./draft.js";
 import { callBackend, listenBackend } from "./ipc.js";
 import { appendLogEntry, renderLogEntries } from "./logs.js";
@@ -115,6 +115,14 @@ async function init() {
     state.serverLogs = Array.isArray(snap.serverLogs)
       ? snap.serverLogs.slice(-MAX_SERVER_LOGS)
       : [];
+
+    if (snap.wikiUrl) {
+      state.wikiUrl = String(snap.wikiUrl);
+      const wikiBtn = byId("btnOpenWiki");
+      if (wikiBtn) {
+        wikiBtn.title = "公式日本語ガイド Wiki をブラウザで開く (" + state.wikiUrl + ")";
+      }
+    }
 
     if (snap.appVersion) {
       state.appVersion = String(snap.appVersion);

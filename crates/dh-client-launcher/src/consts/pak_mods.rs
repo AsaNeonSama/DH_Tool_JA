@@ -69,3 +69,19 @@ pub const PROGRESS_EMIT_INTERVAL_MS: u64 = 120;
 
 /// Minimum transferred byte delta triggering an early progress event even within the throttle window.
 pub const PROGRESS_EMIT_MIN_BYTES: u64 = 262_144;
+
+/// Official vanilla UE4 base `.pak` filename skipped during recursive companion MOD scanning.
+pub const VANILLA_BASE_PAK_FILENAME: &str = "DreadHunger-WindowsNoEditor.pak";
+
+/// Maximum subdirectory nesting depth traversed under `DreadHunger\Content\Paks\`.
+pub const MAX_PAK_SCAN_DEPTH: usize = 16;
+
+/// Maximum number of filesystem entries visited during recursive `Content\Paks\` scanning.
+pub const MAX_PAK_SCAN_FILES: usize = 4096;
+
+/// Maximum `.pak` file size (512 MiB) hashed during recursive companion scanning.
+pub const MAX_COMPANION_SCAN_PAK_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Windows `FILE_ATTRIBUTE_REPARSE_POINT` mask used to skip NTFS directory junctions and symlinks.
+#[cfg(windows)]
+pub const WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;

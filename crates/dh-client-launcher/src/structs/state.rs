@@ -10,7 +10,7 @@ use dh_updater::UpdateCheckResult;
 use serde::{Deserialize, Serialize};
 
 use crate::structs::builtin_dlls::BuiltinDllMeta;
-use crate::structs::config::{FileStatuses, LauncherConfig};
+use crate::structs::config::{BaseDirResolution, FileStatuses, LauncherConfig};
 use crate::structs::launcher::{LauncherLogEvent, ProcessSnapshot};
 use crate::structs::pak_mods::PakModsOverview;
 
@@ -142,6 +142,8 @@ pub struct TrackedProcess {
 pub struct AppState {
     /// Resolved portable base directory for relative path resolution and config persistence.
     pub base_dir: PathBuf,
+    /// Startup directory resolution inputs (`initial_cwd`, `current_exe`, `base_dir`) for diagnostics.
+    pub base_resolution: BaseDirResolution,
     /// Mutable active launcher configuration synchronized with the UI.
     pub config: Mutex<LauncherConfig>,
     /// Active game process tracking and single-instance launch slot state.
@@ -191,6 +193,8 @@ pub struct LauncherStateResponse {
     pub pak_mods: Option<PakModsOverview>,
     /// Repository license URL.
     pub license_url: String,
+    /// Official Japanese guide Wiki URL.
+    pub wiki_url: String,
     /// Current launcher semantic version string.
     pub version: String,
 }

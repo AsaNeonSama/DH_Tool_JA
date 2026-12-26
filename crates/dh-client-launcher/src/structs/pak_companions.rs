@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Static registry entry binding a managed client PAK MOD (`pak_manifest.json` `id`)
@@ -41,11 +42,15 @@ pub struct ExtractedPakCompanionDll {
     pub cache_hit: bool,
 }
 
-/// Detailed result of running the pre-launch `~dh_tool_mods` verification gate.
+/// Detailed result of running the pre-launch `Content\Paks` verification gate.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PreLaunchPakVerifyOutcome {
-    /// Human-readable Japanese notices for any `.sig` files automatically repaired.
+    /// Human-readable Japanese notices for any `.sig` files automatically repaired inside `~dh_tool_mods`.
     pub repair_notices: Vec<String>,
-    /// Managed PAK MOD IDs present in `~dh_tool_mods` that passed SHA-512 + `.sig` verification.
+    /// Verified PAK MOD IDs (deduplicated, in canonical manifest order) matched in `~dh_tool_mods`
+    /// or recursively anywhere under `DreadHunger\Content\Paks\`.
     pub verified_mod_ids: Vec<String>,
+    /// Relative path under `DreadHunger\Content\Paks\` where each verified PAK MOD was matched,
+    /// keyed by `mod_id` (e.g. `~dh_tool_mods\DH_TotemSpells_Client_p.pak` or `~mods\DH_TotemSpells_Client_p.pak`).
+    pub matched_pak_paths: BTreeMap<String, PathBuf>,
 }

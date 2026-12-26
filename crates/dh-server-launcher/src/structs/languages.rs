@@ -198,12 +198,13 @@ pub enum ModLabelCode {
     ContentTotemSpellsScriptTeleport,
     ContentTotemSpellsScriptIntimidate,
     ContentTotemSpellsScriptTransfer,
+    ContentTotemSpellsScriptHellManifest,
     ContentUeVoice,
     RandRole,
     SpellCastStart,
     ResourcesSpawnerDeparture,
     ResourcesSpawnerExpanse,
-    SpellCustom,
+    FiveSabotageThreeCustom,
     MadmateNormalNolimit,
     BoneDaggerMode,
     BoneDaggerScriptMain,
@@ -224,6 +225,8 @@ pub enum ModLabelCode {
     NoDeath,
     SightseeingDeparture,
     SightseeingExpanse,
+    SkipPoker,
+    SpellCustom,
 }
 
 /// Static server supervisor & map label message codes.

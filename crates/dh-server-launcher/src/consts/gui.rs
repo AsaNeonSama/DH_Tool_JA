@@ -205,3 +205,5 @@ pub const CONSOLE_STORAGE_OPTIONS: [(&str, &str); 3] = [
 pub const GUI_APP_VERSION: &str = env!("DH_APP_VERSION");
 /// Public GitHub URL of the repository license file.
 pub const APP_LICENSE_URL: &str = "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE";
+/// Public URL of the official Japanese Dread Hunger guide Wiki.
+pub const APP_WIKI_URL: &str = "https://dh.asashishi.com/";

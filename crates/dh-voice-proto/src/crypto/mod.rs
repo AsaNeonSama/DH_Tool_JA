@@ -2,10 +2,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use chacha20poly1305::aead::AeadInPlace;
+use chacha20poly1305::aead::AeadInOut;
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce, Tag};
 use hkdf::Hkdf;
-use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256, Sha512};
 use subtle::ConstantTimeEq;
 use x25519_dalek::{PublicKey, SharedSecret, StaticSecret};
@@ -32,11 +31,18 @@ use crate::structs::{
     PeerMapEntry, ProtoError, ReplayWindow, ServerStaticIdentity, SessionRx, SessionTx,
 };
 
+/// Fills `dst` from the operating system CSPRNG (`BCryptGenRandom` on Windows).
+fn fill_os_random(dst: &mut [u8]) {
+    if let Err(err) = getrandom::fill(dst) {
+        panic!("operating system CSPRNG failed: {err}");
+    }
+}
+
 /// Fills a 16-byte buffer from the operating system CSPRNG (`BCryptGenRandom` on Windows).
 #[must_use]
 pub fn random_bytes_16() -> [u8; 16] {
     let mut out: [u8; 16] = [0u8; 16];
-    OsRng.fill_bytes(&mut out);
+    fill_os_random(&mut out);
     out
 }
 
@@ -45,7 +51,7 @@ pub fn random_bytes_16() -> [u8; 16] {
 pub fn random_nonzero_session_id() -> u32 {
     loop {
         let mut raw: [u8; 4] = [0u8; 4];
-        OsRng.fill_bytes(&mut raw);
+        fill_os_random(&mut raw);
         let candidate: u32 = u32::from_le_bytes(raw);
         if candidate != 0 {
             return candidate;
@@ -198,7 +204,7 @@ impl ServerStaticIdentity {
     #[must_use]
     pub fn generate() -> Self {
         let mut raw_secret: Zeroizing<[u8; X25519_KEY_LEN]> = Zeroizing::new([0u8; X25519_KEY_LEN]);
-        OsRng.fill_bytes(raw_secret.as_mut());
+        fill_os_random(raw_secret.as_mut());
         Self::from_secret_bytes(*raw_secret)
     }
 
@@ -345,7 +351,7 @@ pub fn client_begin_handshake(
     }
 
     let mut raw_eph: Zeroizing<[u8; X25519_KEY_LEN]> = Zeroizing::new([0u8; X25519_KEY_LEN]);
-    OsRng.fill_bytes(raw_eph.as_mut());
+    fill_os_random(raw_eph.as_mut());
     let eph_secret: StaticSecret = StaticSecret::from(*raw_eph);
     let eph_pub_bytes: [u8; X25519_KEY_LEN] = PublicKey::from(&eph_secret).to_bytes();
     let eph_secret_bytes: Zeroizing<[u8; X25519_KEY_LEN]> = Zeroizing::new(eph_secret.to_bytes());
@@ -374,9 +380,9 @@ pub fn client_begin_handshake(
     let (cipher_slice, tag_rest): (&mut [u8], &mut [u8]) =
         body_and_tag.split_at_mut(uid_bytes.len());
     let nonce_bytes: [u8; AEAD_NONCE_LEN] = build_aead_nonce(PacketDirection::HelloInit, 0, 0);
-    let cipher: ChaCha20Poly1305 = ChaCha20Poly1305::new(init_key.as_ref().into());
+    let cipher: ChaCha20Poly1305 = ChaCha20Poly1305::new((&*init_key).into());
     let tag: Tag = cipher
-        .encrypt_in_place_detached(Nonce::from_slice(&nonce_bytes), aad_slice, cipher_slice)
+        .encrypt_inout_detached(&Nonce::from(nonce_bytes), aad_slice, cipher_slice.into())
         .map_err(|_err: chacha20poly1305::aead::Error| ProtoError::AuthenticationFailed)?;
     copy_into(tag_rest, 0, tag.as_slice())?;
     debug_assert_eq!(payload_end + AEAD_TAG_LEN, total_len);
@@ -449,13 +455,16 @@ pub fn server_decrypt_hello_init(
     plain_slice.copy_from_slice(&body_and_tag[..ct_len]);
     let tag_slice: &[u8] = &body_and_tag[ct_len..];
     let nonce_bytes: [u8; AEAD_NONCE_LEN] = build_aead_nonce(PacketDirection::HelloInit, 0, 0);
-    let cipher: ChaCha20Poly1305 = ChaCha20Poly1305::new(init_key.as_ref().into());
+    let tag_arr: [u8; AEAD_TAG_LEN] = tag_slice
+        .try_into()
+        .map_err(|_err: core::array::TryFromSliceError| ProtoError::Truncated)?;
+    let cipher: ChaCha20Poly1305 = ChaCha20Poly1305::new((&*init_key).into());
     cipher
-        .decrypt_in_place_detached(
-            Nonce::from_slice(&nonce_bytes),
+        .decrypt_inout_detached(
+            &Nonce::from(nonce_bytes),
             aad,
-            plain_slice,
-            Tag::from_slice(tag_slice),
+            plain_slice.into(),
+            &Tag::from(tag_arr),
         )
         .map_err(|_err: chacha20poly1305::aead::Error| ProtoError::AuthenticationFailed)?;
 
@@ -489,7 +498,7 @@ pub fn server_finish_handshake(
     }
 
     let mut raw_srv_eph: Zeroizing<[u8; X25519_KEY_LEN]> = Zeroizing::new([0u8; X25519_KEY_LEN]);
-    OsRng.fill_bytes(raw_srv_eph.as_mut());
+    fill_os_random(raw_srv_eph.as_mut());
     let srv_eph_secret: StaticSecret = StaticSecret::from(*raw_srv_eph);
     let srv_eph_pub: [u8; X25519_KEY_LEN] = PublicKey::from(&srv_eph_secret).to_bytes();
     let srv_eph_bytes: Zeroizing<[u8; X25519_KEY_LEN]> = Zeroizing::new(srv_eph_secret.to_bytes());
@@ -533,7 +542,7 @@ pub fn server_finish_handshake(
     );
     let s2c_cipher: ChaCha20Poly1305 = ChaCha20Poly1305::new((&keys.server_to_client_key).into());
     let tag: Tag = s2c_cipher
-        .encrypt_in_place_detached(Nonce::from_slice(&ack_nonce), aad_slice, cipher_slice)
+        .encrypt_inout_detached(&Nonce::from(ack_nonce), aad_slice, cipher_slice.into())
         .map_err(|_err: chacha20poly1305::aead::Error| ProtoError::AuthenticationFailed)?;
     copy_into(tag_rest, 0, tag.as_slice())?;
 
@@ -615,13 +624,16 @@ pub fn client_verify_hello_ack(
         session_id,
         COUNTER_HELLO_ACK,
     );
+    let tag_arr: [u8; AEAD_TAG_LEN] = tag_slice
+        .try_into()
+        .map_err(|_err: core::array::TryFromSliceError| ProtoError::Truncated)?;
     let s2c_cipher: ChaCha20Poly1305 = ChaCha20Poly1305::new((&keys.server_to_client_key).into());
     s2c_cipher
-        .decrypt_in_place_detached(
-            Nonce::from_slice(&ack_nonce),
+        .decrypt_inout_detached(
+            &Nonce::from(ack_nonce),
             aad,
-            &mut plain_slot,
-            Tag::from_slice(tag_slice),
+            (&mut plain_slot[..]).into(),
+            &Tag::from(tag_arr),
         )
         .map_err(|_err: chacha20poly1305::aead::Error| ProtoError::AuthenticationFailed)?;
 
@@ -714,7 +726,7 @@ impl SessionTx {
             build_aead_nonce(self.direction, self.session_id, counter);
         let tag: Tag = self
             .cipher
-            .encrypt_in_place_detached(Nonce::from_slice(&nonce_bytes), aad_slice, cipher_slice)
+            .encrypt_inout_detached(&Nonce::from(nonce_bytes), aad_slice, cipher_slice.into())
             .map_err(|_err: chacha20poly1305::aead::Error| ProtoError::AuthenticationFailed)?;
         copy_into(tag_rest, 0, tag.as_slice())?;
         Ok(total_len)
@@ -859,12 +871,15 @@ impl SessionRx {
 
         let nonce_bytes: [u8; AEAD_NONCE_LEN] =
             build_aead_nonce(self.direction, header.session_id, header.counter);
+        let tag_arr: [u8; AEAD_TAG_LEN] = tag_slice
+            .try_into()
+            .map_err(|_err: core::array::TryFromSliceError| ProtoError::Truncated)?;
         self.cipher
-            .decrypt_in_place_detached(
-                Nonce::from_slice(&nonce_bytes),
+            .decrypt_inout_detached(
+                &Nonce::from(nonce_bytes),
                 aad,
-                plain_slice,
-                Tag::from_slice(tag_slice),
+                plain_slice.into(),
+                &Tag::from(tag_arr),
             )
             .map_err(|_err: chacha20poly1305::aead::Error| ProtoError::AuthenticationFailed)?;
 

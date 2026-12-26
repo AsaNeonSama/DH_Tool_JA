@@ -174,25 +174,78 @@ pub fn parse_config_value(raw: &Value) -> AppConfig {
     }
 }
 
-/// Ensures the current working directory contains `server_executable` using relative paths only.
-/// If not found in the current working directory, checks the directory of `current_exe()`
-/// and switches cwd there when present.
+/// Resolves a configured relative or absolute path against `base_dir`.
+#[must_use]
+pub fn resolve_entry_path(base_dir: &Path, raw: &str) -> PathBuf {
+    let trimmed: &str = raw.trim();
+    let candidate: PathBuf = PathBuf::from(trimmed);
+    if candidate.is_absolute() {
+        candidate
+    } else {
+        base_dir.join(candidate)
+    }
+}
+
+/// Selects the server launcher base directory given an optional process working directory (`cwd`)
+/// and optional executable parent directory (`exe_dir`).
+///
+/// Priority (matching `dh-client-launcher`):
+/// 1. `cwd` if it contains the canonical `server_executable`.
+/// 2. `exe_dir` if it contains the canonical `server_executable`.
+/// 3. `exe_dir` if it already holds `launcher_config.json`.
+/// 4. `cwd` if it already holds `launcher_config.json`.
+/// 5. `exe_dir` when available, otherwise `cwd`, otherwise `.`.
+#[must_use]
+pub fn resolve_base_dir_from(
+    cwd: Option<&Path>,
+    exe_dir: Option<&Path>,
+    server_executable: &str,
+) -> PathBuf {
+    if let Some(dir) = cwd {
+        if resolve_entry_path(dir, server_executable).is_file() {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = exe_dir {
+        if resolve_entry_path(dir, server_executable).is_file() {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = exe_dir {
+        if dir.join(CONFIG_RELATIVE_PATH).is_file() {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = cwd {
+        if dir.join(CONFIG_RELATIVE_PATH).is_file() {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = exe_dir {
+        return dir.to_path_buf();
+    }
+    if let Some(dir) = cwd {
+        return dir.to_path_buf();
+    }
+    PathBuf::from(".")
+}
+
+/// Aligns the process working directory using [`resolve_base_dir_from`] so browser, shortcut,
+/// and elevated (`System32`) launches still locate the dedicated server directory and keep
+/// `launcher_config.json` alongside `DH_ServerLauncher.exe`.
+/// Returns `true` when `server_executable` exists at its canonical relative path in the resolved cwd.
 #[must_use]
 pub fn ensure_server_working_dir(server_executable: &str) -> bool {
-    let rel: &Path = Path::new(server_executable);
-    if rel.exists() {
-        return true;
+    let cwd: Option<PathBuf> = env::current_dir().ok();
+    let exe_dir: Option<PathBuf> = env::current_exe()
+        .ok()
+        .and_then(|exe_path: PathBuf| exe_path.parent().map(Path::to_path_buf));
+    let target_dir: PathBuf =
+        resolve_base_dir_from(cwd.as_deref(), exe_dir.as_deref(), server_executable);
+    if cwd.as_deref() != Some(target_dir.as_path()) {
+        let _: std::io::Result<()> = env::set_current_dir(&target_dir);
     }
-    let Ok(exe_path): Result<PathBuf, std::io::Error> = env::current_exe() else {
-        return false;
-    };
-    let Some(exe_dir): Option<&Path> = exe_path.parent() else {
-        return false;
-    };
-    if exe_dir.join(rel).exists() && env::set_current_dir(exe_dir).is_ok() {
-        return rel.exists();
-    }
-    false
+    Path::new(server_executable).is_file()
 }
 
 /// Loads `launcher_config.json` from `path`, creating it with defaults if missing.

@@ -129,6 +129,7 @@ pub fn run_tauri_app() -> Result<(), String> {
             commands::cancel_countdown_for_reconfigure,
             commands::stop_server,
             commands::get_license_text,
+            commands::open_wiki_url,
             commands::check_launcher_update,
             commands::apply_launcher_update,
             commands::cancel_launcher_update,

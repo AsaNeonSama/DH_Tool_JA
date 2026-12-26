@@ -36,7 +36,7 @@
    */
   function buildBook(chapterTabsEl) {
     const data = window.DH_WIKI_CATALOG || {};
-    const version = (data.meta && data.meta.version) || "v2.1.2";
+    const version = (data.meta && data.meta.version) || "v2.2.0";
     const commandsUrl =
       (data.meta && data.meta.commandsDocUrl) ||
       "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/assets/client_fix/client_console/COMMANDS.md";
@@ -158,10 +158,10 @@
             desc: "アカウント情報や利用履歴は一切収集しません。コード上で発生する全 5 種類の通信先をすべて公開しています。",
           },
           {
-            title: "収録 MOD・新呪文 5 種の効果を見たい",
+            title: "収録 MOD・新呪文 " + spells.length + " 種の効果を見たい",
             pg: "p.15〜",
             target: "features",
-            desc: "新呪文・クエスト日本語化・旧広漠マップ・実用系 13 種・バラエティ 9 種・F10 コマンド早見表をまとめて確認できます。",
+            desc: "新呪文・クエスト日本語化・旧広漠マップ・実用系 " + practical.length + " 種・バラエティ " + fun.length + " 種・F10 コマンド早見表をまとめて確認できます。",
           },
         ];
         for (let i = 0; i < cards.length; i += 1) {
@@ -849,7 +849,7 @@
             if (chunkIdx === spellChunks.length - 1) {
               const spNote = el("div", "p-note is-spell-foot");
               spNote.appendChild(el("span", "p-note-title", "使用時の前提"));
-              spNote.appendChild(rp("試合前にサーバー側で **「カスタムスペル(新呪文5種)」** を ON にし、参加者全員がクライアント **「MOD管理」** タブから `DH_TotemSpells_Client_p.pak` を導入したうえで、**ロビーの馬車**から装備してください。"));
+              spNote.appendChild(rp("試合前にサーバー側で **「カスタムスペル(新呪文" + spells.length + "種)」** を ON にし、参加者全員がクライアント **「MOD管理」** タブから `DH_TotemSpells_Client_p.pak` を導入したうえで、**ロビーの馬車**から装備してください（5 種ごとのページ送り・ロビー図鑑の解説動画に対応）。"));
               wrap.appendChild(spNote);
             }
             frag.appendChild(wrap);
@@ -1182,7 +1182,7 @@
    * @returns {HTMLElement} 表紙要素
    */
   function makeClosedCover(pageCount) {
-    const version = (window.DH_WIKI_CATALOG && window.DH_WIKI_CATALOG.meta && window.DH_WIKI_CATALOG.meta.version) || "v2.1.2";
+    const version = (window.DH_WIKI_CATALOG && window.DH_WIKI_CATALOG.meta && window.DH_WIKI_CATALOG.meta.version) || "v2.2.0";
     const div = el("div", "page-cover-closed");
 
     const art = el("img", "cover-closed-art");

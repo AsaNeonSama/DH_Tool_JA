@@ -4,11 +4,13 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use crate::consts::config::{
-    CONFIG_FILE_NAME, CONFIG_WRITE_SEQ, DEFAULT_EXE_RELATIVE_PATH, MAX_CONFIG_FILE_BYTES,
+    CONFIG_FILE_NAME, CONFIG_WRITE_SEQ, DEFAULT_EXE_RELATIVE_PATH, GAME_CONTENT_ROOT_DIR,
+    MAX_CONFIG_FILE_BYTES,
 };
+use crate::consts::discovery::RELATIVE_EXE_CANDIDATES;
 use crate::consts::messages::MODE_PLAIN;
 use crate::structs::builtin_dlls::BuiltinDllConfig;
-use crate::structs::config::{FileStatuses, LauncherConfig};
+use crate::structs::config::{BaseDirResolution, FileStatuses, LauncherConfig};
 use crate::structs::state::TempFileGuard;
 
 impl TempFileGuard {
@@ -87,10 +89,76 @@ pub fn read_bounded_utf8_file(path: &Path, max_bytes: u64) -> io::Result<String>
     }
 }
 
-/// Resolves the launcher base directory (current working directory, falling back to `.`).
+/// Returns `true` when `dir` contains any known relative Dread Hunger client executable layout.
+#[must_use]
+fn dir_has_client_layout(dir: &Path) -> bool {
+    RELATIVE_EXE_CANDIDATES
+        .iter()
+        .any(|rel: &&str| resolve_entry_path(dir, rel).is_file())
+}
+
+/// Selects the launcher base directory given an optional process working directory (`cwd`) and
+/// optional executable parent directory (`exe_dir`).
+///
+/// Priority:
+/// 1. `cwd` if it contains a valid client executable layout (normal double-click or explicit cwd).
+/// 2. `exe_dir` if it contains a valid client executable layout (fixes browser download "Open",
+///    UAC "Run as Administrator" `System32` cwd, shortcuts with missing Start-in, etc.).
+/// 3. `exe_dir` if it already holds `launcher_config.json`.
+/// 4. `cwd` if it already holds `launcher_config.json`.
+/// 5. `exe_dir` when available, otherwise `cwd`, otherwise `.`.
+#[must_use]
+pub fn resolve_base_dir_from(cwd: Option<&Path>, exe_dir: Option<&Path>) -> PathBuf {
+    if let Some(dir) = cwd {
+        if dir_has_client_layout(dir) {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = exe_dir {
+        if dir_has_client_layout(dir) {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = exe_dir {
+        if dir.join(CONFIG_FILE_NAME).is_file() {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = cwd {
+        if dir.join(CONFIG_FILE_NAME).is_file() {
+            return dir.to_path_buf();
+        }
+    }
+    if let Some(dir) = exe_dir {
+        return dir.to_path_buf();
+    }
+    if let Some(dir) = cwd {
+        return dir.to_path_buf();
+    }
+    PathBuf::from(".")
+}
+
+/// Resolves the launcher base directory together with the raw startup `cwd` and `current_exe`
+/// inputs so missing-executable diagnostics can expose sandbox/temp/working-directory redirections.
+#[must_use]
+pub fn resolve_base_dir_detailed() -> BaseDirResolution {
+    let initial_cwd: Option<PathBuf> = std::env::current_dir().ok();
+    let current_exe: Option<PathBuf> = std::env::current_exe().ok();
+    let exe_dir: Option<&Path> = current_exe.as_deref().and_then(Path::parent);
+    let base_dir: PathBuf = resolve_base_dir_from(initial_cwd.as_deref(), exe_dir);
+    BaseDirResolution {
+        initial_cwd,
+        current_exe,
+        base_dir,
+    }
+}
+
+/// Resolves the launcher base directory, checking both the current working directory and the
+/// parent directory of `current_exe()` so browser, shortcut, and elevated launches still locate
+/// the game directory and persist `launcher_config.json` next to `DH_ClientLauncher.exe`.
 #[must_use]
 pub fn resolve_base_dir() -> PathBuf {
-    std::env::current_dir().unwrap_or_else(|_: io::Error| PathBuf::from("."))
+    resolve_base_dir_detailed().base_dir
 }
 
 /// Lexically collapses `.` and safe `..` segments without requiring filesystem access.
@@ -220,6 +288,104 @@ pub fn evaluate_file_statuses(base_dir: &Path, config: &LauncherConfig) -> FileS
     let exe_exists: bool =
         !exe_trimmed.is_empty() && resolve_entry_path(base_dir, exe_trimmed).is_file();
     FileStatuses { exe_exists }
+}
+
+/// Formats an `io::Error` from `fs::metadata` into a concise Japanese diagnostic reason including
+/// the raw OS error code (distinguishing e.g. `os error 5` access/AV blocks from `os error 2/3`).
+fn format_metadata_error_reason(err: &io::Error) -> String {
+    let summary: &str = match err.kind() {
+        ErrorKind::NotFound => "ファイルまたは親フォルダが存在しません",
+        ErrorKind::PermissionDenied => {
+            "アクセスが拒否されました（セキュリティソフト・サンドボックス・権限設定の可能性）"
+        }
+        _ => "ファイル情報の取得に失敗しました",
+    };
+    if let Some(code) = err.raw_os_error() {
+        format!("{summary} (os error {code}: {err})")
+    } else {
+        format!("{summary} ({err})")
+    }
+}
+
+/// Probes `path` via `fs::metadata` and returns `None` when it is an accessible regular file, or
+/// a Japanese diagnostic explanation with exact OS error code when missing/inaccessible.
+#[must_use]
+pub fn diagnose_missing_exe_file(path: &Path) -> Option<String> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => None,
+        Ok(meta) if meta.is_dir() => Some("対象パスはファイルではなくディレクトリです".to_string()),
+        Ok(_meta) => Some("対象パスは通常のファイルではありません".to_string()),
+        Err(err) => Some(format_metadata_error_reason(&err)),
+    }
+}
+
+/// Probes a directory path via `fs::metadata` and returns a compact Japanese status token for logs.
+fn diagnose_dir_probe(dir: &Path) -> String {
+    match fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => "存在".to_string(),
+        Ok(_meta) => "ファイル(非フォルダ)".to_string(),
+        Err(err) => {
+            let label: &str = match err.kind() {
+                ErrorKind::NotFound => "不在",
+                ErrorKind::PermissionDenied => "アクセス拒否",
+                _ => "取得失敗",
+            };
+            if let Some(code) = err.raw_os_error() {
+                format!("{label}(os error {code})")
+            } else {
+                format!("{label}({:?})", err.kind())
+            }
+        }
+    }
+}
+
+/// Formats a two-line Japanese diagnostic report `(warn_line, info_line)` when the configured
+/// client executable cannot be accessed, exposing the resolved target path, exact `fs::metadata`
+/// OS error code, `current_exe`, initial `cwd`, `base_dir`, and `DreadHunger` subfolder status.
+#[must_use]
+pub fn format_missing_exe_diagnostics(
+    resolution: &BaseDirResolution,
+    configured_exe_path: &str,
+    had_existing_config: bool,
+) -> (String, String) {
+    let trimmed: &str = configured_exe_path.trim();
+    let (resolved_display, reason): (String, String) = if trimmed.is_empty() {
+        (
+            "(未設定)".to_string(),
+            "設定された実行ファイルパスが空です".to_string(),
+        )
+    } else {
+        let resolved: PathBuf = resolve_entry_path(&resolution.base_dir, trimmed);
+        let detail: String = diagnose_missing_exe_file(&resolved)
+            .unwrap_or_else(|| "一時的な状態不一致（再確認時は存在）".to_string());
+        (resolved.display().to_string(), detail)
+    };
+
+    let exe_display: String = resolution.current_exe.as_deref().map_or_else(
+        || "(取得不可)".to_string(),
+        |p: &Path| p.display().to_string(),
+    );
+    let cwd_display: String = resolution.initial_cwd.as_deref().map_or_else(
+        || "(取得不可)".to_string(),
+        |p: &Path| p.display().to_string(),
+    );
+    let base_display: String = resolution.base_dir.display().to_string();
+    let game_dir_status: String =
+        diagnose_dir_probe(&resolution.base_dir.join(GAME_CONTENT_ROOT_DIR));
+    let existing_label: &str = if had_existing_config {
+        "あり"
+    } else {
+        "なし"
+    };
+
+    let warn_line: String = format!(
+        "ゲーム実行ファイルが見つかりませんでした。確認先: {resolved_display} / 原因: {reason}"
+    );
+    let info_line: String = format!(
+        "診断パス情報: exe={exe_display} | 起動時cwd={cwd_display} | base_dir={base_display} | {GAME_CONTENT_ROOT_DIR}フォルダ={game_dir_status} | 設定exePath={trimmed} | 既存設定={existing_label}"
+    );
+
+    (warn_line, info_line)
 }
 
 /// Formats a human-readable Japanese launch mode summary for active built-in DLL

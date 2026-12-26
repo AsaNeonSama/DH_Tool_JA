@@ -1,6 +1,6 @@
 use dh_server_launcher::consts::console::PLAYER_NAME_LIST;
 use dh_server_launcher::consts::gui::{
-    APP_LICENSE_URL, CANNIBAL_RANDOM_KEY, CONSOLE_ITEM_PATHS, CONSOLE_SUMMON_KEYS,
+    APP_LICENSE_URL, APP_WIKI_URL, CANNIBAL_RANDOM_KEY, CONSOLE_ITEM_PATHS, CONSOLE_SUMMON_KEYS,
 };
 use dh_server_launcher::languages::{
     actor_display_name, api_text, gui_text, mod_description, player_role_name, render_app,
@@ -116,4 +116,6 @@ fn renders_japanese_server_app_gui_and_client_required_mod_messages() {
         APP_LICENSE_URL,
         "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE"
     );
+    assert_eq!(APP_WIKI_URL, "https://dh.asashishi.com/");
+    assert!(dh_win32::validate_https_url(APP_WIKI_URL).is_ok());
 }

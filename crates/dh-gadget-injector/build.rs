@@ -12,22 +12,22 @@ use std::process::{Command, ExitStatus};
 use sha2::{Digest, Sha256};
 
 /// Pinned Frida Gadget version embedded into the injector.
-const GADGET_VERSION: &str = "17.27.4";
+const GADGET_VERSION: &str = "17.31.1";
 /// Official GitHub Release `.xz` archive filename for `x86_64` Windows Frida Gadget.
-const GADGET_XZ_FILENAME: &str = "frida-gadget-17.27.4-windows-x86_64.dll.xz";
+const GADGET_XZ_FILENAME: &str = "frida-gadget-17.31.1-windows-x86_64.dll.xz";
 /// Locally cached zstd-22 compressed Frida Gadget DLL filename.
-const GADGET_ZST_FILENAME: &str = "frida-gadget-17.27.4-windows-x86_64.dll.zst";
+const GADGET_ZST_FILENAME: &str = "frida-gadget-17.31.1-windows-x86_64.dll.zst";
 /// Marker file recording `<EXPECTED_DLL_SHA256>:<zst_len>` for fast cache validation.
-const GADGET_MARKER_FILENAME: &str = "frida-gadget-17.27.4-windows-x86_64.dll.zst.sha256";
+const GADGET_MARKER_FILENAME: &str = "frida-gadget-17.31.1-windows-x86_64.dll.zst.sha256";
 /// Official GitHub Release download URL for the pinned Frida Gadget `.xz` archive.
 const GADGET_DOWNLOAD_URL: &str =
-    "https://github.com/frida/frida/releases/download/17.27.4/frida-gadget-17.27.4-windows-x86_64.dll.xz";
+    "https://github.com/frida/frida/releases/download/17.31.1/frida-gadget-17.31.1-windows-x86_64.dll.xz";
 
 /// Expected lowercase hex SHA-256 digest of the downloaded `.xz` archive.
-const EXPECTED_XZ_SHA256: &str = "ccce545b7b7f5aeed837df95566f74720e7520f01d5995d96e75f5454501ace3";
+const EXPECTED_XZ_SHA256: &str = "0e155af801b996dc0484538c61abb4059b58e15889c2d5a99b774f788a8c686a";
 /// Expected lowercase hex SHA-256 digest of the uncompressed `frida-gadget` DLL.
 const EXPECTED_DLL_SHA256: &str =
-    "e79d94834bde95493411e7626aee5fe5f18e1e47ca39fe16f5d1660067e67da1";
+    "802263463ff23098d7768ad9e5c9bd6ffe20b72012cc0f097b69a98b19ad9d6c";
 
 /// Convenience `Result` alias for build-script error propagation.
 type BuildResult<T> = std::result::Result<T, Box<dyn Error>>;

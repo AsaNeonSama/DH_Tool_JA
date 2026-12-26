@@ -418,6 +418,32 @@ function syncChannelActionButton(btn, channel, busy) {
 // ==================== モーダル制御関数 ====================
 
 /**
+ * コンパイル時に埋め込まれた公式日本語ガイド Wiki を既定のブラウザで開く。
+ */
+export async function openOfficialWiki() {
+  if (state.isOpeningWiki) return;
+  if (!hasBackendInvoke()) {
+    showToast("Tauri IPC が初期化されていません", "warn");
+    return;
+  }
+  const wikiBtn = byId("btnOpenWiki");
+  state.isOpeningWiki = true;
+  if (wikiBtn && "disabled" in wikiBtn) {
+    wikiBtn.disabled = true;
+  }
+  try {
+    await callBackend("open_wiki_url");
+  } catch (err) {
+    showToast("公式 Wiki を開けませんでした: " + String(err), "error");
+  } finally {
+    state.isOpeningWiki = false;
+    if (wikiBtn && "disabled" in wikiBtn) {
+      wikiBtn.disabled = false;
+    }
+  }
+}
+
+/**
  * ライセンス表示モーダルを閉じる。
  */
 export function closeLicenseModal() {
@@ -801,6 +827,9 @@ function cancelLauncherUpdate() {
  * ライセンスモーダル・自動更新モーダルおよび Escape キー閉鎖イベントを登録する。
  */
 export function bindModalEvents() {
+  // 公式日本語ガイド Wiki を既定ブラウザで起動
+  onById("btnOpenWiki", "click", openOfficialWiki);
+
   // アプリ内ライセンスモーダル
   onById("btnShowLicense", "click", openLicenseModal);
   onById("btnCloseLicenseModal", "click", closeLicenseModal);

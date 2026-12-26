@@ -6,13 +6,16 @@ use dh_gadget_injector::sweep_default_stale_run_dirs;
 use tauri::Manager;
 
 use crate::commands;
-use crate::config::{load_or_create_config_in, resolve_base_dir};
+use crate::config::{
+    evaluate_file_statuses, format_missing_exe_diagnostics, resolve_base_dir_detailed,
+};
 use crate::consts::app::{CLIENT_APP_INSTANCE_MUTEX_NAME, MAIN_WINDOW_LABEL, MAIN_WINDOW_TITLE};
-use crate::consts::events::{CATEGORY_PAK, CATEGORY_SYS, LEVEL_INFO, LEVEL_WARN};
+use crate::consts::events::{CATEGORY_PAK, CATEGORY_SYS, LEVEL_INFO, LEVEL_OK, LEVEL_WARN};
+use crate::discovery::init_startup_config_in;
 use crate::instance_guard::{focus_existing_window, try_acquire_app_instance};
 use crate::launcher::{make_log_event, push_buffered_log, sync_running_game_state};
 use crate::pak_mods::evaluate_pak_mods_overview;
-use crate::structs::config::LauncherConfig;
+use crate::structs::config::{BaseDirResolution, FileStatuses, LauncherConfig, StartupConfigInit};
 use crate::structs::pak_mods::PakModsOverview;
 use crate::structs::state::{AppInstanceGuard, AppState, LogBuffer, TrackedProcess};
 
@@ -115,9 +118,12 @@ pub fn run() -> Result<(), String> {
 
     sweep_default_stale_run_dirs();
 
-    let base_dir: PathBuf = resolve_base_dir();
-    let initial_config: LauncherConfig =
-        load_or_create_config_in(&base_dir).unwrap_or_else(|_: String| LauncherConfig::default());
+    let base_resolution: BaseDirResolution = resolve_base_dir_detailed();
+    let base_dir: PathBuf = base_resolution.base_dir.clone();
+    let _: std::io::Result<()> = std::env::set_current_dir(&base_dir);
+    let startup_cfg: StartupConfigInit = init_startup_config_in(&base_dir, true);
+    let initial_config: LauncherConfig = startup_cfg.config;
+    let initial_statuses: FileStatuses = evaluate_file_statuses(&base_dir, &initial_config);
 
     let logs: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
     push_buffered_log(
@@ -129,6 +135,31 @@ pub fn run() -> Result<(), String> {
             "DH_ClientLauncher の初期化が完了しました。",
         ),
     );
+    if let Some(ref detected_path) = startup_cfg.auto_detected_path {
+        let notice: String = if startup_cfg.had_existing_config {
+            format!("設定済みの実行ファイルが見つからなかったため自動検出で更新しました: {detected_path}")
+        } else {
+            format!("初回起動時に実行ファイルを自動検出しました: {detected_path}")
+        };
+        push_buffered_log(
+            &logs,
+            make_log_event(LEVEL_OK, CATEGORY_SYS, "auto-detect", notice),
+        );
+    } else if !initial_statuses.exe_exists {
+        let (warn_line, info_line): (String, String) = format_missing_exe_diagnostics(
+            &base_resolution,
+            &initial_config.exe_path,
+            startup_cfg.had_existing_config,
+        );
+        push_buffered_log(
+            &logs,
+            make_log_event(LEVEL_WARN, CATEGORY_SYS, "exe-diag", warn_line),
+        );
+        push_buffered_log(
+            &logs,
+            make_log_event(LEVEL_INFO, CATEGORY_SYS, "exe-diag", info_line),
+        );
+    }
 
     let initial_exe_path: String = initial_config.exe_path.clone();
     let startup_pak_overview: PakModsOverview =
@@ -150,6 +181,7 @@ pub fn run() -> Result<(), String> {
 
     let app_state: AppState = AppState {
         base_dir,
+        base_resolution,
         config: Mutex::new(initial_config),
         tracked: Arc::new(Mutex::new(TrackedProcess::default())),
         logs,
@@ -189,6 +221,7 @@ pub fn run() -> Result<(), String> {
             commands::terminate_game,
             commands::get_process_status,
             commands::get_license_text,
+            commands::open_wiki_url,
             commands::get_pak_mods_status,
             commands::verify_single_pak_mod,
             commands::download_pak_mod,

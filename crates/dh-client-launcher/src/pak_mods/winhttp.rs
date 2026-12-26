@@ -37,6 +37,7 @@ mod win_impl {
     use std::time::{Duration, Instant};
 
     use sha2::{Digest, Sha512};
+    use windows::core::{Error as WinError, Result as WinResult, PCWSTR};
     use windows::Win32::Networking::WinHttp::{
         WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
         WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
@@ -47,7 +48,6 @@ mod win_impl {
         WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_CONTENT_TYPE,
         WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
     };
-    use windows_core::PCWSTR;
 
     use crate::consts::pak_mods::{
         MAX_HTTP_REDIRECTS, MAX_PAK_DOWNLOAD_BYTES, PAK_STREAM_BUFFER_SIZE,
@@ -161,7 +161,7 @@ mod win_impl {
                 &raw mut index,
             )
         }
-        .map_err(|err: windows_core::Error| format!("HTTP ステータスコード取得失敗: {err}"))?;
+        .map_err(|err: WinError| format!("HTTP ステータスコード取得失敗: {err}"))?;
         Ok(status)
     }
 
@@ -173,7 +173,7 @@ mod win_impl {
     ) -> Option<String> {
         let mut byte_len: u32 = 0;
         // SAFETY: Probe call with `None` buffer queries required byte length into `byte_len`.
-        let _probe: windows_core::Result<()> = unsafe {
+        let _probe: WinResult<()> = unsafe {
             WinHttpQueryHeaders(
                 request.as_raw(),
                 info_level,
@@ -190,7 +190,7 @@ mod win_impl {
         let mut buf: Vec<u16> = vec![0u16; u16_len];
         let mut actual_bytes: u32 = byte_len;
         // SAFETY: `buf` has at least `actual_bytes` bytes allocated for UTF-16 header text.
-        let ok: windows_core::Result<()> = unsafe {
+        let ok: WinResult<()> = unsafe {
             WinHttpQueryHeaders(
                 request.as_raw(),
                 info_level,
@@ -287,9 +287,7 @@ mod win_impl {
 
             // SAFETY: `req` is a valid open request handle.
             unsafe { WinHttpSendRequest(req.as_raw(), None, None, 0, 0, 0) }.map_err(
-                |err: windows_core::Error| {
-                    format!("配布サーバーへの接続・送信に失敗しました: {err}")
-                },
+                |err: WinError| format!("配布サーバーへの接続・送信に失敗しました: {err}"),
             )?;
 
             if cancel.load(Ordering::Acquire) {
@@ -298,9 +296,7 @@ mod win_impl {
 
             // SAFETY: `req` was successfully sent via `WinHttpSendRequest`.
             unsafe { WinHttpReceiveResponse(req.as_raw(), std::ptr::null_mut()) }.map_err(
-                |err: windows_core::Error| {
-                    format!("配布サーバーからの応答待機に失敗しました: {err}")
-                },
+                |err: WinError| format!("配布サーバーからの応答待機に失敗しました: {err}"),
             )?;
 
             let status: u32 = query_status_code(&req)?;
@@ -399,9 +395,7 @@ mod win_impl {
                     &raw mut bytes_read,
                 )
             }
-            .map_err(|err: windows_core::Error| {
-                format!("ダウンロードデータの受信に失敗しました: {err}")
-            })?;
+            .map_err(|err: WinError| format!("ダウンロードデータの受信に失敗しました: {err}"))?;
 
             if bytes_read == 0 {
                 break;

@@ -10,5 +10,7 @@ pub const DEFAULT_EXE_RELATIVE_PATH: &str =
     "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe";
 /// Expected Windows executable extension used by the file picker filter.
 pub const EXE_FILE_EXTENSION: &str = "exe";
+/// Top-level game content subdirectory expected alongside `DH_ClientLauncher.exe`.
+pub const GAME_CONTENT_ROOT_DIR: &str = "DreadHunger";
 /// Maximum allowed byte length when reading `launcher_config.json` (1 MiB).
 pub const MAX_CONFIG_FILE_BYTES: u64 = 1_048_576;

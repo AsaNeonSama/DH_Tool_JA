@@ -13,11 +13,13 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
 use crate::builtin_dlls::builtin_dll_catalog;
-use crate::config::{evaluate_file_statuses, normalize_display_path, save_config_in};
-use crate::consts::app::{
-    APP_LICENSE_TEXT, APP_LICENSE_URL, APP_VERSION, CLIENT_APP_INSTANCE_MUTEX_NAME,
+use crate::config::{
+    evaluate_file_statuses, format_missing_exe_diagnostics, normalize_display_path, save_config_in,
 };
-use crate::consts::config::EXE_FILE_EXTENSION;
+use crate::consts::app::{
+    APP_LICENSE_TEXT, APP_LICENSE_URL, APP_VERSION, APP_WIKI_URL, CLIENT_APP_INSTANCE_MUTEX_NAME,
+};
+use crate::consts::config::{CONFIG_FILE_NAME, EXE_FILE_EXTENSION};
 use crate::consts::events::{
     CATEGORY_PAK, CATEGORY_SYS, EVENT_APP_UPDATE_PROGRESS, EVENT_PAK_MOD_PROGRESS, LEVEL_ERR,
     LEVEL_INFO, LEVEL_OK, LEVEL_WARN,
@@ -80,6 +82,7 @@ fn snapshot_state(
         builtin_meta,
         pak_mods: None,
         license_url: APP_LICENSE_URL.to_string(),
+        wiki_url: APP_WIKI_URL.to_string(),
         version: APP_VERSION.to_string(),
     })
 }
@@ -160,6 +163,24 @@ pub async fn auto_detect_exe(
                 "auto-detect",
                 format!("実行ファイルを検出: {found_path}"),
             ),
+        );
+    } else {
+        let configured_exe_path: String = lock_mutex_recover(&inner.config).exe_path.clone();
+        let has_config: bool = inner.base_dir.join(CONFIG_FILE_NAME).is_file();
+        let (warn_line, info_line): (String, String) = format_missing_exe_diagnostics(
+            &inner.base_resolution,
+            &configured_exe_path,
+            has_config,
+        );
+        record_and_emit_log(
+            &app,
+            &inner.logs,
+            make_log_event(LEVEL_WARN, CATEGORY_SYS, "exe-diag", warn_line),
+        );
+        record_and_emit_log(
+            &app,
+            &inner.logs,
+            make_log_event(LEVEL_INFO, CATEGORY_SYS, "exe-diag", info_line),
         );
     }
     Ok(res)
@@ -291,6 +312,17 @@ pub async fn get_process_status(
 #[tauri::command]
 pub async fn get_license_text() -> Result<String, String> {
     Ok(APP_LICENSE_TEXT.to_string())
+}
+
+/// Tauri command opening the compile-time bundled official Japanese Wiki URL in the default browser.
+#[tauri::command]
+pub async fn open_wiki_url() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| dh_win32::shell_open_https_url(APP_WIKI_URL))
+        .await
+        .map_err(|err: tokio::task::JoinError| format!("Wiki 起動タスクが中断されました: {err}"))?
+        .map_err(|err: dh_win32::Win32Error| {
+            format!("公式 Wiki をブラウザで開けませんでした: {err}")
+        })
 }
 
 /// Tauri command re-verifying all catalogued client PAK MODs under `~dh_tool_mods`.

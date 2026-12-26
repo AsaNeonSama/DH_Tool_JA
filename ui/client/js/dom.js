@@ -41,6 +41,7 @@ export const els = {
   reverifyAllPaksBtn: document.getElementById("reverifyAllPaksBtn"),
   pakManagedDirText: document.getElementById("pakManagedDirText"),
   pakModList: document.getElementById("pakModList"),
+  footerWikiBtn: document.getElementById("footerWikiBtn"),
   footerUpdateBtn: document.getElementById("footerUpdateBtn"),
   footerLicenseBtn: document.getElementById("footerLicenseBtn"),
   footerVersion: document.getElementById("footerVersion"),

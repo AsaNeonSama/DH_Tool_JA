@@ -55,7 +55,7 @@ pub const PROLOGUE_TOTEM_SPELL_IS_VALID_CASTING_TARGET: &[u8] = &[
     0x48, 0x89, 0x74, 0x24, 0x18, // mov qword ptr [rsp+18h], rsi
 ];
 
-/// Detour specification for `UDH_TotemSpell::IsValidCastingTarget`.
+/// Detour specification for `UDH_TotemSpell::IsValidCastingTarget` (`0xEED5C0`).
 pub const DETOUR_TOTEM_SPELL_IS_VALID_CASTING_TARGET: DetourSpec = DetourSpec {
     name: "UDH_TotemSpell::IsValidCastingTarget",
     rva: RVA_TOTEM_SPELL_IS_VALID_CASTING_TARGET,

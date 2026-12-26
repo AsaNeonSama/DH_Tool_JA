@@ -6,12 +6,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::config::{
-    ensure_server_working_dir, load_or_create_config, AppConfig, ConfigLoadOutcome, LoadedConfig,
-    CONFIG_RELATIVE_PATH,
+    ensure_server_working_dir, AppConfig, ConfigLoadOutcome, LoadedConfig, CONFIG_RELATIVE_PATH,
 };
 use crate::consts::gui::{
-    APP_LICENSE_URL, CONTENT_MOD_ID_TOTEM_SPELLS, CONTENT_MOD_ID_UE_VOICE, GUI_APP_VERSION,
-    MAX_COAL_BURN_RATE, MAX_CONSOLE_LOG_DETAIL_CHARS, MAX_CONSOLE_LOG_ENTRIES,
+    APP_LICENSE_URL, APP_WIKI_URL, CONTENT_MOD_ID_TOTEM_SPELLS, CONTENT_MOD_ID_UE_VOICE,
+    GUI_APP_VERSION, MAX_COAL_BURN_RATE, MAX_CONSOLE_LOG_DETAIL_CHARS, MAX_CONSOLE_LOG_ENTRIES,
     MAX_DAYS_BEFORE_BLIZZARD, MAX_DAY_MINUTES, MAX_MAX_PLAYERS, MAX_MULTIPLIER_THREE,
     MAX_SERVER_LOG_ENTRIES, MAX_SERVER_LOG_MESSAGE_CHARS, MAX_THRALLS, MIN_COAL_BURN_RATE,
     MIN_DAYS_BEFORE_BLIZZARD, MIN_DAY_MINUTES, MIN_MAX_PLAYERS, MIN_MULTIPLIER_QUARTER,
@@ -19,6 +18,7 @@ use crate::consts::gui::{
     REQ_DETAIL_UE_VOICE,
 };
 use crate::consts::server::{LEGACY_GADGET_DLL_FILENAME, MAP_OPTIONS};
+use crate::discovery::init_startup_config_in;
 use crate::format::{format_local_time, truncate_utf8_chars};
 use crate::gui::console::{build_admin_console_catalog, default_console_draft};
 use crate::languages;
@@ -28,6 +28,7 @@ use crate::mods::{
     SELECTABLE_CONTENT_MOD_OPTIONS, SELECTABLE_MOD_OPTIONS,
 };
 use crate::server::supervisor::build_ue_map_argument;
+use crate::structs::config::StartupServerConfigInit;
 use crate::structs::console::ConsoleLogRecord;
 use crate::structs::gui::{
     ConflictPairDto, ConsoleLogEntryDto, DefaultModDto, GuiAppState, GuiSharedData, GuiSnapshot,
@@ -383,7 +384,10 @@ impl GuiAppState {
         let default_cfg: AppConfig = AppConfig::default();
         let _: bool = ensure_server_working_dir(&default_cfg.shipping_executable);
 
-        let loaded: LoadedConfig = load_or_create_config();
+        let base_dir: PathBuf =
+            std::env::current_dir().unwrap_or_else(|_: std::io::Error| PathBuf::from("."));
+        let startup: StartupServerConfigInit = init_startup_config_in(&base_dir, true);
+        let loaded: LoadedConfig = startup.loaded;
         let default_settings: MatchSettingsDto = MatchSettingsDto::from(ServerSettings::default());
         let initial_status: ServerMonitorStateDto = idle_server_monitor_state(&loaded.config);
         let ui_draft: UiSessionDraftDto = UiSessionDraftDto {
@@ -402,14 +406,34 @@ impl GuiAppState {
             },
         };
 
+        let mut server_logs: VecDeque<ServerLogEntryDto> =
+            VecDeque::with_capacity(MAX_SERVER_LOG_ENTRIES);
+        let mut next_log_id: u64 = 1;
+        if let Some(ref detected_path) = startup.auto_detected_path {
+            let notice: String = if startup.had_existing_config {
+                format!(
+                    "設定済みのサーバー実行ファイルが見つからなかったため自動検出で更新しました: {detected_path}"
+                )
+            } else {
+                format!("初回起動時にサーバー実行ファイルを自動検出しました: {detected_path}")
+            };
+            server_logs.push_back(ServerLogEntryDto {
+                id: next_log_id,
+                time: format_local_time(),
+                level: ServerLogLevel::Success,
+                message: notice,
+            });
+            next_log_id = next_log_id.saturating_add(1);
+        }
+
         let shared: GuiSharedData = GuiSharedData {
             config: loaded.config,
             config_outcome: loaded.outcome,
             ui_draft,
             server_status: initial_status,
             console_logs: VecDeque::with_capacity(MAX_CONSOLE_LOG_ENTRIES),
-            server_logs: VecDeque::with_capacity(MAX_SERVER_LOG_ENTRIES),
-            next_log_id: 1,
+            server_logs,
+            next_log_id,
         };
 
         Self {
@@ -508,6 +532,7 @@ impl GuiAppState {
         GuiSnapshot {
             app_version: GUI_APP_VERSION.to_string(),
             license_url: APP_LICENSE_URL.to_string(),
+            wiki_url: APP_WIKI_URL.to_string(),
             config: guard.config.clone(),
             config_outcome,
             config_notice,

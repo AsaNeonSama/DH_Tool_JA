@@ -1,6 +1,7 @@
 pub mod config;
 pub mod console;
 pub mod consts;
+pub mod discovery;
 pub mod format;
 pub mod gui;
 pub mod languages;

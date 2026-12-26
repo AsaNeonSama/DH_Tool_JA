@@ -351,9 +351,9 @@ pub async fn launch_client_process(
         dead_prev.detach().await;
     }
 
-    // 4. Check installed managed PAK MODs under `~dh_tool_mods` off the async executor
-    //    (auto-repair missing/bad `.sig` without blocking launch on SHA-512 mismatch)
-    //    and collect verified PAK MOD IDs to silently activate registered companion DLLs.
+    // 4. Verify installed PAK MODs off the async executor: auto-repair missing/bad `.sig` strictly
+    //    inside `~dh_tool_mods`, and recursively match verified PAKs anywhere under `Content\Paks\`
+    //    to silently activate registered companion DLLs without blocking launch on SHA-512 mismatch.
     let verify_base_dir: PathBuf = base_dir.clone();
     let verify_exe_path: String = config.exe_path.clone();
     let pak_verify_res: Result<PreLaunchPakVerifyOutcome, String> =
@@ -457,6 +457,10 @@ pub async fn launch_client_process(
         } else {
             "展開・SHA-512検証完了"
         };
+        let matched_suffix: String = pak_verify_outcome
+            .matched_pak_paths
+            .get(companion.pak_mod_id)
+            .map_or_else(String::new, |rel: &PathBuf| format!(" ({})", rel.display()));
         record_and_emit_log(
             &app,
             &logs,
@@ -465,7 +469,7 @@ pub async fn launch_client_process(
                 CATEGORY_PAK,
                 "companion",
                 format!(
-                    "PAK「{}」導入検出 → 補助DLL自動適用: {} [{} / {state_label} ({short_sha})]",
+                    "PAK「{}」導入検出{matched_suffix} → 補助DLL自動適用: {} [{} / {state_label} ({short_sha})]",
                     companion.pak_mod_id, companion.label, companion.file_name
                 ),
             ),

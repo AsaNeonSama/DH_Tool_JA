@@ -3,13 +3,9 @@ pub const MAX_VDF_FILE_BYTES: u64 = 4_194_304;
 /// Maximum number of deduplicated Steam library root directories inspected during auto-detection.
 pub const MAX_STEAM_LIBRARY_ROOTS: usize = 256;
 
-/// Relative client executable paths checked first before scanning Steam drives.
-pub const RELATIVE_EXE_CANDIDATES: &[&str] = &[
-    "./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
-    "./DreadHunger-Win64-Shipping.exe",
-    "../DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe",
-    "../DreadHunger-Win64-Shipping.exe",
-];
+/// Canonical relative client executable path checked first before scanning Steam drives.
+pub const RELATIVE_EXE_CANDIDATES: &[&str] =
+    &["./DreadHunger/Binaries/Win64/DreadHunger-Win64-Shipping.exe"];
 
 /// Relative executable suffix inside each Steam library root folder.
 pub const STEAM_COMMON_SUFFIX: &str =

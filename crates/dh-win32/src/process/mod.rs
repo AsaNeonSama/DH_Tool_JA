@@ -14,6 +14,6 @@ pub use pe::{
 pub use snapshot::{find_processes_by_name, list_processes};
 pub use spawn::{
     build_command_line, build_unicode_environment_block, build_unicode_environment_block_filtered,
-    shell_open_uri, spawn_detached_gui, spawn_suspended, spawn_suspended_console,
-    spawn_suspended_gui,
+    shell_open_https_url, shell_open_uri, spawn_detached_gui, spawn_suspended,
+    spawn_suspended_console, spawn_suspended_gui, validate_https_url,
 };

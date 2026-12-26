@@ -40,6 +40,8 @@ export const state = {
   pendingDeleteMod: null,
   isDeletingPak: false,
   appVersion: "",
+  wikiUrl: "",
+  isOpeningWiki: false,
   updateCheckResult: null,
   updateModalMode: "idle",
   updateErrorMessage: "",

@@ -605,8 +605,10 @@ table.p-table th:last-child {
 }
 
 .tiers strong {
+  display: block;
   font-weight: 600;
   color: var(--ink);
+  white-space: pre-line;
 }
 
 /* PAK MOD カード（大画面ではプレビューサムネも大きく表示） */

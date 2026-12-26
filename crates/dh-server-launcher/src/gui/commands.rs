@@ -17,8 +17,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::{save_config as persist_config_file, validate_app_config, AppConfig};
 use crate::consts::gui::{
-    EMBEDDED_LICENSE_TEXT, EVENT_APP_UPDATE_PROGRESS, EVENT_CONSOLE_LOG, EVENT_SERVER_STATE,
-    GUI_APP_VERSION, MAIN_WINDOW_LABEL, SUPERVISOR_EXIT_TIMEOUT_SECS, SUPERVISOR_STOP_TIMEOUT_SECS,
+    APP_WIKI_URL, EMBEDDED_LICENSE_TEXT, EVENT_APP_UPDATE_PROGRESS, EVENT_CONSOLE_LOG,
+    EVENT_SERVER_STATE, GUI_APP_VERSION, MAIN_WINDOW_LABEL, SUPERVISOR_EXIT_TIMEOUT_SECS,
+    SUPERVISOR_STOP_TIMEOUT_SECS,
 };
 use crate::gui::console::dispatch_admin_console_action;
 use crate::gui::state::{
@@ -405,6 +406,17 @@ pub async fn stop_server(app: AppHandle, state: State<'_, GuiAppState>) -> Resul
 #[tauri::command]
 pub async fn get_license_text() -> Result<String, String> {
     Ok(EMBEDDED_LICENSE_TEXT.to_string())
+}
+
+/// Opens the compile-time bundled official Japanese Wiki URL in the default browser.
+#[tauri::command]
+pub async fn open_wiki_url() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| dh_win32::shell_open_https_url(APP_WIKI_URL))
+        .await
+        .map_err(|err: tokio::task::JoinError| format!("Wiki 起動タスクが中断されました: {err}"))?
+        .map_err(|err: dh_win32::Win32Error| {
+            format!("公式 Wiki をブラウザで開けませんでした: {err}")
+        })
 }
 
 /// Queries GitHub for the latest official Release and Pre-Release of `DH_ServerLauncher.exe`.

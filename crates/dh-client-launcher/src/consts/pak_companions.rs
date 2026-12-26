@@ -22,7 +22,7 @@ pub const EMBEDDED_PAK_COMPANION_TOTEM_SPELLS_ZST: &[u8] = include_bytes!(concat
 pub const PAK_COMPANION_REGISTRY: &[PakCompanionDllSpec] = &[PakCompanionDllSpec {
     id: "totem_spells_companion",
     pak_mod_id: "totem_spells",
-    label: "カスタムスペル補助 (エネルギー譲渡: 仲間傀儡ターゲット限定)",
+    label: "カスタムスペル補助 (エネルギー譲渡 / 錯乱 / 魔導書UI)",
     file_name: "dh_client_totem_spells.dll",
     subdir_prefix: "pak_companion_totem_spells_",
     expected_sha512: PAK_COMPANION_TOTEM_SPELLS_SHA512,

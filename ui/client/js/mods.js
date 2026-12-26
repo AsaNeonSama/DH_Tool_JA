@@ -335,8 +335,10 @@ export function syncPakModCard(card, mod, overview) {
   }
   const detailEl = card.querySelector('[data-role="pak-detail-text"]');
   if (detailEl) {
+    const detailText = typeof mod.statusDetail === "string" ? mod.statusDetail.trim() : "";
     detailEl.className = "pak-detail-text" + (mod.needsAttention ? " is-error" : "");
-    detailEl.textContent = mod.statusDetail;
+    detailEl.textContent = detailText;
+    detailEl.hidden = detailText.length === 0;
   }
 
   const badge = card.querySelector('[data-role="pak-status-badge"]');

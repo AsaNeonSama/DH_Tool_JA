@@ -30,6 +30,8 @@ export const state = {
   planSyncTimer: null,
   submittingConsole: false,
   licenseText: null,
+  wikiUrl: "",
+  isOpeningWiki: false,
   appVersion: "",
   updateCheckResult: null,
   updateModalMode: "idle",

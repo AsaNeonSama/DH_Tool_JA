@@ -1,7 +1,7 @@
 /**
  * @file カスタムスペル共通基盤パッチ（完全ゼロ資産・純 JS UClass メモリ合成 + 中央ディスパッチャ）。
  * サーバー側 .pak / .uasset / .uexp を一切使用せず、UE4 ネイティブ API で UBlueprintGeneratedClass を
- * メモリ上に動的合成し、クライアント側 BP_DreadGameInstance.ThrallSpells [5..9] とビット一致する
+ * メモリ上に動的合成し、クライアント側 BP_DreadGameInstance.ThrallSpells [5..10] とビット一致する
  * ClassNetCacheChecksum を維持したまま各スペル個別スクリプトへ処理をディスパッチする。
  *
  * 読み込み順序（バンドル内で必ず最初に実行）:
@@ -11,6 +11,7 @@
  * 4. カスタムスペル_テレポート.js     ([7] TS_Teleport_C)
  * 5. カスタムスペル_威嚇.js           ([8] TS_Intimidate_C)
  * 6. カスタムスペル_エネルギー譲渡.js ([9] TS_Transfer_C)
+ * 7. カスタムスペル_錯乱.js           ([10] TS_HellManifest_C)
  */
 (function () {
     'use strict';
@@ -55,7 +56,11 @@
         UClass_SetUpRuntimeReplicationData: 0x12CF0B0,
         UBlueprintGeneratedClass_UpdateCustomPropertyListForPostConstruction: 0x23C3C10,
 
-        // 共通 StaticClass 取得
+        // 共通 StaticClass 取得・複製アクター基盤 API
+        AActor_GetPrivateStaticClass: 0x2984D50,
+        USceneComponent_GetPrivateStaticClass: 0x2AC8570,
+        AActor_SetRootComponent: 0x22EA020,
+        UActorComponent_RegisterComponent: 0x24049F0,
         UDH_TotemSpell_StaticClass: 0xEF7CA0,
         UDH_TotemSpell_Summoning_StaticClass: 0xEFD210,
         ADH_HumanCharacter_GetPrivateStaticClass: 0xEC3DA0,
@@ -67,6 +72,8 @@
         UDH_GameInstance_Init: 0xD9A200,
         ADH_GameState_HandleMatchHasStarted: 0xD99080,
         ADH_GameState_Tick: 0xDAD420,
+        ADH_GameStateBase_OnSpellExpired: 0xDA2460,
+        AActor_ForceNetUpdate: 0x22D8050,
 
         // クライアント RPC 診断（onEnter のみ）
         ADH_PC_SetEquippedSpells_Impl: 0xE4E2B0,
@@ -89,6 +96,7 @@
         UObject_InternalIndex: 0x0C,
         UObject_ClassPrivate: 0x10,
         UObject_NamePrivate: 0x18,
+        UObject_OuterPrivate: 0x20,
         UStruct_ChainArray: 0x30,
         UStruct_ChainDepth: 0x38,
         FUObjectArray_Objects: 0x10,
@@ -99,8 +107,17 @@
         UClass_ClassConfigName: 0xE8,
         UClass_ClassDefaultObject: 0x118,
 
+        AActor_NetFlags58: 0x58,
+        AActor_NetFlags59: 0x59,
+        AActor_NetFlags5B: 0x5B,
+        AActor_RemoteRole: 0x5F,
         AActor_Owner: 0xE0,
+        AActor_NetUpdateFrequency: 0x108,
+        AActor_MinNetUpdateFrequency: 0x10C,
         AActor_RootComponent: 0x130,
+        UActorComponent_OwnerPrivate: 0xA0,
+        USceneComponent_RelativeLocation: 0x11C,
+        USceneComponent_Mobility: 0x14F,
         USceneComponent_ComponentToWorldTrans: 0x1D0,
 
         UWorld_OwningGameInstance: 0x180,
@@ -108,6 +125,11 @@
 
         UDH_GameInstance_ThrallSpells: 0x440,
         ADH_GameState_PlayerArray: 0x238,
+        ADH_GameStateBase_ActiveSpells: 0x338,
+        FSpellInstance_Size: 0x10,
+        FSpellInstance_SpellClass: 0x00,
+        FSpellInstance_CastTier: 0x08,
+        FSpellInstance_CastTime: 0x0C,
 
         APawn_PlayerState: 0x240,
         APawn_Controller: 0x258,
@@ -125,6 +147,7 @@
         UDH_TotemSpell_TargetingType: 0x7A,
         UDH_TotemSpell_Duration: 0x80,
         UDH_TotemSpell_CooldownTime: 0xD4,
+        UDH_TotemSpell_MaxConcurrentInstances_Global: 0xD8,
         UDH_TotemSpell_MaxConcurrentInstances_PerPlayer: 0xDC,
         UDH_TotemSpell_ValidCastingTargets: 0xE0,
         UDH_TotemSpell_bAllowCorpseTargets: 0xF0,
@@ -167,6 +190,10 @@
         'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' }
     );
 
+    var AActor_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.AActor_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
+    var USceneComponent_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.USceneComponent_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
+    var AActor_SetRootComponent = new NativeFunction(moduleBase.add(RVA.AActor_SetRootComponent), 'uint8', ['pointer', 'pointer'], { abi: 'win64', exceptions: 'propagate' });
+    var UActorComponent_RegisterComponent = new NativeFunction(moduleBase.add(RVA.UActorComponent_RegisterComponent), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UDH_TotemSpell_StaticClass = new NativeFunction(moduleBase.add(RVA.UDH_TotemSpell_StaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
     var UDH_TotemSpell_Summoning_StaticClass = new NativeFunction(moduleBase.add(RVA.UDH_TotemSpell_Summoning_StaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
     var ADH_HumanCharacter_GetPrivateStaticClass = new NativeFunction(moduleBase.add(RVA.ADH_HumanCharacter_GetPrivateStaticClass), 'pointer', [], { abi: 'win64', exceptions: 'propagate' });
@@ -176,6 +203,8 @@
     var UDH_TotemSpell_Expire = new NativeFunction(moduleBase.add(RVA.UDH_TotemSpell_Expire), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var UDH_TotemSpell_GetPlayerCaster = new NativeFunction(moduleBase.add(RVA.UDH_TotemSpell_GetPlayerCaster), 'pointer', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
     var ADH_Character_IsAlive = new NativeFunction(moduleBase.add(RVA.ADH_Character_IsAlive), 'uint8', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
+    var ADH_GameStateBase_OnSpellExpired = new NativeFunction(moduleBase.add(RVA.ADH_GameStateBase_OnSpellExpired), 'void', ['pointer', 'pointer', 'uint8'], { abi: 'win64', exceptions: 'propagate' });
+    var AActor_ForceNetUpdate = new NativeFunction(moduleBase.add(RVA.AActor_ForceNetUpdate), 'void', ['pointer'], { abi: 'win64', exceptions: 'propagate' });
 
     // 共通 UClass キャッシュ・動的合成状態・ワールド追跡変数
     var cachedClasses = {
@@ -186,6 +215,7 @@
     };
 
     var synthesizedSpellClasses = new Map();
+    var synthesizedActorClasses = new Map();
     var registeredTargetKeys = new Set();
     var inSpellRegistration = false;
     var trackedWorldKey = '';
@@ -920,6 +950,109 @@
     }
 
     /**
+     * 動的合成済みカスタムスペルの UClass ポインタをクラス名から取得する。
+     * @param {string} className - クラス名（例: TS_HellManifest_C）。
+     * @returns {NativePointer} 有効な UClass ポインタ（未合成時は NULL）。
+     */
+    function getSynthesizedSpellClass(className) {
+        if (!className) {
+            return ptr(0);
+        }
+        var cls = synthesizedSpellClasses.get(className);
+        if (cls && !cls.isNull() && !isPendingKill(cls)) {
+            return cls;
+        }
+        return ptr(0);
+    }
+
+    /**
+     * UDH_TotemSpell インスタンスの Outer（通常 ADH_SpellManager）が生存しているか判定する。
+     * SetIsThrall(0) 等で SpellManager が破棄・PendingKill になった場合の取りこぼし検知に用いる。
+     * @param {NativePointer} spellPtr - 対象 UDH_TotemSpell インスタンスポインタ。
+     * @returns {boolean} Outer が有効かつ PendingKill でなければ true。
+     */
+    function isSpellOuterAlive(spellPtr) {
+        if (!spellPtr || spellPtr.isNull() || isPendingKill(spellPtr)) {
+            return false;
+        }
+        try {
+            var outerPtr = spellPtr.add(OFFSETS.UObject_OuterPrivate).readPointer();
+            return !outerPtr.isNull() && !isPendingKill(outerPtr);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * ADH_GameStateBase::ActiveSpells（+0x338）に残留した指定スペルクラスの FSpellInstance を
+     * 存在確認付きで安全に除去し、ForceNetUpdate で全クライアントへ即時レプリケーションする。
+     * バニラ ADH_GameStateBase::OnSpellExpired（0xDA2460）は未発見時の Index=-1 チェックを欠くため、
+     * 必ず配列内の一致エントリと有限 CastTime を事前検証してから呼び出す。
+     * @param {NativePointer} spellClassPtr - 除去対象の UDH_TotemSpell 派生 UClass ポインタ。
+     * @param {NativePointer} [gameStatePtr] - 対象 ADH_GameStateBase ポインタ（省略時は追跡中の GameState）。
+     * @returns {number} 除去した FSpellInstance 件数。
+     */
+    function removeSpellClassFromGameStateActiveSpells(spellClassPtr, gameStatePtr) {
+        var gs = (gameStatePtr && !gameStatePtr.isNull()) ? gameStatePtr : currentGameState;
+        if (!gs || gs.isNull() || isPendingKill(gs)) {
+            return 0;
+        }
+        if (!spellClassPtr || spellClassPtr.isNull() || isPendingKill(spellClassPtr)) {
+            return 0;
+        }
+
+        var activeSpellsPtr = gs.add(OFFSETS.ADH_GameStateBase_ActiveSpells);
+        var removedCount = 0;
+
+        for (var attempt = 0; attempt < 16; attempt++) {
+            var dataPtr = activeSpellsPtr.readPointer();
+            var num = activeSpellsPtr.add(8).readS32();
+            if (dataPtr.isNull() || num <= 0 || num > 64) {
+                break;
+            }
+
+            var matchedTier = -1;
+            for (var i = 0; i < num; i++) {
+                var elemPtr = dataPtr.add(i * OFFSETS.FSpellInstance_Size);
+                var elemClass = elemPtr.add(OFFSETS.FSpellInstance_SpellClass).readPointer();
+                if (!elemClass.equals(spellClassPtr)) {
+                    continue;
+                }
+                var elemCastTime = elemPtr.add(OFFSETS.FSpellInstance_CastTime).readFloat();
+                if (!Number.isFinite(elemCastTime) || elemCastTime >= 3.4e38) {
+                    continue;
+                }
+                matchedTier = elemPtr.add(OFFSETS.FSpellInstance_CastTier).readU8();
+                break;
+            }
+
+            if (matchedTier < 0) {
+                break;
+            }
+
+            try {
+                ADH_GameStateBase_OnSpellExpired(gs, spellClassPtr, matchedTier);
+            } catch (eExpire) {
+                log('ActiveSpells 残留除去例外: ' + eExpire.message);
+                break;
+            }
+
+            var afterNum = activeSpellsPtr.add(8).readS32();
+            removedCount++;
+            if (afterNum >= num) {
+                break;
+            }
+        }
+
+        if (removedCount > 0) {
+            try {
+                AActor_ForceNetUpdate(gs);
+            } catch (eNet) {}
+        }
+        return removedCount;
+    }
+
+    /**
      * 動的合成したカスタムスペルクラスの CDO へ共通属性および各スペル固有設定を反映する。
      * @param {NativePointer} cdo - 合成 UClass の ClassDefaultObject ポインタ。
      * @param {Object} spec - 登録済みスペル定義オブジェクト。
@@ -932,6 +1065,9 @@
         cdo.add(OFFSETS.UDH_TotemSpell_TargetingType).writeU8(spec.targetingType);
         writeTierTMap(cdo.add(OFFSETS.UDH_TotemSpell_Duration), spec.durationMap, false);
         cdo.add(OFFSETS.UDH_TotemSpell_CooldownTime).writeFloat(spec.cooldownTime);
+        if (typeof spec.maxConcurrentGlobal === 'number') {
+            cdo.add(OFFSETS.UDH_TotemSpell_MaxConcurrentInstances_Global).writeS32(spec.maxConcurrentGlobal);
+        }
         if (typeof spec.maxConcurrentPerPlayer === 'number') {
             cdo.add(OFFSETS.UDH_TotemSpell_MaxConcurrentInstances_PerPlayer).writeS32(spec.maxConcurrentPerPlayer);
         }
@@ -1029,6 +1165,150 @@
     }
 
     /**
+     * クライアント専用 VFX 等の複製 AActor 派生 UBlueprintGeneratedClass をメモリ上に動的合成し RootSet 保護する。
+     * SuperClass を AActor、追加複製変数・RPC をゼロとすることでクライアント側調理済み BP と
+     * ClassNetCacheChecksum を完全一致させ、サーバーからのスポーン・破棄をネイティブ複製させる。
+     * @param {string} packagePath - アセットパッケージパス（例: /Game/Mods/TotemSpells/Example/BP_ExampleVFX）。
+     * @param {string} className - クラス名（例: BP_ExampleVFX_C）。
+     * @returns {NativePointer} 合成または取得した UClass ポインタ（失敗時は NULL）。
+     */
+    function synthesizeOrGetReplicatedActorClass(packagePath, className) {
+        if (!packagePath || !className) {
+            return ptr(0);
+        }
+        var fullPath = packagePath + '.' + className;
+        var cached = synthesizedActorClasses.get(fullPath);
+        if (cached && !cached.isNull() && !isPendingKill(cached)) {
+            return cached;
+        }
+
+        var uClassStatic = UClass_GetPrivateStaticClass();
+        var existing = StaticFindObject(uClassStatic, ANY_PACKAGE, Memory.allocUtf16String(fullPath), 0);
+        if (existing && !existing.isNull() && !isPendingKill(existing)) {
+            synthesizedActorClasses.set(fullPath, existing);
+            addToRootSet(existing);
+            return existing;
+        }
+
+        var bpgcStatic = UBlueprintGeneratedClass_GetPrivateStaticClass();
+        var uObjectStatic = UObject_GetPrivateStaticClass();
+        var superClass = AActor_GetPrivateStaticClass();
+        if (bpgcStatic.isNull() || uObjectStatic.isNull() || superClass.isNull()) {
+            log('エラー: 複製アクター基底 UClass 解決失敗 (' + className + ')');
+            return ptr(0);
+        }
+
+        var pkg = CreatePackage(Memory.allocUtf16String(packagePath));
+        if (pkg.isNull()) {
+            log('エラー: CreatePackage 失敗 (' + packagePath + ')');
+            return ptr(0);
+        }
+        addToRootSet(pkg);
+
+        var clsNameBuf = Memory.alloc(8);
+        FName_CtorWchar(clsNameBuf, Memory.allocUtf16String(className), 1);
+
+        var params = Memory.alloc(0x60);
+        params.writeByteArray(new Array(0x60).fill(0));
+        FStaticConstructObjectParameters_Ctor(params, bpgcStatic);
+        params.add(0x08).writePointer(pkg);
+        params.add(0x10).writeU64(clsNameBuf.readU64());
+        params.add(0x18).writeU32(0x00000003); // RF_Public | RF_Standalone
+
+        var cls = StaticConstructObject_Internal(params);
+        if (cls.isNull()) {
+            log('エラー: 複製アクター StaticConstructObject_Internal 失敗 (' + className + ')');
+            return ptr(0);
+        }
+
+        cls.add(OFFSETS.UClass_ClassWithin).writePointer(uObjectStatic);
+        var cfgNameBuf = Memory.alloc(8);
+        FName_CtorWchar(cfgNameBuf, Memory.allocUtf16String('Engine'), 1);
+        cls.add(OFFSETS.UClass_ClassConfigName).writeU64(cfgNameBuf.readU64());
+
+        UClass_SetSuperStruct(cls, superClass);
+        UClass_Bind(cls);
+        var rawFlags = cls.add(OFFSETS.UClass_ClassFlags).readU32();
+        cls.add(OFFSETS.UClass_ClassFlags).writeU32(((rawFlags & ~0x00000800) | 0x00040010) >>> 0);
+        UStruct_StaticLink(cls, 1);
+
+        var cdo = UClass_CreateDefaultObject(cls);
+        UClass_AssembleReferenceTokenStream(cls, 1);
+        UClass_SetUpRuntimeReplicationData(cls);
+
+        addToRootSet(cls);
+        if (!cdo.isNull()) {
+            addToRootSet(cdo);
+            // bAlwaysRelevant=1(0x08), bReplicateMovement=0(~0x10), bHidden=0(~0x20)
+            var f58 = cdo.add(OFFSETS.AActor_NetFlags58).readU8();
+            cdo.add(OFFSETS.AActor_NetFlags58).writeU8(((f58 | 0x08) & ~0x30) & 0xFF);
+            // bNetLoadOnClient=1(0x01), bCanBeDamaged=0(~0x80)
+            var f59 = cdo.add(OFFSETS.AActor_NetFlags59).readU8();
+            cdo.add(OFFSETS.AActor_NetFlags59).writeU8(((f59 | 0x01) & ~0x80) & 0xFF);
+            // bReplicates=1(0x01), RemoteRole=ROLE_SimulatedProxy(1)
+            var f5B = cdo.add(OFFSETS.AActor_NetFlags5B).readU8();
+            cdo.add(OFFSETS.AActor_NetFlags5B).writeU8((f5B | 0x01) & 0xFF);
+            cdo.add(OFFSETS.AActor_RemoteRole).writeU8(1);
+            cdo.add(OFFSETS.AActor_NetUpdateFrequency).writeFloat(10.0);
+            cdo.add(OFFSETS.AActor_MinNetUpdateFrequency).writeFloat(2.0);
+            UBlueprintGeneratedClass_UpdateCustomPropertyListForPostConstruction(cls);
+        }
+
+        synthesizedActorClasses.set(fullPath, cls);
+        return cls;
+    }
+
+    /**
+     * 動的合成した複製 AActor へ非複製 USceneComponent を RootComponent として接続・登録する。
+     * UPackageMapClient::SerializeNewActor（0x26B1914）が RootComponent->ComponentToWorld から
+     * 初期ワールド座標を読み取ってクライアントへ配信できるようにする。
+     * @param {NativePointer} actorPtr - 対象の AActor インスタンスポインタ。
+     * @param {{x: number, y: number, z: number}} loc - 初期配置ワールド座標。
+     * @returns {NativePointer} 接続した USceneComponent ポインタ（失敗時は NULL）。
+     */
+    function attachDefaultSceneRoot(actorPtr, loc) {
+        if (!actorPtr || actorPtr.isNull() || isPendingKill(actorPtr)) {
+            return ptr(0);
+        }
+        var existingRoot = actorPtr.add(OFFSETS.AActor_RootComponent).readPointer();
+        if (!existingRoot.isNull() && !isPendingKill(existingRoot)) {
+            return existingRoot;
+        }
+        var sceneCls = USceneComponent_GetPrivateStaticClass();
+        if (sceneCls.isNull()) {
+            return ptr(0);
+        }
+
+        var compNameBuf = Memory.alloc(8);
+        FName_CtorWchar(compNameBuf, Memory.allocUtf16String('DefaultSceneRoot'), 1);
+
+        var params = Memory.alloc(0x60);
+        params.writeByteArray(new Array(0x60).fill(0));
+        FStaticConstructObjectParameters_Ctor(params, sceneCls);
+        params.add(0x08).writePointer(actorPtr);
+        params.add(0x10).writeU64(compNameBuf.readU64());
+        params.add(0x18).writeU32(0);
+
+        var comp = StaticConstructObject_Internal(params);
+        if (comp.isNull()) {
+            return ptr(0);
+        }
+        if (comp.add(OFFSETS.UActorComponent_OwnerPrivate).readPointer().isNull()) {
+            comp.add(OFFSETS.UActorComponent_OwnerPrivate).writePointer(actorPtr);
+        }
+        comp.add(OFFSETS.USceneComponent_Mobility).writeU8(2); // EComponentMobility::Movable
+        if (loc && Number.isFinite(loc.x) && Number.isFinite(loc.y) && Number.isFinite(loc.z)) {
+            var relPtr = comp.add(OFFSETS.USceneComponent_RelativeLocation);
+            relPtr.writeFloat(loc.x);
+            relPtr.add(4).writeFloat(loc.y);
+            relPtr.add(8).writeFloat(loc.z);
+        }
+        AActor_SetRootComponent(actorPtr, comp);
+        UActorComponent_RegisterComponent(comp);
+        return comp;
+    }
+
+    /**
      * ポインタ型 TArray へ重複なし・必要時自動リサイズ付きで要素を追加する。
      * @param {NativePointer} tarrayPtr - 対象 TArray ポインタ。
      * @param {NativePointer} elemPtr - 追加する要素ポインタ。
@@ -1115,6 +1395,15 @@
                     var res = appendUniquePointerToTArray(thrallSpellsPtr, clsPtr);
                     okCount++;
                     log('  [OK] ' + spec.className + ' @ ' + clsPtr + ' (OnlineCode=' + spec.onlineCode + ', TT=' + spec.targetingType + ', array=' + (res.added ? ('added@' + res.index) : res.reason) + ')');
+                    if (Array.isArray(spec.replicatedActorClasses)) {
+                        for (var rIdx = 0; rIdx < spec.replicatedActorClasses.length; rIdx++) {
+                            var actorSpec = spec.replicatedActorClasses[rIdx];
+                            if (actorSpec && actorSpec.packagePath && actorSpec.className) {
+                                var actorClsPtr = synthesizeOrGetReplicatedActorClass(actorSpec.packagePath, actorSpec.className);
+                                log('  [' + (actorClsPtr.isNull() ? 'FAIL' : 'OK') + '] 複製アクター ' + actorSpec.className + ' @ ' + actorClsPtr);
+                            }
+                        }
+                    }
                 } catch (e) {
                     log('  [ERR] ' + spec.className + ': ' + e.message);
                 }
@@ -1170,7 +1459,7 @@
 
     /**
      * 個別スペルモジュールからスペル定義およびイベントハンドラを中央ディスパッチャへ登録する。
-     * ThrallSpells [5..9] のクライアント順序一致を保証するため orderIndex 昇順で整列する。
+     * ThrallSpells [5..10] のクライアント順序一致を保証するため orderIndex 昇順で整列する。
      * @param {Object} entry - スペル定義およびハンドラ群。
      */
     function registerSpell(entry) {
@@ -1197,6 +1486,19 @@
         if (typeof entry.onWorldReset === 'function') {
             worldResetHandlers.push(entry.onWorldReset);
         }
+    }
+
+    /**
+     * 退避済みのバニラ UDH_TotemSpell::IsValidCastingTarget を呼び出す。
+     * @param {NativePointer} spellPtr - UDH_TotemSpell ポインタ。
+     * @param {NativePointer} targetPtr - 判定対象 AActor ポインタ。
+     * @returns {boolean} バニラ判定で有効であれば true。
+     */
+    function callOrigIsValidCastingTarget(spellPtr, targetPtr) {
+        if (!origIsValidCastingTarget || !spellPtr || spellPtr.isNull() || !targetPtr || targetPtr.isNull()) {
+            return false;
+        }
+        return (origIsValidCastingTarget(spellPtr, targetPtr) & 1) !== 0;
     }
 
     /**
@@ -1461,6 +1763,12 @@
         getAllPlayerStates: getAllPlayerStates,
         resolveWeakObject: resolveWeakObject,
         expireSpell: expireSpell,
+        getSynthesizedSpellClass: getSynthesizedSpellClass,
+        isSpellOuterAlive: isSpellOuterAlive,
+        removeSpellClassFromGameStateActiveSpells: removeSpellClassFromGameStateActiveSpells,
+        synthesizeOrGetReplicatedActorClass: synthesizeOrGetReplicatedActorClass,
+        attachDefaultSceneRoot: attachDefaultSceneRoot,
+        callOrigIsValidCastingTarget: callOrigIsValidCastingTarget,
         resetRuntimeStateIfWorldChanged: resetRuntimeStateIfWorldChanged,
         registerSpell: registerSpell
     };

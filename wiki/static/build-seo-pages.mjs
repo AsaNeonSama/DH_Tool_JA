@@ -33,6 +33,9 @@ const CATALOG_PATH = path.join(WIKI_DIR, "js", "catalog.js");
 /** サイトマップ出力先パス。 */
 const SITEMAP_PATH = path.join(WIKI_DIR, "sitemap.xml");
 
+/** ブック版の総ページ数（`js/seo.js` の `PAGE_ORDER` と一致）。 */
+const BOOK_PAGE_COUNT = 28;
+
 /** サイト共通メタ定数。 */
 const SITE = Object.freeze({
   origin: "https://dh.asashishi.com",
@@ -40,7 +43,7 @@ const SITE = Object.freeze({
   author: "アサネオン",
   verificationToken: "AhDZa8INUye-v-pEtQISnJxjNPaHAxZGRj2kxzgQ2QI",
   publishedDate: "2026-04-01",
-  lastModified: "2026-12-11",
+  lastModified: "2026-12-15",
   ogImage:
     "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/1418630/ss_62aae690307c00937ba95b2f542148b1d244a847.1920x1080.jpg",
   ogImageWidth: 1920,
@@ -86,7 +89,7 @@ const NAV_PAGES = Object.freeze([
   Object.freeze({
     slug: "spells",
     navLabel: "新呪文・PAK",
-    crumbLabel: "カスタムスペル新呪文 5 種＆PAK MOD",
+    crumbLabel: "カスタムスペル新呪文 6 種＆PAK MOD",
     bookHash: "spells",
     priority: "0.9",
     changefreq: "weekly",
@@ -201,7 +204,7 @@ const SETUP_HOWTO_STEPS = Object.freeze([
     id: "step-04",
     badge: "STEP 04",
     name: "必要に応じて PAK MOD を導入しゲームを起動",
-    text: "Steam を起動した状態で DH_ClientLauncher.exe を開き、新呪文 5 種・クエスト日本語化・旧広漠マップを使う場合は「MOD管理」タブからワンクリックでダウンロードします（SHA-512 検証・.sig 自動生成）。その後「起動・設定」タブで「ゲーム起動」を押します（既定の EOS 修復・UE デバッグコンソールは ON のままで OK）。",
+    text: "Steam を起動した状態で DH_ClientLauncher.exe を開き、新呪文 6 種・クエスト日本語化・旧広漠マップを使う場合は「MOD管理」タブからワンクリックでダウンロードします（SHA-512 検証・.sig 自動生成）。その後「起動・設定」タブで「ゲーム起動」を押します（既定の EOS 修復・UE デバッグコンソールは ON のままで OK）。",
   }),
   Object.freeze({
     id: "step-05",
@@ -228,7 +231,7 @@ const PAGE_FAQS = Object.freeze({
     }),
     Object.freeze({
       q: "Discord のサーバーボットと個人サーバー（DH_Tool_JA 自鯖）の違いは何ですか？",
-      a: "Discord のサーバーボットはコマンドだけで外部クラウド上に部屋を立てられる手軽さがある一方、DH_Tool_JA を使った自鯖は手元の PC で身内専用サーバーを無料・無制限に運用でき、EOS 再接続バグ修正・同ポート連続開局・独自 3D 近接ボイチャ・クエスト日本語化・旧広漠マップ・新呪文 5 種（新サボ）・20 種以上のサーバー MOD・アプリ内管理コンソールを日本語 GUI から一括操作できる点が大きな特徴です。",
+      a: "Discord のサーバーボットはコマンドだけで外部クラウド上に部屋を立てられる手軽さがある一方、DH_Tool_JA を使った自鯖は手元の PC で身内専用サーバーを無料・無制限に運用でき、EOS 再接続バグ修正・同ポート連続開局・独自 3D 近接ボイチャ・クエスト日本語化・旧広漠マップ・新呪文 6 種（新サボ）・20 種以上のサーバー MOD・アプリ内管理コンソールを日本語 GUI から一括操作できる点が大きな特徴です。",
     }),
   ]),
   setup: Object.freeze([
@@ -251,16 +254,16 @@ const PAGE_FAQS = Object.freeze({
   ]),
   spells: Object.freeze([
     Object.freeze({
-      q: "カスタムスペル（新呪文 5 種・新サボ）やクエスト日本語化・旧広漠 PAK の導入方法は？",
+      q: "カスタムスペル（新呪文 6 種・新サボ）やクエスト日本語化・旧広漠 PAK の導入方法は？",
       a: "DH_ClientLauncher.exe の「MOD管理」タブからワンクリックで導入できます。ダウンロード後の SHA-512 改ざん検証、公式 .sig 署名の自動生成、DreadHunger\\Content\\Paks\\~dh_tool_mods\\ への隔離配置まで自動で完了します。",
     }),
     Object.freeze({
       q: "新呪文（新サボ）がロビーの馬車に出てこない場合は？",
-      a: "新呪文はロビーにある馬車から選択・装備します。表示されない場合はクライアント「MOD管理」タブで DH_TotemSpells_Client_p.pak が検証済みになっているか確認し、サーバー側でも「カスタムスペル(新呪文5種)」を ON にしてください。",
+      a: "新呪文はロビーにある馬車から選択・装備します（5 種ごとのページ送り対応・ロビー図鑑での解説動画表示にも対応）。表示されない場合はクライアント「MOD管理」タブで DH_TotemSpells_Client_p.pak が検証済みになっているか確認し、サーバー側でも「カスタムスペル(新呪文6種)」を ON にしてください。",
     }),
     Object.freeze({
       q: "サーバー側にもクライアント用の .pak ファイルを配置する必要がありますか？",
-      a: "いいえ、サーバーへの PAK 配置は不要です。ホストは DH_ServerLauncher.exe で「カスタムスペル(新呪文5種)」にチェックを入れるだけで動作します。参加者全員のみクライアント「MOD管理」タブから DH_TotemSpells_Client_p.pak を導入してください。",
+      a: "いいえ、サーバーへの PAK 配置は不要です。ホストは DH_ServerLauncher.exe で「カスタムスペル(新呪文6種)」にチェックを入れるだけで動作します。参加者全員のみクライアント「MOD管理」タブから DH_TotemSpells_Client_p.pak を導入してください。",
     }),
     Object.freeze({
       q: "クライアント PAK MOD を入れると他の MOD や公式ファイルが壊れませんか？",
@@ -813,7 +816,7 @@ ${jsonLd}
 
       <aside class="art-book-banner" aria-label="ページめくりブック版への案内">
         <div>
-          <strong>ページめくり本バージョンでも閲覧できます（全 26 ページ）</strong>
+          <strong>ページめくり本バージョンでも閲覧できます（全 ${BOOK_PAGE_COUNT} ページ）</strong>
           <p>クリック拡大・コマンドワンクリックコピー対応のグリモア版トップへ直接開きます。</p>
         </div>
         <a class="art-book-cta" href="${escapeHtml(bookUrl)}">該当章を本で読む</a>
@@ -858,6 +861,8 @@ function buildPlayPage(catalog) {
   const nav = NAV_PAGES[0];
   const version = catalog.meta.version;
   const faqs = PAGE_FAQS.play;
+  const spellCount = catalog.customSpells.length;
+  const spellNamesJoined = catalog.customSpells.map((s) => s.title).join("・");
   const totalServerMods =
     catalog.linkedServerMods.length +
     catalog.defaultPatches.length +
@@ -876,7 +881,7 @@ function buildPlayPage(catalog) {
     [
       "**DH_Tool_JA＋個人サーバー（自鯖）**",
       "無料・日本語 GUI で起動＆設定",
-      "EOS 再接続バグ修正・同ポート連続開局・乱入防止・独自 3D ボイチャ・新呪文 5 種（新サボ）・クエスト日本語化・旧広漠・20 種以上の MOD・アプリ内管理コンソール対応。ポート開放または Hamachi で身内プレイ可能。",
+      `EOS 再接続バグ修正・同ポート連続開局・乱入防止・独自 3D ボイチャ・新呪文 ${spellCount} 種（新サボ）・クエスト日本語化・旧広漠・20 種以上の MOD・アプリ内管理コンソール対応。ポート開放または Hamachi で身内プレイ可能。`,
     ],
     [
       "**Discord サーバーボット**",
@@ -909,8 +914,8 @@ function buildPlayPage(catalog) {
     ],
     [
       "**トーテム呪文（サボタージュ）**",
-      "原版 5 種（幽霊歩き・ホワイトアウト・人食い人種・ドッペルゲンガー・沈黙）＋ 新呪文 5 種（新サボ）",
-      "新サボ（爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）、開幕沈黙、全サボタージュ、スペルチャージ無限などに対応。",
+      `原版 5 種（幽霊歩き・ホワイトアウト・人食い人種・ドッペルゲンガー・沈黙）＋ 新呪文 ${spellCount} 種（新サボ）`,
+      `新サボ（${spellNamesJoined}）、開幕沈黙、全サボタージュなどに対応。`,
     ],
     [
       "**クエスト・通信・VC**",
@@ -933,7 +938,7 @@ function buildPlayPage(catalog) {
     `  <p>しかし、開発元より専用サーバープログラム（<code>WindowsServer</code> / <code>LinuxServer</code>）が Steam のゲームフォルダ内に同梱公開されているため、<strong>すでに Steam ライブラリに Dread Hunger（Windows 64-bit 版）を所有しているプレイヤーであれば、個人サーバー（自鯖・ローカルサーバー）を立てて現在も仲間とマルチプレイが可能</strong>です。</p>`,
     `  <div class="art-callout is-ok">`,
     `    <span class="art-callout-title">DH_Tool_JA（無料・非商用・ソース公開）でできること</span>`,
-    `    <p><strong>DH_Tool_JA</strong> は、サ終後の自鯖運用でつまずきやすい「起動・ポート切替・切断後の再接続不能（EOS バグ）・部外者の乱入・旧コミュニティ MOD との競合」をまとめて解決し、さらに<strong>新呪文 5 種（新サボ）・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse）・全 ${totalServerMods} 種のサーバー MOD・独自 3D 近接ボイチャ</strong>を日本語画面からワンクリックで扱えるランチャーです。</p>`,
+    `    <p><strong>DH_Tool_JA</strong> は、サ終後の自鯖運用でつまずきやすい「起動・ポート切替・切断後の再接続不能（EOS バグ）・部外者の乱入・旧コミュニティ MOD との競合」をまとめて解決し、さらに<strong>新呪文 ${spellCount} 種（新サボ）・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse）・全 ${totalServerMods} 種のサーバー MOD・独自 3D 近接ボイチャ</strong>を日本語画面からワンクリックで扱えるランチャーです。</p>`,
     `  </div>`,
     `</section>`,
 
@@ -962,7 +967,7 @@ function buildPlayPage(catalog) {
     `      </tbody>`,
     `    </table>`,
     `  </div>`,
-    `  <p>新呪文 5 種（新サボ）やクエスト日本語化・旧広漠 PAK の詳細は <a href="../spells/">新サボ＆クライアント PAK MOD ガイド</a>、全 ${totalServerMods} 種のサーバー MOD と独自 3D ボイチャは <a href="../mods/">Dread Hunger MOD 全一覧ページ</a> をご覧ください。</p>`,
+    `  <p>新呪文 ${spellCount} 種（新サボ）やクエスト日本語化・旧広漠 PAK の詳細は <a href="../spells/">新サボ＆クライアント PAK MOD ガイド</a>、全 ${totalServerMods} 種のサーバー MOD と独自 3D ボイチャは <a href="../mods/">Dread Hunger MOD 全一覧ページ</a> をご覧ください。</p>`,
     `</section>`,
 
     `<section id="route-guide" class="art-section">`,
@@ -981,7 +986,7 @@ function buildPlayPage(catalog) {
     `      <span class="art-box-label">MOD・上級操作を探す方</span>`,
     `      <h3>新サボ・MOD・F10 コマンド</h3>`,
     `      <ul>`,
-    `        <li><a href="../spells/">カスタムスペル新呪文 5 種（新サボ）＆PAK MOD</a></li>`,
+    `        <li><a href="../spells/">カスタムスペル新呪文 ${spellCount} 種（新サボ）＆PAK MOD</a></li>`,
     `        <li><a href="../mods/">サーバー MOD 全一覧・EOS 再接続修正・独自ボイチャ</a></li>`,
     `        <li><a href="../console/">F10 デバッグコンソール早見表・open 全員移動</a></li>`,
     `      </ul>`,
@@ -1117,7 +1122,7 @@ function buildSetupPage(catalog) {
     `        <span class="art-step-badge">${SETUP_HOWTO_STEPS[3].badge}</span>`,
     `        <h3 class="art-step-title">${escapeHtml(SETUP_HOWTO_STEPS[3].name)}</h3>`,
     `      </div>`,
-    `      <p>${richHtml("**Steam を起動した状態**で `DH_ClientLauncher.exe` を開き、新呪文 5 種・クエスト日本語化・旧広漠マップを使う場合は **「MOD管理」** タブからワンクリックでダウンロードします（SHA-512 検証・`.sig` 自動生成）。その後 **「起動・設定」** タブで **「ゲーム起動」** を押します（既定の EOS 修復・UE デバッグコンソールは ON のままで OK）。")}</p>`,
+    `      <p>${richHtml(`**Steam を起動した状態**で \`DH_ClientLauncher.exe\` を開き、新呪文 ${catalog.customSpells.length} 種・クエスト日本語化・旧広漠マップを使う場合は **「MOD管理」** タブからワンクリックでダウンロードします（SHA-512 検証・\`.sig\` 自動生成）。その後 **「起動・設定」** タブで **「ゲーム起動」** を押します（既定の EOS 修復・UE デバッグコンソールは ON のままで OK）。`)}</p>`,
     `    </section>`,
 
     `    <section id="${SETUP_HOWTO_STEPS[4].id}" class="art-step">`,
@@ -1242,7 +1247,7 @@ function buildSetupPage(catalog) {
 }
 
 /**
- * 3. `wiki/static/spells/index.html`（カスタムスペル新呪文 5 種＆クライアント PAK MOD）を構築する。
+ * 3. `wiki/static/spells/index.html`（カスタムスペル新呪文＆クライアント PAK MOD）を構築する。
  * @param {Record<string, any>} catalog カタログデータ
  * @returns {object} ページ定義
  */
@@ -1251,6 +1256,11 @@ function buildSpellsPage(catalog) {
   const version = catalog.meta.version;
   const pakMods = catalog.pakMods;
   const customSpells = catalog.customSpells;
+  const spellCount = customSpells.length;
+  const spellNamesJoined = customSpells.map((s) => s.title).join("・");
+  const spellNamesCsv = customSpells.map((s) => s.title).join(",");
+  const serverSpellModTitle =
+    (catalog.linkedServerMods[0] && catalog.linkedServerMods[0].title) || `カスタムスペル(新呪文${spellCount}種)`;
   const faqs = PAGE_FAQS.spells;
 
   const toc = renderInPageToc([
@@ -1326,9 +1336,9 @@ function buildSpellsPage(catalog) {
     `  <div class="art-callout is-ok">`,
     `    <span class="art-callout-title">新呪文を使うための 3 ステップ</span>`,
     `    <ol>`,
-    `      <li>${richHtml("ホストは `DH_ServerLauncher.exe` で **「カスタムスペル(新呪文5種)」** を ON にしてサーバーを起動する（サーバーへの PAK 配置は不要）。")}</li>`,
+    `      <li>${richHtml(`ホストは \`DH_ServerLauncher.exe\` で **「${serverSpellModTitle}」** を ON にしてサーバーを起動する（サーバーへの PAK 配置は不要）。`)}</li>`,
     `      <li>${richHtml("参加者全員は `DH_ClientLauncher.exe` の **「MOD管理」** タブから `DH_TotemSpells_Client_p.pak` をワンクリック導入し、検証済み表示を確認する。")}</li>`,
-    `      <li>${richHtml("ゲーム起動後、**ロビーにある馬車**から新呪文を選択・装備して出航する（全呪文を同時装備したい場合はサーバー MOD `05 全サボタージュ` と併用可能）。")}</li>`,
+    `      <li>${richHtml("ゲーム起動後、**ロビーにある馬車**から新呪文を選択・装備して出航する（5 種ごとのページ送り・ロビー図鑑の解説動画に対応。霊界・分身固定の 5 枠構成は `05 五サボ三カスタム`、全呪文同時装備は `24 全サボタージュ` と併用可能）。")}</li>`,
     `    </ol>`,
     `  </div>`,
     `  <p>すべてのサーバー MOD や EOS 修復・独自 3D ボイチャの仕様は <a href="../mods/">DreadHunger Mod / Mods 全一覧ページ</a> もあわせてご覧ください。</p>`,
@@ -1343,15 +1353,13 @@ function buildSpellsPage(catalog) {
   return {
     slug: nav.slug,
     nav,
-    title: "Dread Hunger 新サボ（新呪文5種）・旧広漠・日本語化PAK｜DH_Tool_JA",
-    description:
-      "ドレッドハンガー（DreadHunger・ドレハン）傀儡向け新サボ（カスタムスペル新呪文5種：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）と全14種クエスト日本語化・旧広漠マップ（Old Expanse）PAK MODの効果とワンクリック導入手順を解説。",
-    keywords:
-      "Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,カスタムスペル,新呪文,新サボ,新スペル,サボタージュ,トーテム呪文,傀儡,スラール,爆弾ネズミ,船体爆破,テレポート,威嚇,エネルギー譲渡,クエスト日本語化,旧広漠,Old Expanse,OldSky,PAK MOD,Mods,DreadHunger Mods",
+    title: `Dread Hunger 新サボ（新呪文${spellCount}種）・旧広漠・日本語化PAK｜DH_Tool_JA`,
+    description: `ドレッドハンガー（DreadHunger・ドレハン）傀儡向け新サボ（カスタムスペル新呪文${spellCount}種：${spellNamesJoined}）と全14種クエスト日本語化・旧広漠マップ（Old Expanse）PAK MODの効果・魔導書ページ送り・導入手順を解説。`,
+    keywords: `Dread Hunger,DreadHunger,ドレッドハンガー,ドレハン,DH_Tool_JA,カスタムスペル,新呪文,新サボ,新スペル,サボタージュ,トーテム呪文,傀儡,スラール,${spellNamesCsv},クエスト日本語化,旧広漠,Old Expanse,OldSky,PAK MOD,Mods,DreadHunger Mods`,
     kicker: `Chapter IV — Grimoire & Client PAKs (${version})`,
-    headline: `カスタムスペル新呪文 ${customSpells.length} 種（新サボ）＆クライアント PAK MOD 完全ガイド`,
-    altHeadline: `DH_Tool_JA ${version} 新呪文 ${customSpells.length} 種・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse + OldSky）解説`,
-    lead: "Dread Hunger（ドレハン）向けクライアント PAK MOD 3 種と、ロビーの馬車から装備できる **カスタムスペル新呪文 5 種（新サボ）** のクールダウン・段階別効果・導入手順をまとめました。",
+    headline: `カスタムスペル新呪文 ${spellCount} 種（新サボ）＆クライアント PAK MOD 完全ガイド`,
+    altHeadline: `DH_Tool_JA ${version} 新呪文 ${spellCount} 種・全 14 種クエスト日本語化・旧広漠マップ（Old Expanse + OldSky）解説`,
+    lead: `Dread Hunger（ドレハン）向けクライアント PAK MOD ${pakMods.length} 種と、ロビーの馬車から装備できる **カスタムスペル新呪文 ${spellCount} 種（新サボ）** のクールダウン・段階別効果・導入手順をまとめました（5 種ごとのページ送り対応）。`,
     bodyHtml,
     extraJsonLd: [createFaqJsonLd(nav.slug, faqs)],
     sitemapImages: [],
@@ -1477,7 +1485,7 @@ function buildModsPage(catalog) {
 
     `<section id="linked-mods" class="art-section">`,
     `  <h2 class="art-h2">クライアント必須の連携サーバー MOD（全 ${linked.length} 種）</h2>`,
-    `  <p>ホストと参加者の双方で対応する PAK または DLL を有効にして使う連携 MOD です。新呪文の詳しい効果や段階表は <a href="../spells/">カスタムスペル新呪文 5 種＆PAK ガイド</a> をご覧ください。</p>`,
+    `  <p>ホストと参加者の双方で対応する PAK または DLL を有効にして使う連携 MOD です。新呪文の詳しい効果や段階表は <a href="../spells/">カスタムスペル新呪文 ${catalog.customSpells.length} 種＆PAK ガイド</a> をご覧ください。</p>`,
     `  <div class="art-card-list">`,
     linkedCardsHtml,
     `  </div>`,
@@ -1500,7 +1508,7 @@ function buildModsPage(catalog) {
     `</section>`,
 
     `<section id="fun-mods" class="art-section">`,
-    `  <h2 class="art-h2">バラエティ・特殊サーバー単体 MOD（14〜22・全 ${fun.length} 種）</h2>`,
+    `  <h2 class="art-h2">バラエティ・特殊サーバー単体 MOD（${fun[0].num}〜${fun[fun.length - 1].num}・全 ${fun.length} 種）</h2>`,
     `  <p>お祭り・練習・クルージング観賞用のユニークな特殊ルール MOD です。こちらも<strong>参加者側の追加導入は不要</strong>です。</p>`,
     `  <div class="art-card-list">`,
     funCardsHtml,
@@ -1560,7 +1568,7 @@ function buildModsPage(catalog) {
       "EOS 再接続バグ修正・同ポート連続開局対応",
       "UE デバッグコンソール（F10 / ロビーホスト全員同時移動 open コマンド）",
       "独自 3D 近接ボイスチャット（ボイチャ／同 UDP ポート共有・ノイズ抑制・エコー軽減）",
-      "カスタムスペル新呪文 5 種（新サボ：爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡）",
+      `カスタムスペル新呪文 ${catalog.customSpells.length} 種（新サボ：${catalog.customSpells.map((s) => s.title).join("・")}）`,
       `サーバー MOD 全 ${totalServerMods} 種（連携 ${linked.length}・常時自動適用 ${defaults.length}・実用系 ${practical.length}・バラエティ ${fun.length}）`,
       "専用サーバー自動再起動・2 ポート交互切替（7895 / 7897）・アプリ内蔵管理コンソール",
     ],

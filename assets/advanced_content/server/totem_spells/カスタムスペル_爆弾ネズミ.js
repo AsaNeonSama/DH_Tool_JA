@@ -266,6 +266,7 @@
         ADH_Character_TeamID: 0x955,
         ADH_AnimalCharacter_StuckSpeed: 0x9B0,
         ADH_AnimalCharacter_StuckTime: 0x9B4,
+        ADH_AnimalCharacter_Summoner: 0x9D8,
         ADH_AnimalCharacter_StuckTimer: 0xA4C,
 
         ADH_ExplosionActor_Damage: 0x228,
@@ -3473,10 +3474,13 @@
     }
 
     /**
-     * 召喚された爆弾ネズミ個体のみへ体力・速度・急斜面踏破・水辺這い上がり物理を適用する。
+     * 召喚された爆弾ネズミ個体のみへ体力・速度・急斜面踏破・水辺這い上がり物理およびレプリケーション用 Summoner を適用する。
+     * バニラ SpawnAI (0xE84190) は Outer (ADH_SpellManager) を ADH_PlayerState へキャストして NULL を書き込むため、
+     * 傀儡術者の ADH_PlayerState を Summoner (+0x9D8, COND_None) へ明示設定し、クライアント側霊界視野の青枠判定を可能にする。
      * @param {NativePointer} ratPtr - 召喚直後の爆弾ネズミポインタ。
+     * @param {NativePointer} casterPS - 術者の ADH_PlayerState ポインタ（未解決時は NULL）。
      */
-    function configureSpawnedBombMouse(ratPtr) {
+    function configureSpawnedBombMouse(ratPtr, casterPS) {
         if (!ratPtr || ratPtr.isNull() || core.isPendingKill(ratPtr)) {
             return;
         }
@@ -3487,6 +3491,11 @@
         ratPtr.add(OFFSETS.ADH_Character_TeamID).writeU8(3); // 敵対陣営（非傀儡船員へ敵対）
         ratPtr.add(OFFSETS.ADH_AnimalCharacter_StuckSpeed).writeFloat(CONFIG.bombMiceStuckSpeed);
         ratPtr.add(OFFSETS.ADH_AnimalCharacter_StuckTime).writeFloat(CONFIG.bombMiceNativeStuckJumpSec);
+        if (casterPS && !casterPS.isNull() && !core.isPendingKill(casterPS) &&
+            core.isA(casterPS, core.getPlayerStateClass()) &&
+            casterPS.add(BASE_OFFSETS.ADH_PlayerState_bIsThrall).readU8() !== 0) {
+            ratPtr.add(OFFSETS.ADH_AnimalCharacter_Summoner).writePointer(casterPS);
+        }
 
         // 召喚個体のみの CharacterMovementComponent 物理設定を適用（野生ネズミ CDO は不変）
         var moveComp = ratPtr.add(OFFSETS.ACharacter_CharacterMovement).readPointer();
@@ -3536,13 +3545,14 @@
     /**
      * 召喚された爆弾ネズミを野生ネズミ除外検証の上で追跡テーブルへ登録し初回追尾を開始する。
      * @param {NativePointer} ratPtr - 召喚個体ポインタ。
+     * @param {NativePointer} casterPS - 術者の ADH_PlayerState ポインタ。
      * @param {NativePointer} instigatorHuman - 術者の ADH_HumanCharacter ポインタ。
      * @param {NativePointer} preferredTarget - 詠唱時の初期指定ターゲット。
      * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
      * @param {Array<Object>} targetPool - 優先ターゲット候補配列。
      * @returns {boolean} 新規登録した場合は true。
      */
-    function registerSummonedBombMouse(ratPtr, instigatorHuman, preferredTarget, nowTimeSec, targetPool) {
+    function registerSummonedBombMouse(ratPtr, casterPS, instigatorHuman, preferredTarget, nowTimeSec, targetPool) {
         if (!ratPtr || ratPtr.isNull() || core.isPendingKill(ratPtr)) {
             return false;
         }
@@ -3565,7 +3575,7 @@
             return false;
         }
 
-        configureSpawnedBombMouse(ratPtr);
+        configureSpawnedBombMouse(ratPtr, casterPS);
         var wtCur = core.getWorldAndTime();
         var curGs = core.getCurrentGameState();
         if (!shipCache.valid && !curGs.isNull()) {
@@ -3898,11 +3908,12 @@
     /**
      * スペルインスタンスの SummonedAIs に含まれる未登録の爆弾ネズミを追跡テーブルへ補完登録する。
      * @param {NativePointer} spellPtr - TS_BombMice_C インスタンスポインタ。
+     * @param {NativePointer} casterPS - 術者の ADH_PlayerState ポインタ。
      * @param {NativePointer} instigatorHuman - 術者の ADH_HumanCharacter ポインタ。
      * @param {number} nowTimeSec - 現在の UWorld::TimeSeconds。
      * @param {Function} getTargetPoolFn - 優先ターゲット候補配列を遅延取得する関数。
      */
-    function harvestSummonedBombMiceFromSpell(spellPtr, instigatorHuman, nowTimeSec, getTargetPoolFn) {
+    function harvestSummonedBombMiceFromSpell(spellPtr, casterPS, instigatorHuman, nowTimeSec, getTargetPoolFn) {
         if (!spellPtr || spellPtr.isNull() || core.isPendingKill(spellPtr)) {
             return;
         }
@@ -3918,7 +3929,7 @@
             if (rat.isNull() || core.isPendingKill(rat) || getTrackedBombMouse(rat)) {
                 continue;
             }
-            registerSummonedBombMouse(rat, instigatorHuman, preferredTarget, nowTimeSec, getTargetPoolFn());
+            registerSummonedBombMouse(rat, casterPS, instigatorHuman, preferredTarget, nowTimeSec, getTargetPoolFn());
         }
     }
 
@@ -3937,6 +3948,7 @@
         var targetCount = CONFIG.bombMiceCountByTier[castTier] || 0;
         activeBombMiceSpells.set(spellPtr.toString(), {
             spell: spellPtr,
+            casterPS: casterPS,
             instigatorHuman: instigatorHuman,
             castTime: wt.timeSeconds,
             targetCount: targetCount,
@@ -3989,13 +4001,17 @@
         var sEntry = activeBombMiceSpells.get(expSpellKey);
         if (!core.isPendingKill(spellPtr)) {
             var wt = core.getWorldAndTime();
+            var casterPS = (sEntry && sEntry.casterPS && !sEntry.casterPS.isNull() && !core.isPendingKill(sEntry.casterPS))
+                ? sEntry.casterPS
+                : core.resolveCasterPlayerState(spellPtr, ptr(0));
             var instigatorHuman = (sEntry && sEntry.instigatorHuman)
                 ? sEntry.instigatorHuman
-                : core.getHumanFromPlayerState(core.resolveCasterPlayerState(spellPtr, ptr(0)));
+                : core.getHumanFromPlayerState(casterPS);
             var lazyPool = null;
             try {
                 harvestSummonedBombMiceFromSpell(
                     spellPtr,
+                    casterPS,
                     instigatorHuman,
                     wt.timeSeconds,
                     function () {
@@ -4110,7 +4126,10 @@
                     activeBombMiceSpells.delete(sk);
                     continue;
                 }
-                harvestSummonedBombMiceFromSpell(sEntry.spell, sEntry.instigatorHuman, wt.timeSeconds, getTargetPool);
+                var tickCasterPS = (sEntry.casterPS && !sEntry.casterPS.isNull() && !core.isPendingKill(sEntry.casterPS))
+                    ? sEntry.casterPS
+                    : core.resolveCasterPlayerState(sEntry.spell, ptr(0));
+                harvestSummonedBombMiceFromSpell(sEntry.spell, tickCasterPS, sEntry.instigatorHuman, wt.timeSeconds, getTargetPool);
                 // ConditionalBeginDestroy は PendingKill ではなく RF_BeginDestroyed のみ設定するため、bExpired でも即座に退避する
                 if (sEntry.spell.add(BASE_OFFSETS.UDH_TotemSpell_bExpired).readU8() !== 0) {
                     try {
@@ -4287,7 +4306,10 @@
             if (this.spellPtr && !this.spellPtr.isNull() && !core.isPendingKill(this.spellPtr)) {
                 var sk = this.spellPtr.toString();
                 var sEntry = activeBombMiceSpells.get(sk);
-                var instigatorHuman = sEntry ? sEntry.instigatorHuman : core.getHumanFromPlayerState(core.resolveCasterPlayerState(this.spellPtr, ptr(0)));
+                var casterPS = (sEntry && sEntry.casterPS && !sEntry.casterPS.isNull() && !core.isPendingKill(sEntry.casterPS))
+                    ? sEntry.casterPS
+                    : core.resolveCasterPlayerState(this.spellPtr, ptr(0));
+                var instigatorHuman = sEntry ? sEntry.instigatorHuman : core.getHumanFromPlayerState(casterPS);
                 var preferredTarget = this.spellPtr.add(OFFSETS.UDH_TotemSpell_Summoning_CurrentCastingTarget).readPointer();
                 var aiArr = this.spellPtr.add(OFFSETS.UDH_TotemSpell_Summoning_SummonedAIs);
                 var aiData = aiArr.readPointer();
@@ -4297,7 +4319,7 @@
                     var targetPool = buildTargetableExplorerPool(collectLivingExplorerTargets());
                     for (var j = this.prevAiCount; j < aiNum; j++) {
                         var newRat = aiData.add(j * 8).readPointer();
-                        registerSummonedBombMouse(newRat, instigatorHuman, preferredTarget, wt.timeSeconds, targetPool);
+                        registerSummonedBombMouse(newRat, casterPS, instigatorHuman, preferredTarget, wt.timeSeconds, targetPool);
                     }
                 }
             }

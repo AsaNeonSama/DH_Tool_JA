@@ -173,7 +173,7 @@ export function renderProcessStatus() {
       els.headerStatusBadge.textContent = "起動中 (" + pidLabel + ")";
     }
     if (els.processDetailText) {
-      els.processDetailText.textContent = "起動中 (" + pidLabel + ") — 多重起動ロック";
+      els.processDetailText.textContent = "起動中 (" + pidLabel + ")";
     }
     if (els.launchBtn) {
       els.launchBtn.classList.remove("is-sending");
@@ -275,6 +275,12 @@ export function applyStatePayload(payload, hydrateLogs) {
   }
   if (hydrateLogs && Array.isArray(payload.logs)) {
     state.logs = payload.logs.slice(-MAX_LOG_ENTRIES);
+  }
+  if (payload.wikiUrl) {
+    state.wikiUrl = String(payload.wikiUrl);
+    if (els.footerWikiBtn) {
+      els.footerWikiBtn.title = "公式日本語ガイド Wiki をブラウザで開く (" + state.wikiUrl + ")";
+    }
   }
   if (payload.version) {
     state.appVersion = String(payload.version);

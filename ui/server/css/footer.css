@@ -20,6 +20,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .fb-author {
@@ -45,6 +47,8 @@
   display: inline-flex;
   align-items: center;
   gap: 11px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .footer-license-btn {
@@ -53,6 +57,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   height: 15px;
   margin: 0;
   background: transparent;
@@ -65,6 +70,7 @@
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0.06em;
+  white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
   transition: color 0.12s ease, border-bottom-color 0.12s ease;
@@ -75,6 +81,17 @@
   color: var(--cyan);
   border-bottom-color: var(--cyan);
   outline: none;
+}
+
+.footer-license-btn.footer-wiki-btn {
+  color: var(--cyan);
+  border-bottom-color: rgba(0, 229, 255, 0.5);
+}
+
+.footer-license-btn.footer-wiki-btn:hover,
+.footer-license-btn.footer-wiki-btn:focus-visible {
+  color: #ffffff;
+  border-bottom-color: #ffffff;
 }
 
 .footer-license-btn.footer-update-btn {
@@ -98,6 +115,7 @@
   top: 2px;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   height: 15px;
   border-bottom: 1px solid transparent;
   padding: 0 0 1px;
@@ -106,4 +124,5 @@
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
+  white-space: nowrap;
 }

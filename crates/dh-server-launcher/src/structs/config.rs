@@ -43,3 +43,23 @@ pub struct LoadedConfig {
     /// Status describing how `config` was obtained.
     pub outcome: ConfigLoadOutcome,
 }
+
+/// Result of attempting to locate `DreadHungerServer-Win64-Shipping.exe` automatically.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoDetectServerResponse {
+    /// Detected relative or portable display path when found.
+    pub found: Option<String>,
+    /// Total number of candidate paths inspected during detection.
+    pub checked_count: usize,
+}
+
+/// Outcome of loading or creating startup server configuration with automatic executable fallback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupServerConfigInit {
+    /// Loaded or newly created server configuration and outcome status.
+    pub loaded: LoadedConfig,
+    /// Relative or display executable path discovered by the startup auto-detect fallback, if any.
+    pub auto_detected_path: Option<String>,
+    /// Whether `launcher_config.json` already existed before startup initialization.
+    pub had_existing_config: bool,
+}

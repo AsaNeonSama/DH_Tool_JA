@@ -3,11 +3,11 @@
   "mods": [
     {
       "id": "totem_spells",
-      "name": "カスタムスペル (新呪文5種)",
-      "description": "新呪文5種 (爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡) 用のクライアント側必須 PAK MOD。サーバー側の「カスタムスペル(新呪文5種)」と併用してください。",
+      "name": "カスタムスペル (新呪文6種)",
+      "description": "新呪文6種 (爆弾ネズミ・船体爆破・テレポート・威嚇・エネルギー譲渡・錯乱) 用のクライアント側必須 PAK MOD。サーバー側の「カスタムスペル(新呪文6種)」と併用してください。",
       "pak_filename": "DH_TotemSpells_Client_p.pak",
       "image_filename": "DH_TotemSpells_Client_p.jpg",
-      "sha512": "103aa8c9400b0abbedb4d9c5692d74291914b8d26d98ec03cebb24e677c2514711323233ee27fdb439304a4b9a57534e3a832e0fd2cc8925672733df193e7246"
+      "sha512": "70b9b6bab8ed56122c71e98b90b1677c7e20a525b1f4abd748a6e82ef4aebc2fbfc892b8a4a96cbe1a0301abef46ca79704d0dbbf7e72324ccc88959e70876c5"
     },
     {
       "id": "quest_ja",

@@ -22,7 +22,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-use crate::consts::registry::{ALLOWED_SHELL_URI_SCHEME, SHELL_EXECUTE_SUCCESS_THRESHOLD};
+use crate::consts::registry::{
+    ALLOWED_HTTPS_URL_SCHEME, ALLOWED_SHELL_URI_SCHEME, MAX_SHELL_HTTPS_URL_LEN,
+    SHELL_EXECUTE_SUCCESS_THRESHOLD,
+};
 use crate::error::{
     encode_os_wide_null_no_interior_nul, encode_wide_null, encode_wide_null_no_interior_nul,
     from_windows_err, Result, Win32Error,
@@ -463,6 +466,139 @@ impl Drop for ComApartmentGuard {
     }
 }
 
+/// Executes `ShellExecuteW` with the `"open"` verb and `SW_SHOWNORMAL` inside a thread-local
+/// STA COM apartment guarded by [`ComApartmentGuard`].
+///
+/// Callers must strictly validate `target` before invoking this helper.
+fn shell_execute_open(target: &str) -> Result<()> {
+    let verb_wide: Vec<u16> = encode_wide_null("open");
+    let target_wide: Vec<u16> = encode_wide_null_no_interior_nul(target, "target")?;
+
+    // SAFETY: Per Microsoft docs, `ShellExecuteW` should run in an STA COM apartment when
+    // available; `ComApartmentGuard` balances `S_OK`/`S_FALSE` with `CoUninitialize` on drop,
+    // tolerates `RPC_E_CHANGED_MODE` (thread already MTA), and aborts on any other failure HRESULT.
+    let hr: HRESULT =
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    let com_initialized: bool = match hr {
+        S_OK | S_FALSE => true,
+        RPC_E_CHANGED_MODE => false,
+        err_hr => {
+            let win_err: windows::core::Error = windows::core::Error::from(err_hr);
+            return Err(from_windows_err("CoInitializeEx", &win_err));
+        }
+    };
+    let _com_guard: ComApartmentGuard = ComApartmentGuard {
+        initialized: com_initialized,
+    };
+
+    // SAFETY: `verb_wide` and `target_wide` are valid NUL-terminated UTF-16LE strings alive across
+    // the synchronous `ShellExecuteW` call.
+    let result: HINSTANCE = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR::from_raw(verb_wide.as_ptr()),
+            PCWSTR::from_raw(target_wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    let raw_code: isize = result.0 as isize;
+    if raw_code > SHELL_EXECUTE_SUCCESS_THRESHOLD {
+        Ok(())
+    } else {
+        let code: u32 = u32::try_from(raw_code).unwrap_or(0);
+        Err(Win32Error::Api {
+            api: "ShellExecuteW",
+            code,
+            message: format!("ShellExecuteW failed to open target '{target}' (code {raw_code})"),
+        })
+    }
+}
+
+/// Returns `true` when `ch` is a shell-dangerous or disallowed character inside an HTTPS URL.
+fn is_forbidden_https_url_char(ch: char) -> bool {
+    !ch.is_ascii()
+        || ch.is_control()
+        || ch.is_whitespace()
+        || matches!(
+            ch,
+            '"' | '\'' | '<' | '>' | '`' | '\\' | '|' | '^' | '{' | '}'
+        )
+}
+
+/// Validates that `host` is a well-formed multi-label ASCII DNS hostname (`a.b`, alphanumeric/hyphen labels).
+fn is_valid_https_host(host: &str) -> bool {
+    if host.is_empty() || !host.contains('.') {
+        return false;
+    }
+    host.split('.').all(|label: &str| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|ch: char| ch.is_ascii_alphanumeric() || ch == '-')
+    })
+}
+
+/// Strictly validates that `url` is a safe `https://` web URL suitable for passing to `ShellExecuteW`.
+///
+/// Rejects empty or oversized inputs, non-`https` schemes, control/whitespace/non-ASCII/shell-meta
+/// characters, embedded userinfo (`@`), empty or malformed hosts, and invalid TCP ports.
+pub fn validate_https_url(url: &str) -> Result<()> {
+    if url.is_empty() || url.len() > MAX_SHELL_HTTPS_URL_LEN {
+        return Err(Win32Error::InvalidArgument(
+            "HTTPS URL must be non-empty and within length limit".to_string(),
+        ));
+    }
+    if url.chars().any(is_forbidden_https_url_char) {
+        return Err(Win32Error::InvalidArgument(format!(
+            "HTTPS URL contains forbidden characters: '{url}'"
+        )));
+    }
+    let Some((scheme, rest)): Option<(&str, &str)> = url.split_once("://") else {
+        return Err(Win32Error::InvalidArgument(format!(
+            "HTTPS URL missing scheme separator: '{url}'"
+        )));
+    };
+    if !scheme.eq_ignore_ascii_case(ALLOWED_HTTPS_URL_SCHEME) || rest.is_empty() {
+        return Err(Win32Error::InvalidArgument(format!(
+            "unsupported or empty HTTPS URL scheme: '{url}'"
+        )));
+    }
+
+    let authority_end: usize = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority: &str = &rest[..authority_end];
+    if authority.is_empty() || authority.contains('@') {
+        return Err(Win32Error::InvalidArgument(format!(
+            "HTTPS URL has empty or disallowed authority: '{url}'"
+        )));
+    }
+
+    let host: &str = if let Some((host_part, port_part)) = authority.split_once(':') {
+        if port_part.is_empty()
+            || !port_part.chars().all(|ch: char| ch.is_ascii_digit())
+            || !matches!(port_part.parse::<u16>(), Ok(1..=u16::MAX))
+        {
+            return Err(Win32Error::InvalidArgument(format!(
+                "HTTPS URL has invalid port in authority: '{url}'"
+            )));
+        }
+        host_part
+    } else {
+        authority
+    };
+
+    if !is_valid_https_host(host) {
+        return Err(Win32Error::InvalidArgument(format!(
+            "HTTPS URL has invalid host: '{url}'"
+        )));
+    }
+
+    Ok(())
+}
+
 /// Opens a validated `steam://` URI protocol (such as `steam://open/main`) via `ShellExecuteW`
 /// (`"open"` verb, `SW_SHOWNORMAL`), initializing a thread-local STA COM apartment via an RAII
 /// guard and returning an error if `CoInitializeEx` fails with an unexpected `HRESULT`.
@@ -487,47 +623,12 @@ pub fn shell_open_uri(uri: &str) -> Result<()> {
         )));
     }
 
-    let verb_wide: Vec<u16> = encode_wide_null("open");
-    let uri_wide: Vec<u16> = encode_wide_null_no_interior_nul(uri, "uri")?;
+    shell_execute_open(uri)
+}
 
-    // SAFETY: Per Microsoft docs, `ShellExecuteW` should run in an STA COM apartment when
-    // available; `ComApartmentGuard` balances `S_OK`/`S_FALSE` with `CoUninitialize` on drop,
-    // tolerates `RPC_E_CHANGED_MODE` (thread already MTA), and aborts on any other failure HRESULT.
-    let hr: HRESULT =
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-    let com_initialized: bool = match hr {
-        S_OK | S_FALSE => true,
-        RPC_E_CHANGED_MODE => false,
-        err_hr => {
-            let win_err: windows::core::Error = windows::core::Error::from(err_hr);
-            return Err(from_windows_err("CoInitializeEx", &win_err));
-        }
-    };
-    let _com_guard: ComApartmentGuard = ComApartmentGuard {
-        initialized: com_initialized,
-    };
-
-    // SAFETY: `verb_wide` and `uri_wide` are valid NUL-terminated UTF-16LE strings alive across
-    // the synchronous `ShellExecuteW` call.
-    let result: HINSTANCE = unsafe {
-        ShellExecuteW(
-            None,
-            PCWSTR::from_raw(verb_wide.as_ptr()),
-            PCWSTR::from_raw(uri_wide.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    let raw_code: isize = result.0 as isize;
-    if raw_code > SHELL_EXECUTE_SUCCESS_THRESHOLD {
-        Ok(())
-    } else {
-        let code: u32 = u32::try_from(raw_code).unwrap_or(0);
-        Err(Win32Error::Api {
-            api: "ShellExecuteW",
-            code,
-            message: format!("ShellExecuteW failed to open URI '{uri}' (code {raw_code})"),
-        })
-    }
+/// Opens a strictly validated `https://` URL in the user's default OS browser via `ShellExecuteW`
+/// (`"open"` verb, `SW_SHOWNORMAL`).
+pub fn shell_open_https_url(url: &str) -> Result<()> {
+    validate_https_url(url)?;
+    shell_execute_open(url)
 }

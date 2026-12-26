@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dh_client_launcher::consts::app::{
-    APP_VERSION, DREAD_HUNGER_STEAM_APP_ID, ENV_STEAM_APP_ID, ENV_STEAM_GAME_ID, MAX_BUFFERED_LOGS,
+    APP_LICENSE_URL, APP_VERSION, APP_WIKI_URL, DREAD_HUNGER_STEAM_APP_ID, ENV_STEAM_APP_ID,
+    ENV_STEAM_GAME_ID, MAX_BUFFERED_LOGS,
 };
 use dh_client_launcher::consts::events::{CATEGORY_DLL, CATEGORY_SYS, LEVEL_INFO, LEVEL_OK};
 use dh_client_launcher::launcher::{
@@ -14,9 +15,11 @@ use dh_client_launcher::launcher::{
     steam_launch_env_overrides, try_begin_launch_slot,
 };
 use dh_client_launcher::structs::builtin_dlls::{BuiltinDllConfig, BuiltinDllId};
-use dh_client_launcher::structs::config::LauncherConfig;
+use dh_client_launcher::structs::config::{FileStatuses, LauncherConfig};
 use dh_client_launcher::structs::launcher::{ProcessLifecycle, ProcessSnapshot};
-use dh_client_launcher::structs::state::{LaunchSlotGuard, LogBuffer, TrackedProcess};
+use dh_client_launcher::structs::state::{
+    LaunchSlotGuard, LauncherStateResponse, LogBuffer, TrackedProcess,
+};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -309,4 +312,24 @@ fn process_snapshot_serializes_starting_steam_and_optional_status_detail() {
     let idle_json = serde_json::to_string(&idle).expect("serialize idle snapshot");
     assert!(idle_json.contains(r#""status":"idle""#));
     assert!(!idle_json.contains("statusDetail"));
+}
+
+#[test]
+fn bundled_client_wiki_url_is_valid_https_and_serializes_in_state_response() {
+    assert_eq!(APP_WIKI_URL, "https://dh.asashishi.com/");
+    assert!(dh_win32::validate_https_url(APP_WIKI_URL).is_ok());
+
+    let response = LauncherStateResponse {
+        config: LauncherConfig::default(),
+        statuses: FileStatuses { exe_exists: false },
+        process: ProcessSnapshot::default(),
+        logs: Vec::new(),
+        builtin_meta: Vec::new(),
+        pak_mods: None,
+        license_url: APP_LICENSE_URL.to_string(),
+        wiki_url: APP_WIKI_URL.to_string(),
+        version: APP_VERSION.to_string(),
+    };
+    let json = serde_json::to_string(&response).expect("serialize LauncherStateResponse");
+    assert!(json.contains(r#""wikiUrl":"https://dh.asashishi.com/""#));
 }

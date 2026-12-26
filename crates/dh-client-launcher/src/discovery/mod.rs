@@ -1,11 +1,16 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::config::{normalize_display_path, read_bounded_utf8_file, resolve_entry_path};
+use crate::config::{
+    evaluate_file_statuses, load_or_create_config_in, normalize_display_path,
+    read_bounded_utf8_file, resolve_entry_path, save_config_in,
+};
+use crate::consts::config::CONFIG_FILE_NAME;
 use crate::consts::discovery::{
     MAX_STEAM_LIBRARY_ROOTS, MAX_VDF_FILE_BYTES, RELATIVE_EXE_CANDIDATES, STEAM_COMMON_SUFFIX,
     STEAM_LIBRARY_VDF_RELATIVE_PATHS, STEAM_ROOT_CANDIDATES,
 };
+use crate::structs::config::{LauncherConfig, StartupConfigInit};
 use crate::structs::discovery::AutoDetectResponse;
 
 /// Parses Steam `libraryfolders.vdf` contents and extracts up to [`MAX_STEAM_LIBRARY_ROOTS`]
@@ -150,5 +155,39 @@ pub fn auto_detect_client_exe(base_dir: &Path, include_steam_drives: bool) -> Au
     AutoDetectResponse {
         found: None,
         checked_count: checked,
+    }
+}
+
+/// Loads or creates `./launcher_config.json` inside `base_dir` and, whenever the configured
+/// executable path does not exist on disk (e.g. first launch from a subfolder or stale path),
+/// automatically runs [`auto_detect_client_exe`] once as a fallback and persists the result.
+#[must_use]
+pub fn init_startup_config_in(base_dir: &Path, include_steam_drives: bool) -> StartupConfigInit {
+    let config_path: PathBuf = base_dir.join(CONFIG_FILE_NAME);
+    let had_existing_config: bool = config_path.is_file();
+
+    let mut config: LauncherConfig = if had_existing_config {
+        load_or_create_config_in(base_dir).unwrap_or_else(|_: String| LauncherConfig::default())
+    } else {
+        LauncherConfig::default()
+    };
+
+    let mut auto_detected_path: Option<String> = None;
+    if !evaluate_file_statuses(base_dir, &config).exe_exists {
+        let detected: AutoDetectResponse = auto_detect_client_exe(base_dir, include_steam_drives);
+        if let Some(found_path) = detected.found {
+            config.exe_path.clone_from(&found_path);
+            auto_detected_path = Some(found_path);
+        }
+    }
+
+    if !had_existing_config || auto_detected_path.is_some() {
+        let _: Result<(), String> = save_config_in(base_dir, &config);
+    }
+
+    StartupConfigInit {
+        config,
+        auto_detected_path,
+        had_existing_config,
     }
 }

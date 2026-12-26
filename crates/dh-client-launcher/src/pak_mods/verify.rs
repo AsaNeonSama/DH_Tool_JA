@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -5,10 +7,13 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha512};
 
+#[cfg(windows)]
+use crate::consts::pak_mods::WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT;
 use crate::consts::pak_mods::{
-    DEFAULT_MOD_IMAGE_EXTENSION, EMBEDDED_OFFICIAL_BASE_SIG_BYTES, OFFICIAL_BASE_SIG_SHA512,
-    OFFICIAL_SIG_IS_COMPRESSED, OFFICIAL_SIG_RAW_LEN, PAK_STREAM_BUFFER_SIZE, PART_FILE_SUFFIX,
-    SHA512_HEX_LEN,
+    DEFAULT_MOD_IMAGE_EXTENSION, EMBEDDED_OFFICIAL_BASE_SIG_BYTES, MAX_COMPANION_SCAN_PAK_BYTES,
+    MAX_PAK_SCAN_DEPTH, MAX_PAK_SCAN_FILES, OFFICIAL_BASE_SIG_SHA512, OFFICIAL_SIG_IS_COMPRESSED,
+    OFFICIAL_SIG_RAW_LEN, PAK_FILE_EXTENSION, PAK_STREAM_BUFFER_SIZE, PART_FILE_SUFFIX,
+    SHA512_HEX_LEN, VANILLA_BASE_PAK_FILENAME,
 };
 use crate::pak_mods::paths::{managed_file_path, sig_filename_for_pak, validate_safe_pak_filename};
 use crate::pak_mods::r2::{
@@ -345,7 +350,7 @@ pub fn verify_manifest_entry(
         actual_sha512: actual_pak_sha,
         installed_bytes,
         status: PakModStatusKind::Verified,
-        status_detail: "SHA-512・公式署名ともに検証済みです。".to_string(),
+        status_detail: String::new(),
         download_configured,
         installed: true,
         needs_attention: false,
@@ -382,16 +387,182 @@ pub fn verify_manifest_entries(
     }
 }
 
-/// Pre-launch integrity check for managed PAK MODs inside `~dh_tool_mods`, returning both
-/// automatic `.sig` repair notices and the ordered list of verified installed PAK MOD IDs
-/// used to activate any registered silent PAK companion DLLs.
+/// Returns `true` when `lhs` and `rhs` refer to the same directory path (ASCII case-insensitively on Windows).
+fn is_same_dir_path(lhs: &Path, rhs: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        lhs == rhs
+            || lhs
+                .to_str()
+                .zip(rhs.to_str())
+                .is_some_and(|(a, b): (&str, &str)| a.eq_ignore_ascii_case(b))
+    }
+    #[cfg(not(windows))]
+    {
+        lhs == rhs
+    }
+}
+
+/// Returns `true` when `path` is a Windows reparse point (NTFS directory junction or symlink)
+/// or its metadata cannot be read, preventing recursive directory cycles.
+#[cfg(windows)]
+fn is_reparse_point_dir(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+
+    fs::symlink_metadata(path).map_or(true, |meta: fs::Metadata| {
+        (meta.file_attributes() & WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT) != 0
+    })
+}
+
+/// Non-Windows stub (symlinks are already filtered via `FileType::is_symlink`).
+#[cfg(not(windows))]
+const fn is_reparse_point_dir(_path: &Path) -> bool {
+    false
+}
+
+/// Returns `pak_path` relative to `paks_dir` for diagnostic logging, falling back to its filename.
+fn relative_pak_path(paks_dir: &Path, pak_path: &Path) -> PathBuf {
+    if let Ok(stripped) = pak_path.strip_prefix(paks_dir) {
+        return stripped.to_path_buf();
+    }
+    pak_path
+        .file_name()
+        .map_or_else(|| pak_path.to_path_buf(), PathBuf::from)
+}
+
+/// Returns `true` when a regular file `dir_entry` under `Content\Paks\` should be hashed during
+/// recursive companion scanning.
+fn is_scannable_pak_candidate(
+    dir_entry: &fs::DirEntry,
+    entry_path: &Path,
+    in_managed_dir: bool,
+    checked_managed_names: &HashSet<String>,
+) -> bool {
+    let has_pak_ext: bool = entry_path
+        .extension()
+        .is_some_and(|ext: &OsStr| ext.eq_ignore_ascii_case(PAK_FILE_EXTENSION));
+    if !has_pak_ext {
+        return false;
+    }
+
+    let is_vanilla_base: bool = entry_path
+        .file_name()
+        .is_some_and(|name: &OsStr| name.eq_ignore_ascii_case(VANILLA_BASE_PAK_FILENAME));
+    if is_vanilla_base {
+        return false;
+    }
+
+    if in_managed_dir
+        && entry_path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .is_some_and(|name: &str| checked_managed_names.contains(&name.to_ascii_lowercase()))
+    {
+        return false;
+    }
+
+    let Ok(meta): io::Result<fs::Metadata> = dir_entry.metadata() else {
+        return false;
+    };
+    meta.is_file() && meta.len() <= MAX_COMPANION_SCAN_PAK_BYTES
+}
+
+/// Iteratively walks `resolved.paks_dir` (`DreadHunger\Content\Paks\`) with bounded DFS, matching
+/// any remaining unmatched manifest entries strictly by streaming SHA-512 without modifying files.
+fn scan_paks_dir_recursive(
+    resolved: &ResolvedPakPaths,
+    checked_managed_names: &HashSet<String>,
+    remaining_by_sha: &mut HashMap<String, usize>,
+    matched_paths_by_index: &mut [Option<PathBuf>],
+) {
+    let mut stack: Vec<(PathBuf, usize)> = vec![(resolved.paks_dir.clone(), 0)];
+    let mut visited_entries: usize = 0;
+
+    while let Some((dir_path, depth)) = stack.pop() {
+        if remaining_by_sha.is_empty() || visited_entries >= MAX_PAK_SCAN_FILES {
+            break;
+        }
+
+        let Ok(read_dir): io::Result<fs::ReadDir> = fs::read_dir(&dir_path) else {
+            continue;
+        };
+        let in_managed_dir: bool = is_same_dir_path(&dir_path, &resolved.managed_dir);
+        let mut pak_candidates: Vec<PathBuf> = Vec::new();
+        let mut subdirs: Vec<PathBuf> = Vec::new();
+
+        for dir_entry_res in read_dir {
+            if visited_entries >= MAX_PAK_SCAN_FILES {
+                break;
+            }
+            let Ok(dir_entry): io::Result<fs::DirEntry> = dir_entry_res else {
+                continue;
+            };
+            visited_entries = visited_entries.saturating_add(1);
+
+            let Ok(file_type): io::Result<fs::FileType> = dir_entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+
+            let entry_path: PathBuf = dir_entry.path();
+            if file_type.is_dir() {
+                if depth < MAX_PAK_SCAN_DEPTH && !is_reparse_point_dir(&entry_path) {
+                    subdirs.push(entry_path);
+                }
+            } else if file_type.is_file()
+                && is_scannable_pak_candidate(
+                    &dir_entry,
+                    &entry_path,
+                    in_managed_dir,
+                    checked_managed_names,
+                )
+            {
+                pak_candidates.push(entry_path);
+            }
+        }
+
+        pak_candidates.sort_unstable();
+        for pak_path in pak_candidates {
+            if remaining_by_sha.is_empty() {
+                break;
+            }
+            let Ok(actual_sha): io::Result<String> = sha512_file_hex(&pak_path) else {
+                continue;
+            };
+            if let Some(entry_idx) = remaining_by_sha.remove(&actual_sha) {
+                if let Some(slot) = matched_paths_by_index.get_mut(entry_idx) {
+                    *slot = Some(relative_pak_path(&resolved.paks_dir, &pak_path));
+                }
+            }
+        }
+
+        if !remaining_by_sha.is_empty() && !subdirs.is_empty() {
+            let next_depth: usize = depth.saturating_add(1);
+            subdirs.sort_unstable_by(|a: &PathBuf, b: &PathBuf| b.cmp(a));
+            for subdir in subdirs {
+                stack.push((subdir, next_depth));
+            }
+        }
+    }
+}
+
+/// Pre-launch integrity check for PAK MODs under `DreadHunger\Content\Paks\`, returning both
+/// automatic `.sig` repair notices (strictly inside `~dh_tool_mods`) and the ordered,
+/// deduplicated list of verified installed PAK MOD IDs + matched relative paths used to activate
+/// registered silent PAK companion DLLs.
 ///
 /// - Never blocks game startup (whether vanilla, verified, or mismatched/custom PAKs — SHA-512
 ///   mismatches are surfaced exclusively in the `MOD管理` tab).
-/// - Automatically repairs missing/mismatched `.sig` files directly from the verified embedded
-///   official `.sig` payload for any installed managed `.pak`.
+/// - Step A: When `~dh_tool_mods` exists, automatically repairs missing/mismatched `.sig` files
+///   strictly inside `~dh_tool_mods` from the verified embedded official `.sig` payload and
+///   verifies installed managed `.pak` SHA-512 digests.
+/// - Step B: For any manifest entry not yet matched in Step A, recursively scans all of
+///   `DreadHunger\Content\Paks\` (e.g. `Paks\` root, `~mods\`, nested subfolders, or renamed
+///   `.pak` files) read-only by SHA-512 without creating or modifying external files.
 /// - Only includes `.pak` files that pass SHA-512 verification in `verified_mod_ids` so silent
-///   companion DLLs never attach to mismatched archives.
+///   companion DLLs never attach to corrupted or mismatched archives.
 pub fn pre_launch_verify_entries_detailed(
     entries: &[PakModManifestEntry],
     paths: Option<&ResolvedPakPaths>,
@@ -399,45 +570,85 @@ pub fn pre_launch_verify_entries_detailed(
     let Some(resolved): Option<&ResolvedPakPaths> = paths else {
         return Ok(PreLaunchPakVerifyOutcome::default());
     };
-    if !resolved.managed_dir.is_dir() {
-        return Ok(PreLaunchPakVerifyOutcome::default());
-    }
 
     let mut outcome: PreLaunchPakVerifyOutcome = PreLaunchPakVerifyOutcome::default();
-    for entry in entries {
-        let valid_pak_name: &str = validate_safe_pak_filename(&entry.pak_filename)?;
-        let pak_path: PathBuf = managed_file_path(&resolved.managed_dir, valid_pak_name)?;
-        if !pak_path.is_file() {
+    let mut matched_paths_by_index: Vec<Option<PathBuf>> = vec![None; entries.len()];
+    let mut checked_managed_names: HashSet<String> = HashSet::with_capacity(entries.len());
+
+    // Step A: Managed `~dh_tool_mods` verification and `.sig` auto-repair (strictly scoped here).
+    if resolved.managed_dir.is_dir() {
+        for (idx, entry) in entries.iter().enumerate() {
+            let valid_pak_name: &str = validate_safe_pak_filename(&entry.pak_filename)?;
+            let pak_path: PathBuf = managed_file_path(&resolved.managed_dir, valid_pak_name)?;
+            if !pak_path.is_file() {
+                continue;
+            }
+
+            let sig_filename: String = sig_filename_for_pak(valid_pak_name)?;
+            let sig_path: PathBuf = managed_file_path(&resolved.managed_dir, &sig_filename)?;
+            let sig_ok: bool = sig_path.is_file()
+                && sha512_file_hex(&sig_path)
+                    .is_ok_and(|sha: String| sha.eq_ignore_ascii_case(OFFICIAL_BASE_SIG_SHA512));
+
+            if !sig_ok {
+                let _repaired_path: PathBuf =
+                    install_verified_sig_for_pak(resolved, &sig_filename).map_err(|err: String| {
+                        format!(
+                            "PAK MOD「{}」の署名ファイル ({sig_filename}) 自動修復に失敗しました: {err}。「MOD管理」タブを確認してください。",
+                            entry.name
+                        )
+                    })?;
+                outcome.repair_notices.push(format!(
+                    "PAK MOD「{}」の署名ファイル ({sig_filename}) を公式署名から自動修復しました。",
+                    entry.name
+                ));
+            }
+
+            let _ = checked_managed_names.insert(valid_pak_name.to_ascii_lowercase());
+            let expected_sha: &str = entry.sha512.trim();
+            let pak_matches: bool = is_valid_sha512_hex(expected_sha)
+                && sha512_file_hex(&pak_path)
+                    .is_ok_and(|actual: String| actual.eq_ignore_ascii_case(expected_sha));
+
+            if pak_matches {
+                if let Some(slot) = matched_paths_by_index.get_mut(idx) {
+                    *slot = Some(relative_pak_path(&resolved.paks_dir, &pak_path));
+                }
+            }
+        }
+    }
+
+    // Step B: Foolproof recursive read-only scan across all of `DreadHunger\Content\Paks\` for
+    // any remaining catalog entries not matched in `~dh_tool_mods`.
+    let mut remaining_by_sha: HashMap<String, usize> = HashMap::new();
+    for (idx, entry) in entries.iter().enumerate() {
+        if matched_paths_by_index.get(idx).is_some_and(Option::is_some) {
             continue;
         }
-
-        let sig_filename: String = sig_filename_for_pak(valid_pak_name)?;
-        let sig_path: PathBuf = managed_file_path(&resolved.managed_dir, &sig_filename)?;
-        let sig_ok: bool = sig_path.is_file()
-            && sha512_file_hex(&sig_path)
-                .is_ok_and(|sha: String| sha.eq_ignore_ascii_case(OFFICIAL_BASE_SIG_SHA512));
-
-        if !sig_ok {
-            let _repaired_path: PathBuf = install_verified_sig_for_pak(resolved, &sig_filename)
-                .map_err(|err: String| {
-                    format!(
-                        "PAK MOD「{}」の署名ファイル ({sig_filename}) 自動修復に失敗しました: {err}。「MOD管理」タブを確認してください。",
-                        entry.name
-                    )
-                })?;
-            outcome.repair_notices.push(format!(
-                "PAK MOD「{}」の署名ファイル ({sig_filename}) を公式署名から自動修復しました。",
-                entry.name
-            ));
-        }
-
         let expected_sha: &str = entry.sha512.trim();
-        let pak_matches: bool = is_valid_sha512_hex(expected_sha)
-            && sha512_file_hex(&pak_path)
-                .is_ok_and(|actual: String| actual.eq_ignore_ascii_case(expected_sha));
+        if is_valid_sha512_hex(expected_sha) {
+            let _ = remaining_by_sha
+                .entry(expected_sha.to_ascii_lowercase())
+                .or_insert(idx);
+        }
+    }
 
-        if pak_matches {
-            outcome.verified_mod_ids.push(entry.id.clone());
+    if !remaining_by_sha.is_empty() && resolved.paks_dir.is_dir() {
+        scan_paks_dir_recursive(
+            resolved,
+            &checked_managed_names,
+            &mut remaining_by_sha,
+            &mut matched_paths_by_index,
+        );
+    }
+
+    let mut seen_mod_ids: HashSet<&str> = HashSet::with_capacity(entries.len());
+    for (entry, matched_rel) in entries.iter().zip(matched_paths_by_index) {
+        if let Some(rel_path) = matched_rel {
+            if seen_mod_ids.insert(entry.id.as_str()) {
+                outcome.verified_mod_ids.push(entry.id.clone());
+                let _ = outcome.matched_pak_paths.insert(entry.id.clone(), rel_path);
+            }
         }
     }
 

@@ -2,6 +2,8 @@
 pub const APP_VERSION: &str = env!("DH_APP_VERSION");
 /// Public GitHub URL of the repository license file.
 pub const APP_LICENSE_URL: &str = "https://github.com/AsaNeonSama/DH_Tool_JA/blob/main/LICENSE";
+/// Public URL of the official Japanese Dread Hunger guide Wiki.
+pub const APP_WIKI_URL: &str = "https://dh.asashishi.com/";
 /// Full repository license text embedded at compile time for the offline modal.
 pub const APP_LICENSE_TEXT: &str = include_str!("../../../../LICENSE");
 /// Tauri window label for the main client launcher window.
