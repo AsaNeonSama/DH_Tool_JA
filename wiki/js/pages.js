@@ -830,7 +830,14 @@
             frag.appendChild(el("h1", "p-h1", chunkIdx === 0
               ? "新呪文 " + spells.length + " 種（" + (chunkIdx + 1) + "/" + spellChunks.length + "）"
               : "新呪文（続き・" + (chunkIdx + 1) + "/" + spellChunks.length + "）"));
-            const wrap = el("div", "entry-list is-spell-grid");
+            const isLastSpellPage = chunkIdx === spellChunks.length - 1;
+            const hasEmptySpellSlot = isLastSpellPage && slice.length < PAGE_LIMITS.spellsPerPage;
+            const wrapCls = hasEmptySpellSlot
+              ? "entry-list is-spell-grid has-foot-slot"
+              : isLastSpellPage
+                ? "entry-list is-spell-grid is-spell-grid-full"
+                : "entry-list is-spell-grid";
+            const wrap = el("div", wrapCls);
             for (let k = 0; k < slice.length; k += 1) {
               const s = slice[k];
               const tags = [];
@@ -846,13 +853,19 @@
                 note: s.note,
               }));
             }
-            if (chunkIdx === spellChunks.length - 1) {
-              const spNote = el("div", "p-note is-spell-foot");
+            let spNote = null;
+            if (isLastSpellPage) {
+              spNote = el("div", hasEmptySpellSlot ? "p-note is-spell-foot" : "p-note is-spell-foot page-bottom");
               spNote.appendChild(el("span", "p-note-title", "使用時の前提"));
               spNote.appendChild(rp("試合前にサーバー側で **「カスタムスペル(新呪文" + spells.length + "種)」** を ON にし、参加者全員がクライアント **「MOD管理」** タブから `DH_TotemSpells_Client_p.pak` を導入したうえで、**ロビーの馬車**から装備してください（5 種ごとのページ送り・ロビー図鑑の解説動画に対応）。"));
-              wrap.appendChild(spNote);
+              if (hasEmptySpellSlot) {
+                wrap.appendChild(spNote);
+              }
             }
             frag.appendChild(wrap);
+            if (spNote && !hasEmptySpellSlot) {
+              frag.appendChild(spNote);
+            }
             return frag;
           };
         })(group, ci),

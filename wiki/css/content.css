@@ -490,7 +490,8 @@ table.p-table th:last-child {
   margin-bottom: 0;
 }
 
-/* デスクトップ見開きでは新呪文 3 スロットを全ページ等比（1fr x 3）で揃え、左右ページの区切り線と末頁カード高さを統一 */
+/* デスクトップ見開きでは新呪文 3 スロットを全ページ等比（1fr x 3）で揃え、左右ページの区切り線と末頁カード高さを統一。
+   末頁が 3 呪文で満杯の場合はグリッド外（末尾）へ前提ノートを独立配置し、呪文間への割り込みを防止 */
 @media (min-width: 1021px) and (min-height: 680px) {
   .entry-list.is-spell-grid {
     flex: 1 1 0;
@@ -499,10 +500,26 @@ table.p-table th:last-child {
     grid-template-rows: repeat(3, minmax(0, 1fr));
   }
 
-  .entry-list.is-spell-grid .p-note.is-spell-foot {
+  .entry-list.is-spell-grid.is-spell-grid-full {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .entry-list.is-spell-grid.is-spell-grid-full .entry.is-spell {
+    padding: clamp(7px, calc(8px + (100vh - 900px) * 0.03), 14px) 6px;
+  }
+
+  .entry-list.is-spell-grid.has-foot-slot .p-note.is-spell-foot {
     grid-row: 3;
     align-self: end;
     margin-top: 0;
+  }
+
+  .page-scroll > .p-note.is-spell-foot.page-bottom {
+    margin-top: auto;
+    padding-top: clamp(7px, 1vh, 11px);
+    padding-bottom: clamp(7px, 1vh, 11px);
   }
 }
 
